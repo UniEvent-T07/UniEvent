@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, ReviewOutcome, UserStatus, type Prisma } from '../generated/prisma/client.js';
+import { PaymentReconciliationStatus, PrismaClient, ReviewOutcome, UserStatus, type Prisma, type ReservationStatus } from '../generated/prisma/client.js';
 
 const connectionString = process.env.DATABASE_URL ?? process.env.DIRECT_URL;
 if (!connectionString) {
@@ -15,6 +15,19 @@ const at = (minutes: number) => new Date(now + minutes * minute);
 const paidPrice = 50_000;
 
 async function seed(tx: Prisma.TransactionClient) {
+  const refundReservationId = 'res_confirmed_refunded';
+  const refundAuditId = 'audit_payment_resolution';
+  const refundResolvedAge = 74;
+  const refundAudit = await tx.auditLog.findUnique({
+    where: { id: refundAuditId },
+    select: { occurredAt: true },
+  });
+  // Keep the refund history aligned with its append-only audit on reseed.
+  const refundHistoryNow = refundAudit
+    ? refundAudit.occurredAt.getTime() + refundResolvedAge * minute
+    : now;
+  const refundHistoryAt = (minutes: number) => new Date(refundHistoryNow + minutes * minute);
+
   const users: Prisma.UserCreateManyInput[] = [
     { id: 'usr_attendee', displayName: 'Attendee' },
     { id: 'usr_attendee_check_in', displayName: 'Checked-in Attendee' },
@@ -193,35 +206,38 @@ async function seed(tx: Prisma.TransactionClient) {
     { id: 'res_holding_expired', status: 'HOLDING', age: 16, allocation: 2 },
     { id: 'res_expired', status: 'EXPIRED', age: 120 },
     { id: 'res_confirmed_unissued', status: 'CONFIRMED', age: 60, allocation: 3 },
-    { id: 'res_confirmed_refunded', status: 'CONFIRMED', age: 100 },
+    { id: refundReservationId, status: 'CONFIRMED', age: 100 },
     { id: 'res_issued_paid', status: 'ISSUED', age: 180, allocation: 4 },
     { id: 'res_issued_free', status: 'ISSUED', age: 120, allocation: 1 },
     { id: 'res_issued_for_check_in', status: 'ISSUED', age: 200, allocation: 5, owner: 'usr_attendee_check_in' },
     { id: 'res_issued_for_check_out', status: 'ISSUED', age: 240, allocation: 6, owner: 'usr_attendee_check_out' },
   ] as const;
   const allocationOwners = new Map<string, string>();
+  const confirmingStatuses = new Map<string, ReservationStatus>();
   const invoiceFor = (reservationId: string) => 'invoice_' + reservationId;
 
   for (const reservation of reservations) {
     const free = reservation.id === 'res_issued_free';
     const ticketTypeId = free ? 'tt_free_open' : 'tt_locked';
+    const reservationAt = reservation.id === refundReservationId ? refundHistoryAt : at;
+    const needsConfirmation = !free && (reservation.status === 'CONFIRMED' || reservation.status === 'ISSUED');
     const data = {
       id: reservation.id,
-      status: reservation.status,
       attendeeId: 'owner' in reservation ? reservation.owner : 'usr_attendee',
       ticketTypeId,
       priceVnd: free ? 0 : paidPrice,
       requestCode: 'request_' + reservation.id,
       invoiceCode: free ? null : invoiceFor(reservation.id),
-      createdAt: at(-reservation.age),
-      expiresAt: free ? null : at(15 - reservation.age),
+      createdAt: reservationAt(-reservation.age),
+      expiresAt: free ? null : reservationAt(15 - reservation.age),
     };
 
     await tx.reservation.upsert({
       where: { id: reservation.id },
-      create: data,
-      update: data,
+      create: { ...data, status: needsConfirmation ? 'HOLDING' : reservation.status },
+      update: needsConfirmation ? data : { ...data, status: reservation.status },
     });
+    if (needsConfirmation) confirmingStatuses.set(reservation.id, reservation.status);
     if ('allocation' in reservation) {
       allocationOwners.set(ticketTypeId + '_' + reservation.allocation, reservation.id);
     }
@@ -242,13 +258,14 @@ async function seed(tx: Prisma.TransactionClient) {
 
   const receipts = [
     { id: 'rcpt_confirming', reservationId: 'res_confirmed_unissued', age: 58, confirming: true },
-    { id: 'rcpt_confirming_refunded', reservationId: 'res_confirmed_refunded', age: 98, confirming: true },
+    { id: 'rcpt_confirming_refunded', reservationId: refundReservationId, age: 98, confirming: true },
     { id: 'rcpt_confirming_paid', reservationId: 'res_issued_paid', age: 178, confirming: true },
     { id: 'rcpt_check_in', reservationId: 'res_issued_for_check_in', age: 198, confirming: true },
     { id: 'rcpt_check_out', reservationId: 'res_issued_for_check_out', age: 238, confirming: true },
     { id: 'rcpt_late', reservationId: 'res_expired', age: 104, confirming: false },
-    { id: 'rcpt_mismatch', reservationId: 'res_holding_fresh', age: 4, confirming: false, amountVnd: paidPrice - 1_000 },
+    { id: 'rcpt_mismatch', reservationId: 'res_holding_fresh', age: 4, confirming: false, amountVnd: paidPrice - 1_000, unmatched: true },
     { id: 'rcpt_extra', reservationId: 'res_issued_paid', age: 170, confirming: false },
+    { id: 'rcpt_unmatched', reservationId: null, age: 20, confirming: false, unmatched: true },
   ];
 
   for (const receipt of receipts) {
@@ -256,10 +273,11 @@ async function seed(tx: Prisma.TransactionClient) {
       id: receipt.id,
       reservationId: receipt.reservationId,
       providerReference: 'sepay_fixture_' + receipt.id,
-      invoiceCode: invoiceFor(receipt.reservationId),
+      invoiceCode: receipt.reservationId ? invoiceFor(receipt.reservationId) : 'invoice_unknown',
       amountVnd: receipt.amountVnd ?? paidPrice,
       currency: 'VND',
-      receivedAt: at(-receipt.age),
+      receivedAt: receipt.reservationId === refundReservationId ? refundHistoryAt(-receipt.age) : at(-receipt.age),
+      reconciliationStatus: receipt.unmatched ? PaymentReconciliationStatus.UNMATCHED : PaymentReconciliationStatus.MATCHED,
       evidence: {
         notificationType: 'ORDER_PAID',
         orderStatus: 'CAPTURED',
@@ -269,13 +287,17 @@ async function seed(tx: Prisma.TransactionClient) {
       },
     };
     await tx.paymentReceipt.upsert({ where: { id: receipt.id }, create: data, update: data });
-    if (receipt.confirming) {
+    if (receipt.confirming && receipt.reservationId) {
+      const status = confirmingStatuses.get(receipt.reservationId);
+      if (!status) throw new Error(`Unexpected confirming receipt ${receipt.id}`);
       await tx.reservation.update({
         where: { id: receipt.reservationId },
-        data: { confirmingPaymentReceiptId: receipt.id },
+        data: { status, confirmingPaymentReceiptId: receipt.id },
       });
+      confirmingStatuses.delete(receipt.reservationId);
     }
   }
+  if (confirmingStatuses.size > 0) throw new Error('Missing confirming receipt for paid fixture');
 
   const externalRefund = {
     id: 'refund_full',
@@ -283,7 +305,7 @@ async function seed(tx: Prisma.TransactionClient) {
     recordedById: 'usr_admin',
     transferReference: 'external_transfer_refund_full',
     amountVnd: paidPrice,
-    refundedAt: at(-75),
+    refundedAt: refundHistoryAt(-75),
     reason: 'Full external refund for an unissued Reservation.',
     transferEvidence: 'fixture:bank-transfer/refund_full',
     payerNotificationEvidence: 'fixture:payer-notice/refund_full',
@@ -297,10 +319,11 @@ async function seed(tx: Prisma.TransactionClient) {
   const exceptions: (Prisma.PaymentExceptionCreateManyInput & { id: string })[] = [
     { id: 'pex_late_payment', reservationId: 'res_expired', paymentReceiptId: 'rcpt_late', kind: 'LATE_PAYMENT', createdAt: at(-104) },
     { id: 'pex_mismatch', reservationId: 'res_holding_fresh', paymentReceiptId: 'rcpt_mismatch', kind: 'MISMATCH', createdAt: at(-4) },
+    { id: 'pex_unmatched', reservationId: null, paymentReceiptId: 'rcpt_unmatched', kind: 'MISMATCH', createdAt: at(-20) },
     { id: 'pex_extra', reservationId: 'res_issued_paid', paymentReceiptId: 'rcpt_extra', kind: 'EXTRA_TRANSFER', createdAt: at(-170) },
     { id: 'pex_issuance_failure', reservationId: 'res_confirmed_unissued', paymentReceiptId: 'rcpt_confirming', kind: 'ISSUANCE_FAILURE', createdAt: at(-57) },
     { id: 'pex_resolved_retry', reservationId: 'res_issued_paid', paymentReceiptId: 'rcpt_confirming_paid', kind: 'ISSUANCE_FAILURE', status: 'RESOLVED', createdAt: at(-177), resolvedAt: at(-175) },
-    { id: 'pex_resolved_refund', reservationId: 'res_confirmed_refunded', paymentReceiptId: 'rcpt_confirming_refunded', kind: 'ISSUANCE_FAILURE', status: 'RESOLVED', createdAt: at(-97), resolvedAt: at(-74) },
+    { id: 'pex_resolved_refund', reservationId: refundReservationId, paymentReceiptId: 'rcpt_confirming_refunded', kind: 'ISSUANCE_FAILURE', status: 'RESOLVED', createdAt: refundHistoryAt(-97), resolvedAt: refundHistoryAt(-refundResolvedAge) },
   ];
 
   for (const exception of exceptions) {
@@ -321,6 +344,13 @@ async function seed(tx: Prisma.TransactionClient) {
 
   for (const { checkedInAt = null, checkedOutAt = null, ...ticket } of tickets) {
     await tx.ticket.upsert({ where: { id: ticket.id }, create: ticket, update: ticket });
+    if (ticket.id === 'tkt_issued_unchecked') {
+      // Earlier seeds created an empty row for this ticket.
+      await tx.attendanceRecord.deleteMany({
+        where: { ticketId: ticket.id, checkedInAt: null, checkedOutAt: null },
+      });
+      continue;
+    }
     const attendance = { ticketId: ticket.id, checkedInAt, checkedOutAt };
     await tx.attendanceRecord.upsert({
       where: { ticketId: ticket.id },
@@ -331,7 +361,7 @@ async function seed(tx: Prisma.TransactionClient) {
 
   const auditEntries = [
     {
-      id: 'audit_payment_resolution',
+      id: refundAuditId,
       actorId: 'usr_admin',
       action: 'PAYMENT_EXCEPTION_RESOLVED',
       targetType: 'PaymentException',
@@ -339,7 +369,7 @@ async function seed(tx: Prisma.TransactionClient) {
       scopeType: 'EVENT' as const,
       scopeId: 'evt_published_paid',
       result: 'SUCCESS',
-      occurredAt: at(-74),
+      occurredAt: refundHistoryAt(-refundResolvedAge),
     },
     {
       id: 'audit_csv_export',

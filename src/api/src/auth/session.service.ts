@@ -154,7 +154,7 @@ export class SessionService {
         where: { userId: session.userId, revokedAt: null },
         data: { revokedAt: now },
       });
-      throw new UnauthorizedException();
+      return;
     }
     if (session.user.status !== UserStatus.ACTIVE) return;
 

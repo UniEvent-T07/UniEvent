@@ -109,21 +109,54 @@ describe('Setup v0 API (e2e)', () => {
     expect(result.get('Set-Cookie')).toBeUndefined();
   });
 
-  it('rejects and revokes an existing session when the account is locked', async () => {
-    const cookie = await signIn(organiserA);
-    await prisma.user.update({
-      where: { id: organiserA },
-      data: { status: UserStatus.LOCKED },
+  async function withLockedSession(check: (cookie: string) => Promise<void>) {
+    const code = `usr_e2e_${randomUUID()}`;
+    await prisma.user.create({
+      data: {
+        id: code,
+        code,
+        displayName: 'Session E2E',
+        email: `${code}@unievent.example`,
+        status: UserStatus.ACTIVE,
+      },
     });
     try {
-      await anonymous().get(scopedRoute).set('Cookie', cookie).expect(401);
-    } finally {
+      const cookie = await signIn(code);
       await prisma.user.update({
-        where: { id: organiserA },
+        where: { id: code },
+        data: { status: UserStatus.LOCKED },
+      });
+      await check(cookie);
+      await prisma.user.update({
+        where: { id: code },
         data: { status: UserStatus.ACTIVE },
       });
+      await anonymous().get('/api/auth/me').set('Cookie', cookie).expect(401);
+    } finally {
+      await prisma.user.delete({ where: { id: code } });
     }
-    await anonymous().get('/api/auth/me').set('Cookie', cookie).expect(401);
+  }
+
+  it('rejects and revokes an existing session when the account is locked', async () => {
+    await withLockedSession(async (cookie) => {
+      await anonymous().get(scopedRoute).set('Cookie', cookie).expect(401);
+    });
+  });
+
+  it('revokes a locked session without blocking the dev user list', async () => {
+    await withLockedSession(async (cookie) => {
+      await anonymous().get('/api/dev/users').set('Cookie', cookie).expect(200);
+    });
+  });
+
+  it('allows logout to clear a locked session cookie on the first request', async () => {
+    await withLockedSession(async (cookie) => {
+      const response = await anonymous()
+        .post('/api/auth/logout')
+        .set('Cookie', cookie)
+        .expect(204);
+      expect(response.get('Set-Cookie')?.[0]).toContain('unievent_session=;');
+    });
   });
 
   it('disables dev login and the fixture list when the flag is unset', async () => {

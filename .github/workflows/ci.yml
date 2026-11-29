@@ -42,6 +42,8 @@ jobs:
       - run: npx -w @unievent/api prisma migrate deploy
       - run: npx -w @unievent/api prisma generate
       - run: npm run db:seed
+      - name: Reseed to verify fixture updates
+        run: npm run db:seed
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

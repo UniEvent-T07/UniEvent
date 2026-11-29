@@ -137,6 +137,12 @@ enum ReservationStatus {
   EXPIRED
 }
 
+enum PaymentReconciliationStatus {
+  AUTHENTICATED
+  MATCHED
+  UNMATCHED
+}
+
 enum PaymentExceptionKind {
   LATE_PAYMENT
   MISMATCH
@@ -256,18 +262,20 @@ model Allocation {
 }
 
 model PaymentReceipt {
-  id                String             @id @default(cuid())
-  reservationId     String?            @map("reservation_id")
-  reservation       Reservation?       @relation("ReservationReceipts", fields: [reservationId], references: [id], onDelete: Restrict)
-  providerReference String             @unique @map("provider_reference")
-  invoiceCode       String?            @map("invoice_code")
-  amountVnd         Int?               @map("amount_vnd")
-  currency          String?
-  evidence          Json?
-  receivedAt        DateTime           @default(now()) @map("received_at") @db.Timestamptz(3)
-  confirmedBy       Reservation?       @relation("ConfirmingReceipt")
-  paymentExceptions PaymentException[]
-  externalRefunds   ExternalRefund[]
+  id                        String                       @id @default(cuid())
+  reservationId             String?                      @map("reservation_id")
+  reservation               Reservation?                 @relation("ReservationReceipts", fields: [reservationId], references: [id], onDelete: Restrict)
+  providerReference         String                       @unique @map("provider_reference")
+  invoiceCode               String?                      @map("invoice_code")
+  amountVnd                 Int?                         @map("amount_vnd")
+  currency                  String?
+  evidence                  Json?
+  reconciliationStatus      PaymentReconciliationStatus? @map("reconciliation_status")
+  receivedAt                DateTime                     @default(now()) @map("received_at") @db.Timestamptz(3)
+  confirmedBy               Reservation?                 @relation("ConfirmingReceipt")
+  paymentExceptions         PaymentException[]           @relation("ExceptionReceipt")
+  exceptionsWithReservation PaymentException[]          @relation("ExceptionReceiptReservation")
+  externalRefunds           ExternalRefund[]
 
   @@unique([id, reservationId])
   @@index([reservationId])
@@ -275,15 +283,16 @@ model PaymentReceipt {
 }
 
 model PaymentException {
-  id               String                 @id @default(cuid())
-  reservationId    String?                @map("reservation_id")
-  reservation      Reservation?           @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  paymentReceiptId String?                @map("payment_receipt_id")
-  paymentReceipt   PaymentReceipt?        @relation(fields: [paymentReceiptId], references: [id], onDelete: Restrict)
-  kind             PaymentExceptionKind
-  status           PaymentExceptionStatus @default(OPEN)
-  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
-  resolvedAt       DateTime?              @map("resolved_at") @db.Timestamptz(3)
+  id                     String                 @id @default(cuid())
+  reservationId          String?                @map("reservation_id")
+  reservation            Reservation?           @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  paymentReceiptId       String?                @map("payment_receipt_id")
+  paymentReceipt         PaymentReceipt?        @relation("ExceptionReceipt", fields: [paymentReceiptId], references: [id], onDelete: Restrict)
+  receiptWithReservation PaymentReceipt?        @relation("ExceptionReceiptReservation", fields: [paymentReceiptId, reservationId], references: [id, reservationId], onDelete: Restrict, onUpdate: Restrict, map: "payment_exceptions_receipt_reservation_fkey")
+  kind                   PaymentExceptionKind
+  status                 PaymentExceptionStatus @default(OPEN)
+  createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt             DateTime?              @map("resolved_at") @db.Timestamptz(3)
 
   @@index([status, createdAt])
   @@index([reservationId])
