@@ -20,26 +20,41 @@ UniEvent giúp CLB tạo đề xuất, được duyệt, công bố sự kiện,
 
 ## F02
 
-**Tạo và gửi đề xuất** · `FR-F02-01–06`, UC-09/10/13, BR-05–07.
+**Tạo và gửi đề xuất** · `FR-F02-01–06`, UC-09/10/12/13, BR-05–07. [Bản Word PA2, §5.1 và §5.4](../../pa/PA2/T07-PA2.docx)
 
-- Organiser tạo Draft đủ tiêu đề, mô tả, giờ bắt đầu/kết thúc, địa điểm, sức chứa nguyên dương và poster PNG/JPEG tối đa 5 MiB. Giờ kết thúc sau giờ bắt đầu. Khi gửi, giờ bắt đầu phải ở tương lai.
-- Chỉ sửa nội dung ở Draft hoặc Changes Requested, trong phạm vi CLB của mình. Giữ tổ chức và tuyến duyệt ban đầu. Từ chối sửa nếu làm cấu hình vé hiện có vi phạm sức chứa hoặc giờ bán. Gửi và gửi lại tạo vòng mới, giữ lịch sử quyết định cũ.
-- Đường đi gồm Draft → Submitted, Changes Requested → Submitted và Approved → Published. Chỉ công bố khi có loại vé cấu hình hợp lệ. Catalogue chỉ lộ dữ liệu công khai sau khi Published.
+- `FR-F02-01` · Người tổ chức tạo Draft trong phạm vi CLB của mình. Cần có tiêu đề, mô tả, giờ bắt đầu và kết thúc, địa điểm, sức chứa nguyên dương, poster PNG/JPEG tối đa 5 MiB. Giờ kết thúc sau giờ bắt đầu. Lưu người tạo và thời điểm tạo.
+- `FR-F02-02` · Chỉ sửa nội dung đề xuất của CLB mình ở Draft hoặc Changes Requested. Giữ CLB và tuyến duyệt ban đầu. Khi lưu bản sửa vẫn kiểm các trường và poster theo BR-07; từ chối dữ liệu sai và giữ bản đã lưu. Từ chối sửa nếu làm cấu hình vé hiện có vi phạm ràng buộc sức chứa hoặc giờ bán.
+- `FR-F02-03` · Gửi Draft hợp lệ khi giờ bắt đầu ở tương lai và đơn vị duyệt theo tuyến gốc còn hiệu lực. Xác nhận nêu đúng đơn vị duyệt; hủy xác nhận không thay đổi đề xuất. Chuyển sang Submitted, ghi lần gửi số 1, tài khoản và thời điểm gửi, rồi hiển thị đề xuất đúng một lần trong hàng đợi của đơn vị duyệt.
+- `FR-F02-04` · Gửi lại Changes Requested với cùng điều kiện dữ liệu và tuyến duyệt. Chuyển sang Submitted, tăng số lần gửi thêm 1 và giữ lịch sử quyết định cũ. Lần nộp tiếp theo sau Rejected phải dùng đề xuất mới.
+- `FR-F02-05` · Người tổ chức xem danh sách đề xuất và trạng thái của CLB mình, cùng lịch sử quyết định được phép xem. Máy chủ từ chối truy cập trạng thái hoặc lịch sử của đề xuất riêng tư ngoài phạm vi. Theo UC-12 E2, lỗi truy xuất phải hiện không lấy được dữ liệu và Retry, không thay bằng kết quả rỗng thành công hoặc sửa bản ghi.
+- `FR-F02-06` · Người tổ chức chỉ công bố đề xuất Approved của CLB mình khi có loại vé cấu hình hợp lệ. Đề xuất đủ điều kiện vẫn được công bố sau mốc khóa cấu hình vé. Khi đề xuất chuyển sang Published, danh mục và trang chi tiết công khai chỉ hiển thị thông tin công khai của sự kiện. Yêu cầu công bố lại trả trạng thái Published hiện có, không tạo lần chuyển trạng thái mới hoặc thay đổi lịch sử. Theo UC-13 E2, lỗi cơ sở dữ liệu hoặc thay đổi trạng thái đồng thời không được báo một lần công bố mới thành công; lỗi giao dịch không để lại công bố một phần.
+
+Theo UC-09 A3, hủy trước khi lưu không tạo Draft mới hoặc thay đổi dữ liệu đã lưu của đề xuất hiện có.
 
 ## F03
 
-**Duyệt đề xuất** · `FR-F03-01–07`, UC-11/12, BR-01–06.
+**Duyệt đề xuất** · `FR-F03-01–07`, UC-11/12, BR-01–06. [Bản Word PA2, §5.1, §5.4 và UC-11/12](../../pa/PA2/T07-PA2.docx)
 
-- Approver xem hàng đợi, chi tiết và lịch sử trong đơn vị mình. Duyệt chỉ khi trạng thái Submitted và đề xuất được chuyển đúng đơn vị. Approver đồng thời có quyền Organiser tại CLB gửi đề xuất bị từ chối quyết định.
-- Kết quả của một vòng là Approved, Rejected hoặc Changes Requested. Hai kết quả sau cần lý do có nội dung. Rejected kết thúc đề xuất đó. Changes Requested cho phép F02 sửa và gửi vòng mới.
-- Mỗi vòng chỉ có một quyết định được lưu, kể cả khi hai người quyết định cùng lúc. Giữ lịch sử các vòng và cho Approver tìm lịch sử theo tiêu đề sự kiện.
+Máy chủ kiểm tra tài khoản đang hoạt động, quyền hiện hành và đơn vị theo tuyến gốc ở mỗi yêu cầu được bảo vệ. Approver đồng thời có quyền Organiser tại CLB gửi đề xuất bị từ chối quyết định nhưng vẫn giữ quyền đọc hợp lệ. Hủy trước khi lưu quyết định không đổi trạng thái, vòng hoặc lịch sử.
+
+- `FR-F03-01` · Hàng đợi chỉ chứa đề xuất Submitted thuộc các đơn vị duyệt được cấp quyền, mỗi đề xuất đúng một lần, kèm tiêu đề, CLB và thời điểm gửi của vòng hiện tại. Không có đề xuất đủ điều kiện thì hiện trạng thái rỗng.
+- `FR-F03-02` · Người duyệt đúng phạm vi xem nội dung đã gửi, poster, quyết định cũ và các loại vé đã cấu hình nếu có. Từ chối đọc chi tiết ngoài đơn vị mà không lộ dữ liệu riêng tư.
+- `FR-F03-03` · Người duyệt đủ điều kiện phê duyệt vòng hiện tại của đề xuất Submitted. Lưu Approved và một quyết định; sự kiện chưa được công khai cho đến khi F02 công bố.
+- `FR-F03-04` · Từ chối đề xuất Submitted cần lý do có nội dung. Lưu Rejected và lý do; đề xuất đó kết thúc, lần nộp mới dùng đề xuất khác.
+- `FR-F03-05` · Yêu cầu chỉnh sửa đề xuất Submitted cần mô tả có nội dung. Lưu Changes Requested và mô tả để F02 sửa, gửi vòng mới trên cùng Event.
+- `FR-F03-06` · Lịch sử chỉ được nối thêm; Organiser của CLB gửi và Approver của đơn vị theo tuyến được xem từng vòng, loại quyết định, đơn vị, thời điểm, số lần gửi và lý do/mô tả bắt buộc. Lưu nội bộ tài khoản quyết định; Approved không cần bình luận. Mỗi vòng có tối đa một quyết định đã commit. Khi hai yêu cầu cùng vòng cạnh tranh, giữ quyết định thành công đầu tiên, trả trạng thái hiện tại cho yêu cầu còn lại và không ghi đè lịch sử.
+- `FR-F03-07` · Approver tìm lịch sử theo tiêu đề sự kiện trong các đơn vị được cấp quyền; không có tiêu đề khớp thì hiện kết quả rỗng, không thay đổi quyết định.
+
+Theo UC-12 E2, lỗi đọc danh sách lịch sử, trạng thái/lịch sử đề xuất hoặc tìm kiếm phải hiện không lấy được dữ liệu và Retry; không coi lỗi là kết quả rỗng thành công hoặc thay đổi Event, vòng hay quyết định. Khi hết lỗi, Retry lấy lại dữ liệu trong phạm vi quyền hiện hành.
+
+Quyết định, trạng thái Event và nhật ký BR-11 phải commit cùng nhau. Yêu cầu sai vòng, vòng đã quyết định hoặc lỗi ghi dữ liệu/nhật ký không được lưu quyết định hay trạng thái một phần.
 
 ## F04
 
 **Cấu hình loại vé** · `FR-F04-01–03`, UC-14, BR-12.
 
 - Organiser cấu hình tên, giá VND nguyên không âm, số lượng và giới hạn mỗi tài khoản nguyên dương. Tổng số vé các loại không vượt sức chứa. `sales_start < sales_end ≤ event_start`. Khách xem loại vé, giá, thời gian bán và số vé còn của sự kiện Published.
-- Khóa cả thêm và sửa từ thời điểm mở bán sớm nhất đang được cấu hình cho sự kiện. Trước mốc khóa, cấu hình mới cũng phải giữ giờ bán sớm nhất ở tương lai. Giá đã lưu trên đơn giữ nguyên.
+- Theo BR-12, người tổ chức thêm và sửa loại vé của sự kiện trong phạm vi của mình trước mốc mở bán sớm nhất đang được cấu hình, độc lập với trạng thái duyệt. Từ mốc đó, cả hai thao tác bị khóa. Cấu hình mới phải có giờ mở bán sớm nhất ở tương lai. Giá đã lưu trên đơn giữ nguyên.
 
 ## F05
 
@@ -56,7 +71,8 @@ UniEvent giúp CLB tạo đề xuất, được duyệt, công bố sự kiện,
 - Xác thực IPN (thông báo thanh toán từ SePay) bằng cơ chế đã cấu hình. Đối chiếu giao dịch duy nhất, hóa đơn, kênh, phương thức, VND và số tiền. Điều kiện trả phí thành công của BR-17 gồm `ORDER_PAID`, `CAPTURED`, `APPROVED`, `PAYMENT` và `BANK_TRANSFER`. IPN lặp lại và khoản chuyển thêm không được phát thêm vé.
 - Theo **BR-20 hiện hành**, giao dịch xác nhận hợp lệ đầu tiên phải **commit trước** mốc hết hạn giữ vé và vẫn còn suất được giữ. Tại hoặc sau mốc đó, lưu ngoại lệ thanh toán trễ. PA3 đề xuất dùng lần kiểm tra cuối khi đang giữ lock, hiện còn chờ duyệt. Giữ kết quả mong đợi theo luật PA2 hiện hành.
 - Một đơn đủ điều kiện phát đúng một vé QR ký số. Nếu phát vé trả phí lỗi, giữ receipt và suất để Admin thử lại. Sau khi vé được lưu, email lỗi vẫn giữ vé cho chủ đơn trong My Tickets. Thử gửi lại cùng vé.
-- Admin xem ngoại lệ như thanh toán trễ, sai khớp, thừa hoặc đã xác nhận nhưng chưa phát vé. BR-19 cho phép lưu một khoản hoàn toàn phần đã thực hiện bên ngoài cho một receipt đủ điều kiện, kèm chứng từ, số tiền, thời điểm, mã chuyển khoản duy nhất, lý do và bằng chứng báo cho người trả. Chặn ghi lặp hoặc hoàn vượt số tiền. Ghi nhận khoản hoàn hợp lệ, audit và nhả suất còn giữ của đơn chưa phát vé trong cùng giao dịch. Hồ sơ hoàn một phần hoặc liên quan vé đã phát giữ lại để xem xét riêng.
+- Admin xem ngoại lệ như thanh toán trễ, chưa khớp đơn, sai khớp, chuyển thừa hoặc đã xác nhận nhưng chưa phát vé. `FR-F06-07` chỉ cho tài khoản Administrator đang hoạt động thử phát lại an toàn hoặc ghi một khoản hoàn đã thực hiện bên ngoài. Theo BR-19 và AC-F06-07.2–07.5, khoản hoàn phải bằng toàn bộ số tiền biên nhận đã xác thực đủ điều kiện, dù đã khớp hay chưa khớp đơn, chưa có khoản hoàn được ghi nhận trước đó và chưa liên quan vé đã phát. Hồ sơ cần số tiền, thời điểm, mã chuyển khoản duy nhất, chứng từ, lý do và bằng chứng đã báo người trả. Chặn chứng từ trùng, ghi lặp khoản hoàn, hoàn vượt tiền hoặc nhận thêm kết quả tài chính sau một lần giải quyết đã commit. Thử phát lại sau lần phát thành công chỉ trả cùng vé hiện có, không tạo quyền hoặc vé mới.
+- Lưu khoản hoàn hợp lệ, nhật ký và việc nhả suất đủ điều kiện trong cùng giao dịch, đúng một lần; UniEvent không gửi lệnh chuyển tiền. Suất được nhả là suất còn giữ của đơn chưa phát vé. Với biên nhận chưa khớp đơn, không tạo đơn, vé hay suất; với đơn hết hạn đã nhả suất, không nhả lần nữa. Hoàn một phần, nhiều lượt chuyển hoặc biên nhận đã ghi nhận hoàn không được tự đóng ngoại lệ hay ghi nhận thêm tài chính. Giữ chứng từ hoàn bên ngoài để xem xét; chứng từ liên quan vé đã phát/đã dùng được đánh dấu chờ chính sách, không tự hủy vé hoặc đổi quyền vào sự kiện. Mọi nhánh giữ nguyên doanh thu gộp BR-22. Cách lưu chứng từ chờ và biểu diễn trạng thái đơn sau nhả suất còn cần chốt trong contracts.md; các điều kiện từ chối trên đã được PA2 xác định.
 
 ## F07
 

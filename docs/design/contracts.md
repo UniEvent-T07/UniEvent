@@ -28,12 +28,12 @@ stateDiagram-v2
 
 | Từ | Sang | F thực hiện | Điều kiện | Mã BR/FR |
 | --- | --- | --- | --- | --- |
-| ∅ | Draft | F02 | Organiser tạo Event trong Club của mình, đủ nội dung và hợp lệ theo F02. | BR-05–07, FR-F02-01–FR-F02-06 |
-| Draft / Changes Requested | Giữ trạng thái hiện tại | F02 | Organiser sửa trong phạm vi Club. Giữ Club và Approval Route ban đầu. Từ chối nếu cấu hình vé hiện có sẽ vi phạm sức chứa hoặc giờ bán. | BR-05–07, FR-F02-01–FR-F02-06 |
-| Draft / Changes Requested | Submitted | F02 | Gửi hoặc gửi lại theo Approval Route ban đầu. Giờ bắt đầu ở tương lai. Tạo Review Round mới và giữ lịch sử. | BR-05–07, FR-F02-01–FR-F02-06 |
-| Submitted | Approved | F03 | Approver đúng Approval Unit, đồng thời không là Organiser của Club gửi. Lưu quyết định duy nhất của vòng. | BR-01–06, FR-F03-01–FR-F03-07 |
-| Submitted | Rejected / Changes Requested | F03 | Cùng điều kiện duyệt, thêm lý do có nội dung. Đặc tả F03 kết thúc Event ở Rejected. | BR-01–06, FR-F03-01–FR-F03-07 |
-| Approved | Published | F02 | Có ít nhất một Ticket Type cấu hình hợp lệ theo F04. Catalogue bắt đầu hiển thị dữ liệu công khai. | FR-F02-01–FR-F02-06, BR-12 |
+| ∅ | Draft | F02 | Organiser tạo Event trong Club của mình, đủ nội dung và hợp lệ theo F02. | BR-05–07, FR-F02-01 |
+| Draft / Changes Requested | Giữ trạng thái hiện tại | F02 | Organiser sửa trong phạm vi Club. Giữ Club và Approval Route ban đầu. Từ chối nếu cấu hình vé hiện có sẽ vi phạm sức chứa hoặc giờ bán. | BR-05–07, FR-F02-02 |
+| Draft / Changes Requested | Submitted | F02 | Gửi hoặc gửi lại dữ liệu hợp lệ khi giờ bắt đầu ở tương lai và đơn vị duyệt theo tuyến gốc còn hiệu lực. Tạo vòng duyệt số 1 cho lần đầu hoặc tăng số lần gửi thêm 1 khi gửi lại. Giữ lịch sử. | BR-05–07, FR-F02-03, FR-F02-04 |
+| Submitted | Approved | F03 | Approver đúng Approval Unit, đồng thời không là Organiser của Club gửi. Lưu quyết định duy nhất của vòng. | BR-01–06, FR-F03-03, FR-F03-06 |
+| Submitted | Rejected / Changes Requested | F03 | Cùng điều kiện duyệt, thêm lý do có nội dung. Đặc tả F03 kết thúc Event ở Rejected. | BR-01–06, FR-F03-04, FR-F03-05, FR-F03-06 |
+| Approved | Published | F02 | Có ít nhất một Ticket Type cấu hình hợp lệ theo F04. Đề xuất đủ điều kiện vẫn có thể công bố sau mốc khóa cấu hình vé. Catalogue bắt đầu hiển thị dữ liệu công khai. | FR-F02-06, BR-12 |
 
 ### Review Round
 
@@ -46,8 +46,8 @@ stateDiagram-v2
 
 | Từ | Sang | F thực hiện | Điều kiện | Mã BR/FR |
 | --- | --- | --- | --- | --- |
-| ∅ | Awaiting Decision | F02 | Mỗi lần gửi hoặc gửi lại tạo một vòng mới gắn với cùng Event. | BR-05–07, FR-F02-01–FR-F02-06 |
-| Awaiting Decision | Decided | F03 | Lưu đúng một Review Decision cho vòng, kể cả khi quyết định đồng thời. Giữ vòng cũ trong lịch sử. | BR-01–06, FR-F03-01–FR-F03-07 |
+| ∅ | Awaiting Decision | F02 | Mỗi lần gửi hoặc gửi lại tạo một vòng mới gắn với cùng Event. | BR-05–07, FR-F02-03, FR-F02-04 |
+| Awaiting Decision | Decided | F03 | Lưu đúng một Review Decision cho vòng, kể cả khi quyết định đồng thời. Giữ vòng cũ trong lịch sử. | BR-01–06, FR-F03-03, FR-F03-04, FR-F03-05, FR-F03-06 |
 
 ### Review Decision
 
@@ -61,8 +61,8 @@ stateDiagram-v2
 
 | Từ | Sang | F thực hiện | Điều kiện | Mã BR/FR |
 | --- | --- | --- | --- | --- |
-| ∅ | Approved | F03 | Vòng chưa có quyết định, Event đang Submitted và Approver đủ quyền theo điều kiện duyệt Event. | BR-01–06, FR-F03-01–FR-F03-07 |
-| ∅ | Rejected / Changes Requested | F03 | Cùng điều kiện, kèm lý do có nội dung. Gửi lại sau Changes Requested tạo vòng mới. | BR-01–06, FR-F03-01–FR-F03-07 |
+| ∅ | Approved | F03 | Vòng chưa có quyết định, Event đang Submitted và Approver đủ quyền theo điều kiện duyệt Event. | BR-01–06, FR-F03-03, FR-F03-06 |
+| ∅ | Rejected / Changes Requested | F03 | Cùng điều kiện, kèm lý do có nội dung. Gửi lại sau Changes Requested tạo vòng mới. | BR-01–06, FR-F03-04, FR-F03-05, FR-F03-06 |
 
 ### Ticket Type và Configuration Lock
 
@@ -75,7 +75,7 @@ stateDiagram-v2
 
 | Từ | Sang | F thực hiện | Điều kiện | Mã BR/FR |
 | --- | --- | --- | --- | --- |
-| ∅ / Editable | Editable | F04 | Organiser thêm hoặc sửa trước mốc khóa. Giá VND nguyên không âm, số lượng và giới hạn mỗi tài khoản nguyên dương. Tổng số lượng không vượt `capacity`, `sales_start < sales_end ≤ event_start`, giờ bán sớm nhất sau khi sửa vẫn ở tương lai. | BR-12, FR-F04-01–FR-F04-03 |
+| ∅ / Editable | Editable | F04 | Organiser thêm hoặc sửa trước mốc khóa, độc lập với trạng thái duyệt. Giá VND nguyên không âm, số lượng và giới hạn mỗi tài khoản nguyên dương. Tổng số lượng không vượt `capacity`, `sales_start < sales_end ≤ event_start`, giờ bán sớm nhất sau khi sửa vẫn ở tương lai. | BR-12, FR-F04-01–FR-F04-03 |
 | Editable | Locked | F04 | Từ `sales_start` sớm nhất đang cấu hình cho Event, khóa thêm và sửa mọi Ticket Type của Event. | BR-12, FR-F04-01–FR-F04-03 |
 
 ### Reservation
@@ -121,26 +121,27 @@ stateDiagram-v2
 | --- | --- | --- | --- | --- |
 | ∅ | Confirming Receipt | F06 | Payment Notification được xác thực. TX-A đối chiếu mã duy nhất, hóa đơn, kênh, phương thức, VND, số tiền và bộ giá trị `ORDER_PAID`, `CAPTURED`, `APPROVED`, `PAYMENT`, `BANK_TRANSFER`. Xác nhận đầu tiên đủ điều kiện, commit trước hạn và còn Allocation giữ. | BR-17, BR-20, FR-F06-01–FR-F06-07 |
 | ∅ | Late Payment | F06 | Khoản đủ điều kiện đối chiếu cho xác nhận đầu tiên tại hoặc sau hạn. Lưu bằng chứng và Payment Exception. | BR-19–20, FR-F06-01–FR-F06-07 |
-| ∅ | Mismatch | F06 | Ghi nhận khoản tiền đã về nhưng sai khớp qua Payment Exception. Liên kết Payment Receipt khi đối chiếu được Reservation. Trường hợp thiếu liên kết cần chốt ở mục D. | BR-17, BR-19, FR-F06-01–FR-F06-07 |
+| ∅ | Mismatch | F06 | Giữ biên nhận đã xác thực và bằng chứng khi dữ liệu sai khớp. Gắn Payment Receipt với Reservation khi xác định được đơn liên quan. | BR-17, BR-19, FR-F06-01–FR-F06-07 |
 | ∅ | Overpayment / Extra Transfer | F06 | Khoản chuyển thừa hoặc khoản chuyển thêm. Ghi nhận Payment Exception và loại khỏi Gross Confirmed Revenue. Cách phân biệt với Mismatch cần chốt ở mục D. | BR-17, BR-19, BR-22, FR-F06-01–FR-F06-07 |
 | Khoản đã ghi nhận | Giữ kết quả đã ghi nhận | F06 | Payment Notification lặp theo mã duy nhất của SePay. Xử lý idempotent, giữ Confirming Receipt đầu tiên và tính duy nhất của Ticket. | BR-17, FR-F06-01–FR-F06-07 |
 
-Setup v0 dùng `PaymentReceipt` và đổi `confirming_payment_transaction_id` thành `confirming_payment_receipt_id`, giữ liên kết bất biến với Payment Receipt của cùng Reservation. [ADR-002](adr/002-postgresql-transactional-inventory.md)
+Setup v0 dùng `PaymentReceipt` và đổi `confirming_payment_transaction_id` thành `confirming_payment_receipt_id`, giữ liên kết bất biến với Payment Receipt của cùng Reservation. Biên nhận đã xác thực chưa khớp đơn vẫn được lưu cùng bằng chứng đối soát, không tạo Reservation, Allocation hay Ticket. Cách biểu diễn dữ liệu chưa khớp đơn cần xác nhận ở mục D. [ADR-002](adr/002-postgresql-transactional-inventory.md)
 
 ### Payment Exception
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Open: Late Payment, Mismatch, Overpayment / Extra Transfer hoặc ISSUANCE_FAILURE
+    [*] --> Open: Chưa khớp đơn, Late Payment, Mismatch, Overpayment / Extra Transfer hoặc ISSUANCE_FAILURE
     Open --> Resolved: Thử phát vé thành công
     Open --> Resolved: Ghi External Refund hợp lệ
 ```
 
 | Từ | Sang | F thực hiện | Điều kiện | Mã BR/FR |
 | --- | --- | --- | --- | --- |
-| ∅ | Open | F06 | Khoản tiền đã về thuộc Late Payment, Mismatch hoặc Overpayment / Extra Transfer, hoặc TX-B lỗi trước khi phát vé trả phí (`ISSUANCE_FAILURE`). | BR-17, BR-19–20, FR-F06-01–FR-F06-07 |
-| Open | Resolved | F06 | Administrator thử lại TX-B cho `ISSUANCE_FAILURE`. TX-B kiểm tra Allocation còn được giữ và commit phát Ticket thành công. | BR-19, FR-F06-05 |
-| Open | Resolved | F06 | Administrator ghi External Refund toàn phần đã thực hiện bên ngoài cho một Payment Receipt đủ điều kiện, kèm chứng từ, số tiền, thời điểm, mã chuyển khoản duy nhất, lý do và bằng chứng đã báo người trả. Chặn ghi lặp hoặc hoàn vượt số tiền. Ghi Audit Entry và nhả Allocation đủ điều kiện trong cùng giao dịch. Hồ sơ hoàn một phần hoặc liên quan Ticket đã phát được giữ để xem xét riêng. | BR-11, BR-19, FR-F06-01–FR-F06-07 |
+| ∅ | Open | F06 | Khoản tiền đã xác thực chưa khớp đơn, thuộc Late Payment, Mismatch hoặc Overpayment / Extra Transfer, hoặc TX-B lỗi trước khi phát vé trả phí (`ISSUANCE_FAILURE`). | BR-17, BR-19–20, FR-F06-01–FR-F06-07 |
+| Open | Resolved | F06 | Administrator thử lại TX-B cho `ISSUANCE_FAILURE`. TX-B kiểm tra Allocation còn được giữ và commit phát Ticket thành công. | BR-11, BR-19, FR-F06-07 |
+| Open | Resolved | F06 | Administrator đang hoạt động ghi đúng một External Refund bằng toàn bộ số tiền của Payment Receipt đã xác thực, chưa có khoản hoàn được ghi nhận và chưa liên quan Ticket đã phát. Khoản hoàn đã thực hiện bên ngoài có chứng từ, số tiền, thời điểm, mã chuyển khoản duy nhất, lý do và bằng chứng đã báo người trả. Chặn chứng từ trùng, ghi lặp hoặc vượt tiền. Ghi Audit Entry và nhả Allocation đủ điều kiện cùng giao dịch; không có Allocation thì không tạo hoặc nhả suất. Không gửi lệnh chuyển tiền và giữ nguyên Gross Confirmed Revenue. | BR-11, BR-19, BR-22, FR-F06-07 |
+| Open | Giữ Open để xem xét | F06 | Từ chối tự đóng cho hoàn một phần, nhiều lượt chuyển, Payment Receipt đã ghi nhận hoàn hoặc Ticket đã phát/đã dùng. Giữ chứng từ ngoài hệ thống; trường hợp Ticket đã phát đánh dấu chờ chính sách, không tự hủy vé hoặc thay đổi quyền vào sự kiện. Cách lưu/tra cứu còn chờ mục D; điều kiện từ chối đã có trong PA2. | BR-19, FR-F06-07, AC-F06-07.3–07.5 |
 
 ### Ticket
 
@@ -182,10 +183,10 @@ Tên trường kèm **(đề xuất)** cần chốt khi nối hai F. Các trư�
 | --- | --- | --- | --- | --- | --- |
 | F01 | F02–F08 | Tài khoản, Role Assignment | `user_id` (đề xuất), `status` (đề xuất), `email_verified_at` (đề xuất), `role` (đề xuất), `scope_id` (đề xuất), `scope_type` (đề xuất) cho Club, Approval Unit hoặc Event | F01 quản lý trạng thái, xác minh và cấp/thu hồi quyền. Organiser gán/gỡ Checker qua F01. | BR-11, FR-F01-01–FR-F01-12 |
 | F01 | F02, F03 | Organisation, Club, Approval Unit, Approval Route | `club_id` (đề xuất), `approval_unit_id` (đề xuất), `status` (đề xuất) | F01 quản lý Organisation. Mã, loại và Approval Route cố định từ lúc tạo. | BR-10, FR-F01-01–FR-F01-12, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07 |
-| F02 | F03 | Event, Review Round | `event_id` (đề xuất), `club_id` (đề xuất), `approval_unit_id` (đề xuất), `status` (đề xuất), `review_round_id` (đề xuất). Chi tiết để duyệt gồm `title` (đề xuất), `description` (đề xuất), `event_start`, `event_end` (đề xuất), `location` (đề xuất), `capacity` (đề xuất) và `poster` (đề xuất). | F02 ghi nội dung, lưu Club và Approval Route ban đầu, gửi Event và tạo vòng. F03 ghi kết quả duyệt vào trạng thái Event. | BR-05–07, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07 |
-| F03 | F02 | Event, Review Decision | `status` (đề xuất), `review_round_id` (đề xuất), `decision` (đề xuất), `reason` (đề xuất). F04 có cần Event đã Approved trước khi cấu hình vé hay không: xem mục D. | F03 ghi Review Decision và trạng thái sau duyệt. F02 đọc kết quả để gửi lại hoặc công bố. | BR-01–07, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07 |
+| F02 | F03 | Event, Review Round | `event_id` (đề xuất), `club_id` (đề xuất), `approval_unit_id` (đề xuất), `status` (đề xuất), `review_round_id` (đề xuất), số lần gửi, tài khoản gửi và thời điểm gửi trên vòng. Chi tiết để duyệt gồm `title` (đề xuất), `description` (đề xuất), `event_start`, `event_end` (đề xuất), `location` (đề xuất), `capacity` (đề xuất) và `poster` (đề xuất). | F02 ghi nội dung, lưu Club và Approval Route ban đầu, gửi Event và tạo vòng. F03 ghi kết quả duyệt vào trạng thái Event. | BR-05–07, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07 |
+| F03 | F02 | Event, Review Decision | `status` (đề xuất), `review_round_id` (đề xuất), `decision` (đề xuất), `reason` (đề xuất). | F03 ghi Review Decision và trạng thái sau duyệt. F02 đọc kết quả để gửi lại hoặc công bố. | BR-01–07, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07 |
 | F02 | F04 | Event | `event_id` (đề xuất), `club_id` (đề xuất), `capacity` (đề xuất), `event_start` | F02 ghi nội dung Event và kiểm tra cấu hình hiện có khi sửa dữ liệu ảnh hưởng tới vé. | FR-F02-01–FR-F02-06, BR-12 |
-| F04 | F02 | Ticket Type, Sales Window | `event_id` (đề xuất), `name` (đề xuất), `price_vnd` (đề xuất), `quantity` (đề xuất), `per_account_limit` (đề xuất), `sales_start`, `sales_end`. F02 cần kết quả có ít nhất một Ticket Type hợp lệ khi công bố. | F04 ghi cấu hình. F02 ghi Published khi qua điều kiện công bố. | BR-12, FR-F02-01–FR-F02-06, FR-F04-01–FR-F04-03 |
+| F04 | F02, F03 | Ticket Type, Sales Window | `event_id` (đề xuất), `name` (đề xuất), `price_vnd` (đề xuất), `quantity` (đề xuất), `per_account_limit` (đề xuất), `sales_start`, `sales_end`. F02 đọc cấu hình khi sửa nội dung ảnh hưởng đến vé và khi công bố. F03 đọc các loại vé đã cấu hình trong chi tiết đối với người duyệt đúng phạm vi. | F04 ghi cấu hình. F02 ghi Published khi đủ điều kiện. | BR-12, FR-F02-02, FR-F02-06, FR-F03-02, FR-F04-01–FR-F04-03 |
 | F02 | F05 | Event | `event_id` (đề xuất), `status` (đề xuất) bằng Published | F02 ghi trạng thái công bố. | BR-13–14, FR-F02-01–FR-F02-06, FR-F05-01–FR-F05-05 |
 | F04 | F05 | Ticket Type, Sales Window | `ticket_type_id` (đề xuất), `event_id` (đề xuất), `price_vnd` (đề xuất), `quantity` (đề xuất), `per_account_limit` (đề xuất), `sales_start`, `sales_end`. Tồn vé được kiểm tra khi đặt vé theo ADR-002. | F04 ghi cấu hình. F05 ghi giữ/nhả suất theo hạn. F06 ghi kết quả thanh toán, phát vé và nhả suất đủ điều kiện theo BR-19. | BR-12–14, BR-19, FR-F05-01–FR-F05-05 |
 | F05 | F06 | Reservation, Allocation | `reservation_id`, `status` (đề xuất), `attendee_id` (đề xuất), `ticket_type_id` (đề xuất), `price_vnd` (đề xuất, giá đã chốt), `invoice_code` (đề xuất), `expires_at` (đề xuất), `allocation_retained` (đề xuất, điều kiện dẫn xuất), `confirming_payment_receipt_id` | F05 tạo Reservation, lưu dữ liệu đặt vé và xử lý hết hạn. F06 ghi xác nhận, phát vé và xử lý giải phóng suất theo BR-19. | BR-14, BR-16–20, FR-F05-05, FR-F06-01–FR-F06-07 |
@@ -251,14 +252,14 @@ Guest dùng phiên chưa đăng nhập. Khi thử sai Event, dùng `usr_checker_
 | --- | --- | --- |
 | BR-20, FR-F05-02, FR-F06-01–FR-F06-07 | Cách chứng minh TX-A đã commit trước `expires_at` khi cạnh tranh với tác vụ hết hạn, và xử lý bằng chứng khoản trễ khi TX-A hụt hạn. PA2 vẫn dùng mốc commit. Đề xuất PA3 dùng lần kiểm tra cuối dưới khóa đang chờ duyệt. | Huy chốt luật, Kiệt chốt điểm nối F05/F06 |
 | BR-19, BR-22, FR-F06-01–FR-F06-07 | ADR-002 giữ CONFIRMED sau khi hoàn toàn phần cho Confirming Receipt trước lúc phát vé. Đặc tả rút gọn nêu nhả suất nhưng chưa nói trạng thái cuối, cách biểu diễn Allocation đã nhả, hoặc khoản hoàn cho Payment Receipt khác có ảnh hưởng đến suất của cùng Reservation hay không. | Huy chốt điều kiện, Kiệt chốt biểu diễn |
-| BR-17, BR-19, BR-20, FR-F06-01–FR-F06-07 | Tiêu chí tách Late Payment, Mismatch và khoản chuyển thừa/chuyển thêm khi một khoản thỏa nhiều dấu hiệu. Cần chốt ánh xạ các trường IPN dùng để đối chiếu và cách lưu bằng chứng khi hóa đơn không xác định được Reservation. | Huy chốt phân loại, Kiệt chốt điểm nối |
-| BR-19, FR-F06-05 | Cần ghi những kết quả xử lý nào cho hồ sơ hoàn một phần hoặc liên quan Ticket đã phát? Khi nào Payment Exception được coi là Resolved sau khi thử phát lại hoặc ghi hoàn tiền? | Huy chốt luật, Kiệt chốt dữ liệu kết quả |
-| BR-05–07, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07 | F03 xác định Rejected kết thúc Event đó. Xác nhận cách xử lý yêu cầu nộp lại nội dung từng bị từ chối, gồm việc có cần Event mới hay có quy trình khác. Chốt cách F02/F03 xác định vòng hiện tại và vòng đã quyết định. | Huy chốt nghiệp vụ, Kiệt chốt điểm nối |
-| BR-12, FR-F04-01–FR-F04-03, FR-F02-01–FR-F02-06 | Configuration Lock tính từ `sales_start` hay cần lưu trường riêng? Chốt các trạng thái Event được cấu hình Ticket Type và nội dung kiểm tra khi F02 công bố một Event đã có cấu hình. | Kiệt chốt điểm nối, Huy chốt điều kiện |
+| BR-17, BR-19, BR-20, FR-F06-01–FR-F06-07 | Tiêu chí tách Late Payment, Mismatch và khoản chuyển thừa/chuyển thêm khi một khoản thỏa nhiều dấu hiệu. Biên nhận đã xác thực chưa khớp đơn được giữ để đối soát. Chốt ánh xạ trường IPN và cách liên kết biên nhận, bằng chứng và Payment Exception khi chưa xác định được Reservation. | Huy chốt phân loại, Kiệt và Minh xác nhận điểm nối và cách lưu |
+| BR-19, FR-F06-07 | PA2 đã chặn tự đóng cho hoàn một phần/nhiều lượt, biên nhận đã ghi nhận hoàn và vé đã phát/đã dùng. [Minh đã xác nhận phương pháp](https://github.com/UniEvent-T07/UniEvent/issues/72#issuecomment-7259149087) gửi riêng từng yêu cầu thiếu chứng từ và yêu cầu chứng minh đã tới nhánh chặn chứng từ trùng. Minh đề xuất tra cứu theo `providerReference`/`invoiceCode` cho biên nhận có `reservationId = null`; fixture, API tra cứu, cách lưu chứng từ chờ, dấu chờ chính sách và nhận diện chứng từ trùng vẫn chờ triển khai/xác nhận điểm nối. Trigger gây lỗi INSERT audit thật trên database test riêng còn chờ Học thống nhất. Payment Exception chỉ chuyển Resolved khi thử phát lại thành công hoặc ghi nhận khoản hoàn toàn phần đủ điều kiện. | Minh triển khai API và bằng chứng PA5; Học chốt fixture/hạ tầng audit chung; Kiệt rà điểm nối và biểu diễn Allocation |
+| BR-05–07, FR-F02-03, FR-F02-04, FR-F02-05, FR-F03-01–FR-F03-07 | Theo AC-F02-04.2, Rejected kết thúc đề xuất đó. Lần nộp tiếp theo dùng đề xuất mới. Còn cần chốt cách F02/F03 xác định vòng hiện tại và vòng đã quyết định. | Huy chốt nghiệp vụ, Kiệt chốt điểm nối |
+| BR-12, FR-F04-01–FR-F04-03, FR-F02-01–FR-F02-06 | BR-12 xác định mốc khóa bằng giờ mở bán sớm nhất đang cấu hình, độc lập với trạng thái duyệt. Chốt cách biểu diễn mốc khóa, cách nạp dữ liệu vé để kiểm thử và cách F02, F03 đọc cấu hình. | Kiệt xác nhận điểm nối F04, Huy đối chiếu kết quả ca F02 và F03 |
 | BR-14, FR-F05-01–FR-F05-05, FR-F06-01–FR-F06-07 | Vé miễn phí chỉ có ISSUED sau commit theo BR-14. Chốt phản hồi khi yêu cầu lặp hoặc phát vé thất bại và dữ liệu F05/F06 trao đổi trong giao dịch đó. | Huy chốt kết quả mong đợi, Kiệt chốt điểm nối |
 | BR-21, FR-F06-01–FR-F06-07, FR-F07-01–FR-F07-04 | Ticket có trạng thái nghiệp vụ nào khác Issued trong phạm vi hiện tại? Chốt dữ liệu để F07 kiểm tra trạng thái vé và liên kết vé với Event. | Huy chốt luật, Kiệt chốt điểm nối |
 | BR-21–22, FR-F07-01–FR-F07-04, FR-F08-01–FR-F08-03 | Tạo Attendance Record cùng Ticket hay ở lần check-in đầu? Chốt tên trường thời gian, cách suy ra `attendance_state` và Scan Result/thời điểm trả về khi lặp check-in hoặc check-out. | Kiệt chốt biểu diễn, Huy chốt kết quả quét |
 | BR-22, FR-F08-01–FR-F08-03 | Chốt bộ giá trị `payment_status` trong CSV, nhất là vé miễn phí, và ánh xạ trường nguồn sang các cột tên, thời điểm và trạng thái. | Huy chốt ý nghĩa, Kiệt chốt ánh xạ |
 | BR-10–11, FR-F01-01–FR-F01-12 | Chốt phạm vi và điều kiện gán Checker, danh sách trường của Role Assignment và Audit Entry, cùng cách F01 đọc các dữ liệu chặn vô hiệu hóa Organisation, gồm khoảng thời gian được coi là sự kiện sắp diễn ra. | Huy chốt điều kiện, Kiệt chốt điểm nối |
 | BR-05–07, BR-12, BR-19, BR-21 | Các tên trạng thái đề xuất ở đầu mục A (Review Round, Ticket Type, Payment Exception, Attendance Record) có cần lưu thành enum hay chỉ là trạng thái dẫn xuất? Chốt tên trước khi viết schema Setup v0 và thêm vào GLOSSARY. | Kiệt chốt tên, Học cập nhật GLOSSARY |
-| FR-F01-01–FR-F01-12, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07, FR-F04-01–FR-F04-03, FR-F05-01–FR-F05-05, FR-F06-01–FR-F06-07, FR-F07-01–FR-F07-04, FR-F08-01–FR-F08-03 | Đặc tả rút gọn nêu dải FR theo F. Bổ sung ánh xạ từng chuyển trạng thái và điểm nối đến FR cụ thể khi nội dung của từng mã có trong Markdown. | Huy bổ sung ánh xạ, Kiệt rà các điểm nối |
+| FR-F01-01–FR-F01-12, FR-F02-01–FR-F02-06, FR-F03-01–FR-F03-07, FR-F04-01–FR-F04-03, FR-F05-01–FR-F05-05, FR-F06-01–FR-F06-07, FR-F07-01–FR-F07-04, FR-F08-01–FR-F08-03 | Nội dung từng mã F02, F03 đã được ghi trong [đặc tả rút gọn](../requirements/UNIEVENT-SPEC.md); các chuyển trạng thái Event, Review Round và Review Decision ở mục A đã dẫn FR cụ thể cho F02/F03. Tiếp tục bổ sung ánh xạ từng chuyển trạng thái và điểm nối cho các F còn lại, đối chiếu FR cụ thể thay vì chỉ dẫn cả dải. | Huy bổ sung ánh xạ, Kiệt rà các điểm nối |

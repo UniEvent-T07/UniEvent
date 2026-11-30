@@ -99,7 +99,7 @@ Thông báo từ SePay mà server tự xác thực trước khi tin. Thông báo
 _Avoid_: webhook (trong docs nghiệp vụ), callback, redirect
 
 **Payment Receipt** (*biên nhận thanh toán*):
-Bản ghi của một khoản tiền SePay đã báo về cho một Reservation. Receipt hợp lệ đầu tiên là **Confirming Receipt** (*biên nhận xác nhận*).
+Bản ghi khoản tiền từ thông báo SePay đã được xác thực. Biên nhận có thể chưa gắn với Reservation khi chưa khớp được đơn. **Confirming Receipt** (*biên nhận xác nhận*) là biên nhận đầu tiên đủ điều kiện xác nhận một Reservation theo BR-17 và BR-20.
 _Avoid_: payment, transaction, giao dịch
 
 **Payment Exception** (*ngoại lệ thanh toán*):

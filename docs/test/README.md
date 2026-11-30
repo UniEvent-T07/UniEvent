@@ -25,6 +25,8 @@ Template [TEMPLATE-Fxx.md](TEMPLATE-Fxx.md) theo đúng mẫu nộp `PA4-TestPla
 
 Bảng **Requirements–Test Traceability** (`Req. ID | Test cases | Covered?`) được script tạo từ cột `Req. / use case` của mục 4 trong cả 8 file. Vì vậy mỗi FR của tính năng phải xuất hiện trong cột này ở ít nhất một ca.
 
+Mục 4 chỉ có một bảng sáu cột theo template. Khi cần giữ thêm dữ liệu và kết quả mong đợi cho các ca chưa được chọn đặc tả chi tiết, viết thành đoạn văn hoặc danh sách dưới bảng. Checker đọc mọi bảng trong mục 4 như danh sách ca; bảng phụ ở đây sẽ gây lỗi mã ca trùng và sai cột.
+
 ## Script kiểm tra và ma trận truy vết
 
 Cần Node.js 18 trở lên, không cần cài gói nào. Chạy ở thư mục gốc repo:
