@@ -78,6 +78,8 @@ npm run db:seed
 npm run dev
 ```
 
+`npm run db:seed` và `npm run db:reset` chỉ dùng cho `unievent_dev` hoặc `unievent_test` trên địa chỉ loopback, với URL PostgreSQL không có tham số truy vấn.
+
 Mở trang đăng nhập dev, chọn `usr_organiser_club_a`, rồi kiểm tra thông tin phiên ở `/me`. Web dùng cổng `3000`. API dùng cổng `4000` và có `GET /api/health`. [Đăng nhập dev](http://localhost:3000/dev-login)
 
 Đăng nhập dev chỉ bật khi `DEV_LOGIN_ENABLED=true` và `NODE_ENV` khác `production`. Giữ `SESSION_SECRET` riêng cho từng môi trường triển khai.

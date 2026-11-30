@@ -46,6 +46,7 @@ jobs:
         run: npm run db:seed
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run build --workspaces
       - run: npm test
       - run: npm run test:e2e -w @unievent/api
       - run: npm run test:cases

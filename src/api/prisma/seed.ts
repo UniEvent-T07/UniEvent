@@ -1,11 +1,9 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PaymentReconciliationStatus, PrismaClient, ReviewOutcome, UserStatus, type Prisma, type ReservationStatus } from '../generated/prisma/client.js';
+import { requireLocalDatabaseUrl } from './local-database.js';
 
-const connectionString = process.env.DATABASE_URL ?? process.env.DIRECT_URL;
-if (!connectionString) {
-  throw new Error('Set DATABASE_URL or DIRECT_URL to seed the database.');
-}
+const connectionString = requireLocalDatabaseUrl(process.env.DATABASE_URL ?? process.env.DIRECT_URL);
 
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 const now = Date.now();

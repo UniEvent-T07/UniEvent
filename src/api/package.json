@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "prisma migrate dev && prisma generate",
     "db:seed": "prisma db seed",
-    "db:reset": "prisma migrate reset --force",
+    "db:reset": "tsx prisma/reset.ts",
     "db:generate": "prisma generate"
   },
   "dependencies": {

@@ -199,6 +199,17 @@ Tên trường kèm **(đề xuất)** cần chốt khi nối hai F. Các trư�
 
 F08 tính Gross Confirmed Revenue từ các Confirming Receipt đã commit, kể cả Reservation CONFIRMED chưa phát vé hoặc đã ghi External Refund. Vé miễn phí và khoản trễ, sai khớp hoặc chuyển thêm nằm ngoài tổng này. Check-in Rate dùng số Ticket đã từng check-in, gồm cả Checked Out, chia cho số Ticket đã phát, làm tròn một chữ số thập phân, mặc định 0,0%. CSV có một dòng cho mỗi Ticket đã phát trong phạm vi Event, với `check_in_at` và `check_out_at` là tên cột xuất.
 
+### Guard và CSRF cho HTTP API
+
+Học triển khai quy ước này trong PR F01 lõi theo NFR-02/06/09 và [ADR-004](adr/004-same-site-hosting-and-session-cookies.md). Các nhóm có thể viết endpoint song song theo quy ước. F01 lõi merge trước các PR mở endpoint nghiệp vụ cần bảo vệ.
+
+- Mỗi handler khai báo rõ chính sách truy cập. Guard từ chối route thiếu khai báo. Dùng `@Public()` cho route công khai như health và catalogue sự kiện Published. Dev login vẫn cần cờ môi trường hiện tại. Logout có thể xóa cookie ngay cả khi phiên đã hết hạn hoặc bị thu hồi.
+- Dùng `@Authenticated()` cho route chỉ cần một phiên còn hiệu lực của tài khoản đang hoạt động, ví dụ `/auth/me`. Dùng `@Roles` và `@Scope` khi route cần vai trò hoặc phạm vi. Nếu có cả hai, cùng một quyền đang hiệu lực phải thỏa cả hai. Phiên thiếu hoặc không hợp lệ trả `401`. User có phiên nhưng sai vai trò hoặc phạm vi nhận `403`.
+- Khi phạm vi phải suy ra từ tài nguyên, service tải tài nguyên và kiểm quan hệ thực tế trong DB. Ví dụ F07 kiểm quyền Checker theo Event và kiểm Ticket thực sự thuộc Event đó. ID trong request chỉ dùng để xác định tài nguyên cần tra.
+- Với yêu cầu thay đổi trạng thái từ Web dùng cookie, gồm login và logout, API yêu cầu `Origin` khớp chính xác `WEB_ORIGIN`. Từ chối Origin thiếu hoặc sai. Kiểm qua rewrite `/api/*` trên staging. SePay IPN đi thẳng tới API và dùng xác thực riêng của F06 trước khi xử lý thanh toán.
+
+Nghiệm thu F01 bằng ca route công khai hoạt động khi chưa đăng nhập, route thiếu chính sách bị chặn cả khi có phiên lẫn khi chưa đăng nhập, đúng vai trò nhưng sai phạm vi trả `403`, đúng quyền và phạm vi được phép, và yêu cầu thay đổi trạng thái với Origin đúng, sai hoặc thiếu.
+
 ## C. Fixture Setup v0 theo trạng thái
 
 Mã dưới đây là ID cố định cho dữ liệu giả lập. `now` là giờ server lúc seed. Với Reservation trả phí, tính `expires_at` bằng thời điểm tạo cộng 15 phút. Ví dụ `res_holding_fresh` tạo tại `now − 5 phút`, hết hạn `now + 10 phút`. `res_holding_expired` tạo tại `now − 16 phút`, hết hạn `now − 1 phút`, đang chờ tác vụ đổi trạng thái. Mốc Sales Window và Event cũng đặt tương đối theo `now`.
