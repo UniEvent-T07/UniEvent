@@ -103,7 +103,7 @@ Bản ghi khoản tiền từ thông báo SePay đã được xác thực. Biên
 _Avoid_: payment, transaction, giao dịch
 
 **Payment Exception** (*ngoại lệ thanh toán*):
-Tình huống tiền đã về nhưng không phát vé tự động được: thanh toán trễ, sai khớp, chuyển thừa hoặc phát vé lỗi. Administrator xử lý ngoại lệ này.
+Tình huống tiền đã về nhưng không phát vé tự động được: chưa khớp được đơn, thanh toán trễ, sai khớp, chuyển thừa hoặc phát vé lỗi. Administrator xử lý ngoại lệ này.
 _Avoid_: error, failed payment, dispute
 
 **External Refund** (*hoàn tiền ngoài hệ thống*):

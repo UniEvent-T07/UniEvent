@@ -41,6 +41,8 @@ Script trả mã thoát 1 khi còn `error`, nên có thể gắn vào CI ở Set
 
 Các phần còn lại của bản nộp do Học viết ở PA4.3: Member Contribution, các mục khác của Test Plan và AI Usage Log.
 
+Phần đối chiếu tiêu chí PA4.1/PA4.2 và bàn giao F02/F03/ngoại lệ F06 của Huy nằm trong [checklist PA4 của Huy](../management/PA4-huy-checklist.md). Checklist ghi riêng nội dung đã rà, xác nhận còn chờ và phép kiểm; Học tiếp tục sinh ma trận chung ở PA4.3 từ bộ hồ sơ đã chốt.
+
 ## Trước khi mở PR cho `Fxx.md`
 
 - Chạy `node scripts/test-cases.mjs`, không còn dòng `error`. Dán dòng tổng kết cuối vào mô tả PR.
