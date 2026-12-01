@@ -169,7 +169,7 @@ stateDiagram-v2
 
 | Từ | Sang | F thực hiện | Điều kiện | Mã BR/FR |
 | --- | --- | --- | --- | --- |
-| ∅ | Not Checked In | F06 → F07 | Ticket đã phát và chưa có check-in. Đây là trạng thái nghiệp vụ. Thời điểm tạo bản ghi cần chốt ở mục D. | BR-21, FR-F07-01–FR-F07-04 |
+| ∅ | Not Checked In | F06 → F07 | Ticket đã phát và chưa có check-in. Theo hướng Học chốt ở mục D, F07 tạo Attendance Record ở lần check-in hợp lệ đầu tiên. | BR-21, FR-F07-01–FR-F07-04 |
 | Not Checked In | Checked In | F07 | Checker được gán đúng Event. Server kiểm tra QR, Event và Ticket. Ghi check-in đúng một lần, trả Scan Result Valid. | BR-21, FR-F07-01–FR-F07-04 |
 | Checked In | Checked Out | F07 | Cùng điều kiện quét, đã check-in. Ghi check-out đúng một lần, trả Valid. | BR-21, FR-F07-01–FR-F07-04 |
 | Trạng thái hiện tại | Giữ trạng thái hiện tại | F07 | Sai Event hoặc check-out trước check-in trả Invalid. Thử check-in sau check-out trả Already Used. Quét đồng thời chỉ ghi một lần mỗi bước. Khi lỗi mạng, đọc lại trạng thái server. | BR-21, FR-F07-01–FR-F07-04 |
@@ -198,6 +198,17 @@ Tên trường kèm **(đề xuất)** cần chốt khi nối hai F. Các trư�
 | F01, F02, F03, F06, F08 | F01 (Administrator xem nhật ký) | Audit Entry | `actor_id` (đề xuất), `occurred_at` (đề xuất), `action` (đề xuất), `target` (đề xuất), `outcome` (đề xuất) | F thực hiện thao tác gọi hàm ghi `AuditLog` dùng chung trong cùng giao dịch (Setup v0, Học phụ trách). Không F nào sửa hoặc xóa Audit Entry. CSV ghi Audit Entry trước khi tải. | BR-11, FR-F01-12, FR-F08-01–FR-F08-03 |
 
 F08 tính Gross Confirmed Revenue từ các Confirming Receipt đã commit, kể cả Reservation CONFIRMED chưa phát vé hoặc đã ghi External Refund. Vé miễn phí và khoản trễ, sai khớp hoặc chuyển thêm nằm ngoài tổng này. Check-in Rate dùng số Ticket đã từng check-in, gồm cả Checked Out, chia cho số Ticket đã phát, làm tròn một chữ số thập phân, mặc định 0,0%. CSV có một dòng cho mỗi Ticket đã phát trong phạm vi Event, với `check_in_at` và `check_out_at` là tên cột xuất.
+
+### Guard và CSRF cho HTTP API
+
+Học triển khai quy ước này trong PR F01 lõi theo NFR-02/06/09 và [ADR-004](adr/004-same-site-hosting-and-session-cookies.md). Các nhóm có thể viết endpoint song song theo quy ước. F01 lõi merge trước các PR mở endpoint nghiệp vụ cần bảo vệ.
+
+- Mỗi handler khai báo rõ chính sách truy cập. Guard từ chối route thiếu khai báo. Dùng `@Public()` cho route công khai như health và catalogue sự kiện Published. Dev login vẫn cần cờ môi trường hiện tại. Logout có thể xóa cookie ngay cả khi phiên đã hết hạn hoặc bị thu hồi.
+- Dùng `@Authenticated()` cho route chỉ cần một phiên còn hiệu lực của tài khoản đang hoạt động, ví dụ `/auth/me`. Dùng `@Roles` và `@Scope` khi route cần vai trò hoặc phạm vi. Nếu có cả hai, cùng một quyền đang hiệu lực phải thỏa cả hai. Phiên thiếu hoặc không hợp lệ trả `401`. User có phiên nhưng sai vai trò hoặc phạm vi nhận `403`.
+- Khi phạm vi phải suy ra từ tài nguyên, service tải tài nguyên và kiểm quan hệ thực tế trong DB. Ví dụ F07 kiểm quyền Checker theo Event và kiểm Ticket thực sự thuộc Event đó. ID trong request chỉ dùng để xác định tài nguyên cần tra.
+- Với yêu cầu thay đổi trạng thái từ Web dùng cookie, gồm login và logout, API yêu cầu `Origin` khớp chính xác `WEB_ORIGIN`. Từ chối Origin thiếu hoặc sai. Kiểm qua rewrite `/api/*` trên staging. SePay IPN đi thẳng tới API và dùng xác thực riêng của F06 trước khi xử lý thanh toán.
+
+Nghiệm thu F01 bằng ca route công khai hoạt động khi chưa đăng nhập, route thiếu chính sách bị chặn cả khi có phiên lẫn khi chưa đăng nhập, đúng vai trò nhưng sai phạm vi trả `403`, đúng quyền và phạm vi được phép, và yêu cầu thay đổi trạng thái với Origin đúng, sai hoặc thiếu.
 
 ## C. Fixture Setup v0 theo trạng thái
 
@@ -235,10 +246,11 @@ Mã dưới đây là ID cố định cho dữ liệu giả lập. `now` là gi�
 | `rcpt_confirming` | Payment Receipt, Confirming Receipt | Xác nhận đầu tiên, TX-A đã commit đúng hạn cho `res_confirmed_unissued`. | F06, F08 |
 | `rcpt_late`, `pex_late_payment` | Payment Receipt, Payment Exception | Khoản hợp lệ nhưng trễ cho `res_expired`. Ngoại lệ Open, không gắn làm Confirming Receipt. | F06, F08 |
 | `rcpt_mismatch`, `pex_mismatch` | Payment Receipt, Payment Exception | Khoản có thể liên kết Reservation nhưng sai khớp và chưa xác nhận. Ngoại lệ Open. | F06, F08 |
+| `rcpt_unmatched`, `pex_unmatched` | Payment Receipt, Payment Exception | Khoản đã xác thực nhưng chưa tìm thấy Reservation. Biên nhận ở trạng thái đối soát `UNMATCHED`, ngoại lệ Open chỉ trỏ tới biên nhận. | F06, F08 |
 | `rcpt_extra`, `pex_extra` | Payment Receipt, Payment Exception | Khoản chuyển thêm khác mã khoản xác nhận của `res_issued_paid`. Ngoại lệ Open. | F06, F08 |
 | `pex_issuance_failure` | Payment Exception | Open, `ISSUANCE_FAILURE` của `res_confirmed_unissued`. Dùng thử phát lại. | F01, F06 |
 | `pex_resolved_retry`, `pex_resolved_refund` | Payment Exception | Resolved sau lần thử phát thành công của `res_issued_paid`, hoặc sau ghi `refund_full` cho `res_confirmed_refunded`. | F06 |
-| `tkt_issued_unchecked`, `tkt_issued_free` | Ticket, Attendance Record | Ticket đã phát, Not Checked In. Vé trả phí thuộc `res_issued_paid`, vé miễn phí thuộc `res_issued_free`. | F06, F07, F08 |
+| `tkt_issued_unchecked`, `tkt_issued_free` | Ticket, Attendance Record | Cả hai Ticket đã phát và chưa check-in. Vé trả phí thuộc `res_issued_paid` chưa có Attendance Record. Vé miễn phí thuộc `res_issued_free` có Attendance Record với hai mốc giờ rỗng. | F06, F07, F08 |
 | `res_issued_for_check_in`, `res_issued_for_check_out` | Reservation, Confirming Receipt | Hai Reservation ISSUED của `tt_locked`, mỗi đơn có một Confirming Receipt riêng (`rcpt_check_in`, `rcpt_check_out`). | F06, F07, F08 |
 | `tkt_checked_in`, `tkt_checked_out` | Ticket, Attendance Record | Ticket của `res_issued_for_check_in` chỉ có giờ check-in. Ticket của `res_issued_for_check_out` có cả giờ check-in và check-out. | F07, F08 |
 | `audit_payment_resolution`, `audit_csv_export` | Audit Entry | Bản ghi bất biến cho ghi `refund_full` và cho lượt xuất CSV trong phạm vi Event. | F01, F06, F08 |
@@ -246,6 +258,8 @@ Mã dưới đây là ID cố định cho dữ liệu giả lập. `now` là gi�
 Guest dùng phiên chưa đăng nhập. Khi thử sai Event, dùng `usr_checker_evt` quét vé `tkt_issued_free`. Khi thử BR-20, dùng cùng mốc `expires_at` để đối chiếu commit trước hạn, đúng hạn và sau hạn. Khi thử quét lại, dùng chính Ticket đã có trạng thái tham dự tương ứng.
 
 ## D. Câu hỏi mở
+
+Các quyết định Học đã chốt cho Setup v0 và đang chờ Kiệt đồng thuận được ghi ở [giả định schema](../../src/api/prisma/ASSUMPTIONS.md).
 
 | Mã BR/FR | Cần chốt | Người đề nghị xử lý |
 | --- | --- | --- |
@@ -257,7 +271,7 @@ Guest dùng phiên chưa đăng nhập. Khi thử sai Event, dùng `usr_checker_
 | BR-12, FR-F04-01–FR-F04-03, FR-F02-01–FR-F02-06 | Configuration Lock tính từ `sales_start` hay cần lưu trường riêng? Chốt các trạng thái Event được cấu hình Ticket Type và nội dung kiểm tra khi F02 công bố một Event đã có cấu hình. | Kiệt chốt điểm nối, Huy chốt điều kiện |
 | BR-14, FR-F05-01–FR-F05-05, FR-F06-01–FR-F06-07 | Vé miễn phí chỉ có ISSUED sau commit theo BR-14. Chốt phản hồi khi yêu cầu lặp hoặc phát vé thất bại và dữ liệu F05/F06 trao đổi trong giao dịch đó. | Huy chốt kết quả mong đợi, Kiệt chốt điểm nối |
 | BR-21, FR-F06-01–FR-F06-07, FR-F07-01–FR-F07-04 | Ticket có trạng thái nghiệp vụ nào khác Issued trong phạm vi hiện tại? Chốt dữ liệu để F07 kiểm tra trạng thái vé và liên kết vé với Event. | Huy chốt luật, Kiệt chốt điểm nối |
-| BR-21–22, FR-F07-01–FR-F07-04, FR-F08-01–FR-F08-03 | Tạo Attendance Record cùng Ticket hay ở lần check-in đầu? Chốt tên trường thời gian, cách suy ra `attendance_state` và Scan Result/thời điểm trả về khi lặp check-in hoặc check-out. | Kiệt chốt biểu diễn, Huy chốt kết quả quét |
+| BR-21–22, FR-F07-01–FR-F07-04, FR-F08-01–FR-F08-03 | Học chốt tạo Attendance Record ở lần check-in hợp lệ đầu tiên. Còn tên trường thời gian, cách suy ra `attendance_state` và Scan Result/thời điểm trả về khi lặp check-in hoặc check-out. | Kiệt xác nhận thiết kế, Huy chốt kết quả quét |
 | BR-22, FR-F08-01–FR-F08-03 | Chốt bộ giá trị `payment_status` trong CSV, nhất là vé miễn phí, và ánh xạ trường nguồn sang các cột tên, thời điểm và trạng thái. | Huy chốt ý nghĩa, Kiệt chốt ánh xạ |
 | BR-10–11, FR-F01-01–FR-F01-12 | Chốt phạm vi và điều kiện gán Checker, danh sách trường của Role Assignment và Audit Entry, cùng cách F01 đọc các dữ liệu chặn vô hiệu hóa Organisation, gồm khoảng thời gian được coi là sự kiện sắp diễn ra. | Huy chốt điều kiện, Kiệt chốt điểm nối |
 | BR-05–07, BR-12, BR-19, BR-21 | Các tên trạng thái đề xuất ở đầu mục A (Review Round, Ticket Type, Payment Exception, Attendance Record) có cần lưu thành enum hay chỉ là trạng thái dẫn xuất? Chốt tên trước khi viết schema Setup v0 và thêm vào GLOSSARY. | Kiệt chốt tên, Học cập nhật GLOSSARY |
