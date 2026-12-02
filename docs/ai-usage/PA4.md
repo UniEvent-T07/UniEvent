@@ -25,6 +25,11 @@ Node 22.23.5 completed `npm ci` on `chore/setup-v0` before the API and Web merge
 
 Lint and type checking passed. All three unit tests passed on retry with one Vitest thread worker after a local fork worker timed out. The PA4 case checker returned 0 errors and 12 warnings. Local Next.js returned HTTP 200 for the fixture poster. The Compose config binds PostgreSQL to `127.0.0.1`.
 
+## Kiệt PA4.1–PA4.2 F04/F05 (30 November – 1 December 2026)
+
+| Member | Tool | Task or purpose | Verification |
+| --- | --- | --- | --- |
+| Trần Vũ Anh Kiệt | Antigravity (Google DeepMind) | 30 November – 1 December 2026, issue #73. Kiệt owns the F04/F05 PA4 test documentation, seam design review and F05→F06 handoff. Kiệt defined the test scope, BR-12/BR-20 scenarios, concurrency and stale-session cases, and cross-feature contracts; Antigravity assisted with formatting the English tables in `docs/test/F04.md` and `docs/test/F05.md` and cross-checking them against `pa/PA2/T07-PA2.docx`, `UNIEVENT-SPEC.md`, `contracts.md` and `GLOSSARY.md`. | Kiệt reviewed all 22 test cases, 3 decision tables and 5 detailed specifications against PA2 ACs, Setup v0 fixtures and team review comments, then ran `node scripts/test-cases.mjs` (`34/47 FR covered · 91 cases · 16/20 specifications · 0 error(s), 4 warning(s)` — all 4 warnings are F02/F03 files outside this PR), checked avoided `GLOSSARY.md` terms (0 matches) and verified all relative Markdown links resolve. Huy's rule/expected-result review, Minh's test-method/evidence review and PA5 execution remain pending. |
 ## Huy PA4 F02/F03 and F06 review
 
 | Member | Tool | Task or purpose | Verification |
