@@ -25,6 +25,8 @@ Template [TEMPLATE-Fxx.md](TEMPLATE-Fxx.md) theo đúng mẫu nộp `PA4-TestPla
 
 Bảng **Requirements–Test Traceability** (`Req. ID | Test cases | Covered?`) được script tạo từ cột `Req. / use case` của mục 4 trong cả 8 file. Vì vậy mỗi FR của tính năng phải xuất hiện trong cột này ở ít nhất một ca.
 
+Mục 4 chỉ có một bảng sáu cột theo template. Khi cần giữ thêm dữ liệu và kết quả mong đợi cho các ca chưa được chọn đặc tả chi tiết, viết thành đoạn văn hoặc danh sách dưới bảng. Checker đọc mọi bảng trong mục 4 như danh sách ca; bảng phụ ở đây sẽ gây lỗi mã ca trùng và sai cột.
+
 ## Script kiểm tra và ma trận truy vết
 
 Cần Node.js 18 trở lên, không cần cài gói nào. Chạy ở thư mục gốc repo:
@@ -38,6 +40,8 @@ Cần Node.js 18 trở lên, không cần cài gói nào. Chạy ở thư mục 
 Script trả mã thoát 1 khi còn `error`, nên có thể gắn vào CI ở Setup v0. Số ca chi tiết được giao cho từng F nằm trong `SPEC_QUOTA` ở đầu script, đồng bộ với kế hoạch.
 
 Các phần còn lại của bản nộp do Học viết ở PA4.3: Member Contribution, các mục khác của Test Plan và AI Usage Log.
+
+Phần đối chiếu tiêu chí PA4.1/PA4.2 và bàn giao F02/F03/ngoại lệ F06 của Huy nằm trong [checklist PA4 của Huy](../management/PA4-huy-checklist.md). Checklist ghi riêng nội dung đã rà, xác nhận còn chờ và phép kiểm; Học tiếp tục sinh ma trận chung ở PA4.3 từ bộ hồ sơ đã chốt.
 
 ## Trước khi mở PR cho `Fxx.md`
 
