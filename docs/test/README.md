@@ -43,6 +43,8 @@ Các phần còn lại của bản nộp do Học viết ở PA4.3: Member Contr
 
 Phần đối chiếu tiêu chí PA4.1/PA4.2 và bàn giao F02/F03/ngoại lệ F06 của Huy nằm trong [checklist PA4 của Huy](../management/PA4-huy-checklist.md). Checklist ghi riêng nội dung đã rà, xác nhận còn chờ và phép kiểm; Học tiếp tục sinh ma trận chung ở PA4.3 từ bộ hồ sơ đã chốt.
 
+Lượt rà PA4.3 cho issue #114, bản sửa Docs và ma trận nghĩa nghiệp vụ đủ 47 FR nằm trong [báo cáo review của Huy](../management/PA4-huy-review.md). Báo cáo phân biệt main/PR với bộ ghép Docs được kiểm, ghi rõ mã ca local trùng số nhưng khác nghĩa với PR để người gộp không chép đè. Kết quả checker không thay Actual Result PA5.
+
 ## Trước khi mở PR cho `Fxx.md`
 
 - Chạy `node scripts/test-cases.mjs`, không còn dòng `error`. Dán dòng tổng kết cuối vào mô tả PR.
