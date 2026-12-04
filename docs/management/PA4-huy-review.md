@@ -2,13 +2,13 @@ Viết cho: Huy, Học, Kiệt và Minh, để review bộ Docs PA4.3 của issu
 
 # Review PR #123 và đối chiếu 47 FR cho issue #114
 
-Cập nhật **03/12/2026, GMT+7**, cho nhánh `docs/114-huy-pa4-review` từ main `a4e9586`. Phạm vi là Docs/Test PA4; không triển khai hoặc nghiệm thu ứng dụng PA5.
+Báo cáo lịch sử ngày **03/12/2026, GMT+7**, cho [snapshot PR #126 tại `a86f481`](https://github.com/UniEvent-T07/UniEvent/blob/a86f481d807f52ff22ae982d8c8a5dd41602edc7/docs/management/PA4-huy-review.md) của issue #114. Phạm vi là Docs/Test PA4. Các số liệu và nhận xét dưới đây ghi lại lượt rà tại snapshot đó.
 
 ## 1. Kết luận hiện tại
 
 - **Đã rà và chuẩn bị bộ sửa Docs của Huy cho #114:** đủ 47 FR được đối chiếu trực tiếp với nguồn PA2, có mã ca, kết quả mong đợi, chủ phần và kết quả rà lại. R1/R3 đã sửa local; R2 vốn đã có trong nháp local và được giữ, bổ sung kiểm độc lập token; Q1/Q2 đã giải quyết bằng nguồn gốc.
 - **PR #123 tại e119257:** chưa phát hiện lỗi mới cần chặn trong thiết kế F06/F07 đã rà. Retry trả cùng vé, BR-19, selected/extra receipt, cạnh tranh hoàn/phát vé, Gross Confirmed Revenue và trạng thái F07 khớp nguồn. Chưa gửi review/approval.
-- **Cây nội dung PR này đạt 47/47 FR, 148 ca, 20/20 đặc tả, 0 lỗi, 0 cảnh báo** bằng checker `--strict`. PR không thay F06/F07 trên main. Kết quả bộ ghép thử với PR #123 được ghi riêng ở mục 7; cả hai đều là kiểm Docs, chưa có Actual Result PA5.
+- **Snapshot PR #126 đạt 47/47 FR, 148 ca, 20/20 đặc tả, 0 lỗi, 0 cảnh báo** bằng checker `--strict`. Snapshot #126 giữ F06/F07 từ main `a4e9586`. Kết quả bộ ghép thử với PR #123 được ghi riêng ở mục 7; cả hai đều là kiểm Docs, chưa có Actual Result PA5.
 - Học/Kiệt/Minh review phần Docs và điểm nối của mình trước khi Học merge. PR dùng `Refs #114`, không tự đóng issue; không gửi approval cho PR #123 hoặc tự merge trong đầu việc này.
 - Không giữ các lựa chọn triển khai PA5 như lý do để trì hoãn việc bàn giao kết quả rà PA4. Chưa sinh TRACEABILITY.md; Học sinh từ bộ hồ sơ thực sự đã gộp ở #116.
 
@@ -20,7 +20,7 @@ Cập nhật **03/12/2026, GMT+7**, cho nhánh `docs/114-huy-pa4-review` từ ma
 - **PR #123 e119257:** `e1192571d52489513d0deaf01de1ffd019aac793`; chỉ được review và dùng trong bộ ghép thử trước khi xuất bản. Cây PR cho issue #114 giữ F06/F07 nguyên main `a4e9586`, không kéo thay đổi của PR #123 vào đây.
 - **PR #124 6159f8f:** `6159f8fe92b2cf7175a51d8302fae60ae72bdd8a`; đã so sánh với local, không chép đè file F01 hoặc đổi mã ca đang có.
 - **PR #125 6e17336:** `6e17336101fc7ec8e6e2143c43f6fd3445a8ba29`; giữ các sửa local F08 và nhận thêm nội dung paid/free, timestamp, quyền và audit-commit trước response đã đối chiếu.
-- **Cây PR được kiểm:** main `a4e9586` cộng đúng 9 file Docs của nhánh #114; F05/F06/F07 giữ nguyên main. Bộ ghép thử trước đó dùng F06/F07 từ PR #123 cộng các file local đã sửa; được ghi là phép kiểm riêng. Tổng PR có 9 file, không gồm README gốc, STATUS, mã thực thi hoặc các dòng log nháp ngoài phạm vi.
+- **Cây PR #126 được kiểm:** main `a4e9586` cộng đúng 9 file Docs của nhánh #114. F05/F06/F07 giữ nguyên từ main `a4e9586`. Bộ ghép thử trước đó dùng F06/F07 từ PR #123 cộng các file local đã sửa; được ghi là phép kiểm riêng. Tổng PR #126 có 9 file, không gồm README gốc, STATUS, mã thực thi hoặc các dòng log nháp ngoài phạm vi.
 - Lượt sửa local trước đó đã sao lưu 8 file dirty/untracked. Khi chuẩn bị PR, tạo worktree riêng từ main, giữ nguyên HEAD/index và mọi bản nháp của checkout gốc; chỉ cập nhật STATUS gốc sau khi bàn giao. Log AI của PR giữ nguyên mọi dòng trên main, chỉ thêm receipt thuộc #114; không sao chép các dòng nháp cũ hoặc xóa log Kiệt.
 
 ## 3. Findings và kết quả xử lý
@@ -58,7 +58,7 @@ Cập nhật **03/12/2026, GMT+7**, cho nhánh `docs/114-huy-pa4-review` từ ma
 - **Vị trí:** [F01 local](../test/F01.md#1-test-design-techniques), [PR #124](https://github.com/UniEvent-T07/UniEvent/pull/124).
 - Đã đối chiếu trực tiếp tất cả 12 FR-F01 với PA2: xem audit là FR-F01-11, ghi audit là FR-F01-12; tạo Organisation là FR-F01-06. Giữ định nghĩa/mã ca local đúng nguồn.
 - Main cũ có 11 tập ánh xạ FR-F01-02–12 khác PR #124. Báo cáo không dùng checker xanh làm bằng chứng mapping cũ đã đúng.
-- **Trạng thái:** bản sửa Docs nằm trong PR này; Học quyết định gộp sau review. Giữ bảng tương ứng mã ca ở mục 5 để không gán nhầm các số 24/25.
+- **Trạng thái:** bản sửa Docs nằm trong PR #126. Học quyết định gộp sau review. Giữ bảng tương ứng mã ca ở mục 5 để không gán nhầm các số 24/25.
 
 ### Q1/Q2 · Đã xác minh nguồn 47 FR và chốt mapping F08
 
@@ -221,7 +221,7 @@ Evidence local đợt sửa: `D:/Temp/unievent-pa43-fix-7uy3ul85`. Evidence xu�
 
 ## 8. Phần tiếp theo và giới hạn
 
-- **Huy:** bàn giao kết quả #114 qua PR này và rà lại đúng head khi chủ phần sửa/push. Review PR #123 vẫn ở phạm vi tài liệu, chưa gửi approval. Chưa tick/đóng issue.
+- **Huy:** bàn giao kết quả #114 qua PR #126 và rà lại đúng head khi chủ phần sửa/push. Review PR #123 vẫn ở phạm vi tài liệu, chưa gửi approval. Chưa tick/đóng issue.
 - **Học:** review F01/F08, đối chiếu mã ca trùng số, gộp nguồn SPEC và sinh TRACEABILITY từ bộ final; quản lý clock, throttle, fault hooks, guard, seed/staging và PA4 #116.
 - **Kiệt:** review sửa tiền đề F04; chốt API/read/loader/clock F04, biểu diễn Allocation/Reservation và shared lock hoàn/TX-B; triển khai scanner.
 - **Minh:** review liên kết F06/F07 → F08 và phối hợp QR, duplicate-proof/evidence storage, công cụ và kết quả PA5.
