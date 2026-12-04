@@ -71,3 +71,10 @@ Lint and type checking passed. All three unit tests passed on retry with one Vit
 | Member | Tool | Task or purpose | Verification |
 | --- | --- | --- | --- |
 | Lê Nguyễn Quốc Học | Codex (OpenAI) | 4 December 2026, issues #116 and PRs #123–#126. Prepared a local integration of the F06/F07 test design, kept #126 case IDs for F01 and F08, reconciled overlapping scenarios from #124/#125 and generated the traceability matrix. | Ran the strict documentation checker on the combined files and checked for whitespace errors. F06/F07 device evidence and F08 source-field confirmation remain pending. The checkout is local. |
+| Lê Nguyễn Quốc Học | Codex (OpenAI) | Reconciled PR #130 with main after #124 and #129. Kept the reviewed F01 case IDs and preserved the F06/F07 additions and AI log from #129. Recorded Kiệt and Minh's confirmation of the F08 CSV design. | Regenerated the traceability matrix with the strict checker: 47/47 FR, 148 cases, 20/20 specifications, 0 errors and 0 warnings. F08 integration and runtime evidence remain pending PA5. |
+
+## Minh PA4.3 review follow-up (4 December 2026)
+
+| Member | Tool | Task or purpose | Verification |
+| --- | --- | --- | --- |
+| Nguyễn Văn Minh | Codex (OpenAI) | Helped Minh address PR #123 feedback by editing the F06 retry evidence and the F07 two-device evidence procedure. Kiệt proposed the concurrency checks, Học identified the staging inputs, and Huy reviewed the F06 business rules at `e119257`. | Codex cross-checked the edits against the feature contracts and fixture definitions and ran the ordinary and strict documentation checkers. Both reported 47/47 requirements, 140 cases, 20/20 specifications, 0 errors and 0 warnings on the PR branch. Codex also checked preconditions, test data and numbered step/result alignment for all 20 specifications in Học's consolidated `97077b9` draft for #115. Scanner, staging and device evidence remain pending PA5. |
