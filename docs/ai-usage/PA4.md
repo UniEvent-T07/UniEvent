@@ -57,3 +57,9 @@ Lint and type checking passed. All three unit tests passed on retry with one Vit
 | Member | Tool | Task or purpose | Verification |
 | --- | --- | --- | --- |
 | Nguyễn Văn Minh | Codex (OpenAI) | Assisted with issues #95/#97 by checking the submitted PA2 and PA3 Word sources, the PR #81 diff at `364e536`, and the Setup v0 schema, fixtures and test sources. Helped refine refund and issuance evidence, the F07 first-check-in lifecycle and concurrency checks, and the mobile measurement protocol. Huy authored the BR-19 contribution and the additional TC-F06-20/21 cases in PR #81. | Reconciled F06/F07 case IDs and acceptance criteria and ran the documentation checker on the local edits based on `37269f6`. It reported 0 errors and 8 warnings. Strict mode reported 8 errors for missing F02–F05 files and their coverage. PR #81 integration, remaining contract decisions and PA5 application and device verification have separate evidence. The course DOCX template was unavailable. |
+
+## Minh PA4.3 review follow-up (4 December 2026)
+
+| Member | Tool | Task or purpose | Verification |
+| --- | --- | --- | --- |
+| Nguyễn Văn Minh | Codex (OpenAI) | Helped Minh address PR #123 feedback by editing the F06 retry evidence and the F07 two-device evidence procedure. Kiệt proposed the concurrency checks, Học identified the staging inputs, and Huy reviewed the F06 business rules at `e119257`. | Codex cross-checked the edits against the feature contracts and fixture definitions and ran the ordinary and strict documentation checkers. Both reported 47/47 requirements, 140 cases, 20/20 specifications, 0 errors and 0 warnings on the PR branch. Codex also checked preconditions, test data and numbered step/result alignment for all 20 specifications in Học's consolidated `97077b9` draft for #115. Scanner, staging and device evidence remain pending PA5. |
