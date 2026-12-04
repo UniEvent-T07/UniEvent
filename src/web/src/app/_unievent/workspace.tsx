@@ -1,0 +1,67 @@
+"use client";
+
+import Link from "next/link";
+import { Administration } from "./administration";
+import { Checkout, MyTickets } from "./booking";
+import { fixtureMode, hasRole } from "./fixtures";
+import type { Session } from "./fixtures";
+import { ProposalDetail, ProposalEditor, ProposalList, ReviewDetail, ReviewList } from "./proposals";
+import { PaymentExceptions } from "./payment-exceptions";
+import { Report, ReportIndex } from "./reporting";
+import { Scanner } from "./scanner";
+import { AccessRequired, Feedback, WorkspaceShell, useUniEvent } from "./shell";
+import { Forbidden } from "./ui";
+
+const administration = ["roles", "organisations", "accounts", "audit"];
+
+export function Workspace({ path, club }: { path: string[]; club?: string }) {
+  return <AccessRequired>{(session) => <WorkspaceShell session={session}>
+    {fixtureMode && <p className="scope-label workspace-fixture">Dữ liệu mẫu · thao tác chỉ áp dụng trong tab này</p>}
+    <WorkspaceContent path={path} club={club} session={session} />
+  </WorkspaceShell>}</AccessRequired>;
+}
+
+function WorkspaceContent({ path, club, session }: { path: string[]; club?: string; session: Session }) {
+  const { fixtures } = useUniEvent();
+  const [section, id, tab] = path;
+  if (!section) return <div className="stack"><h1>Khu vực làm việc</h1><Link href="/me">Mở tài khoản và các quyền được cấp</Link></div>;
+  if (path.length > 3) return <Missing />;
+  const role = section === "proposals" || section === "reports" ? "ORGANISER" :
+    section === "reviews" ? "APPROVER" : section === "checker" ? "CHECKER" :
+    section === "my-tickets" || section === "orders" ? "ATTENDEE" :
+    administration.includes(section) || section === "payment-exceptions" ? "ADMINISTRATOR" : null;
+  if (!role) return <Missing />;
+  if (!hasRole(session, role)) return <Forbidden />;
+  if (!fixtureMode) return <Feedback>API cho khu vực này đang chờ tích hợp.</Feedback>;
+  if (!fixtures) return <Feedback>Đang tải dữ liệu mẫu…</Feedback>;
+
+  if (section === "checker") return id ? <Missing /> : <Scanner fixtures={fixtures} session={session} />;
+  if (section === "my-tickets") return tab ? <Missing /> : <MyTickets fixtures={fixtures} session={session} ticketId={id} />;
+  if (section === "orders") return id && !tab ? <Checkout key={id} orderId={id} fixtures={fixtures} session={session} /> : <Missing />;
+  if (section === "payment-exceptions") return tab ? <Missing /> : <PaymentExceptions key={id ?? "index"} fixtures={fixtures} id={id} />;
+  if (section === "reports") {
+    if (tab) return <Missing />;
+    return id ? <Report key={id} fixtures={fixtures} session={session} eventId={id} /> : <ReportIndex fixtures={fixtures} session={session} />;
+  }
+  if (role === "ADMINISTRATOR") return id ? <Missing /> : <Administration key={section} section={section} fixtures={fixtures} />;
+  if (section === "proposals") {
+    if (!id) return <ProposalList fixtures={fixtures} session={session} />;
+    if (id === "new" && !tab) return <ProposalEditor key="new" fixtures={fixtures} session={session} initialClub={club} />;
+    if (tab && !["edit", "tickets", "staff"].includes(tab)) return <Missing />;
+    const event = fixtures.events.find((item) => item.id === id);
+    if (!event || !hasRole(session, role, event.clubId)) return <Forbidden />;
+    return tab === "edit" ? <ProposalEditor key={id} event={event} fixtures={fixtures} session={session} /> :
+      <ProposalDetail key={id} event={event} tab={tab} fixtures={fixtures} session={session} />;
+  }
+
+  if (!tab && (!id || id === "history")) return <ReviewList fixtures={fixtures} session={session} history={id === "history"} />;
+  if (tab && tab !== "history") return <Missing />;
+  const event = fixtures.events.find((item) => item.id === id);
+  if (!event || !hasRole(session, role, event.unitId) || !event.rounds.length) return <Forbidden />;
+  if (tab === "history" && !event.rounds.some((item) => item.decision)) return <Missing />;
+  return <ReviewDetail key={id + (tab ?? "")} event={event} fixtures={fixtures} session={session} history={tab === "history"} />;
+}
+
+function Missing() {
+  return <Feedback kind="error">Không tìm thấy màn hình. <Link href="/me">Về Tài khoản</Link></Feedback>;
+}
