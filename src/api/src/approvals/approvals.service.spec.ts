@@ -51,8 +51,18 @@ function makeSubmittedEvent(overrides: Record<string, unknown> = {}) {
     id: 'evt_sub',
     clubId: 'org_club_a',
     approvalUnitId: 'org_unit_a',
-    club: { id: 'org_club_a', code: 'org_club_a', name: 'Club A', status: OrganisationStatus.ACTIVE },
-    approvalUnit: { id: 'org_unit_a', code: 'org_unit_a', name: 'Unit A', status: OrganisationStatus.ACTIVE },
+    club: {
+      id: 'org_club_a',
+      code: 'org_club_a',
+      name: 'Club A',
+      status: OrganisationStatus.ACTIVE,
+    },
+    approvalUnit: {
+      id: 'org_unit_a',
+      code: 'org_unit_a',
+      name: 'Unit A',
+      status: OrganisationStatus.ACTIVE,
+    },
     title: 'Submitted Event',
     description: 'Desc',
     eventStart: new Date(now.getTime() + 72 * 3_600_000),
@@ -67,7 +77,11 @@ function makeSubmittedEvent(overrides: Record<string, unknown> = {}) {
         id: 'rr_1',
         roundNumber: 1,
         submittedById: 'usr_organiser_club_a',
-        submittedBy: { id: 'usr_organiser_club_a', code: 'usr_organiser_club_a', displayName: 'Org A' },
+        submittedBy: {
+          id: 'usr_organiser_club_a',
+          code: 'usr_organiser_club_a',
+          displayName: 'Org A',
+        },
         submittedAt: new Date(now.getTime() - 3_600_000),
         decision: null,
       },
@@ -77,7 +91,39 @@ function makeSubmittedEvent(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ApprovalsService', () => {
-  it('forbids self-approval while keeping read access (TC-F03-09)', async () => {
+  it('denies Approver reading unsubmitted Drafts on detail and history, even in same unit or dual-role (P1 #2)', async () => {
+    const draft = makeSubmittedEvent({
+      id: 'evt_draft',
+      status: EventStatus.DRAFT,
+      reviewRounds: [],
+    });
+    const prisma = {
+      event: {
+        findUnique: vi.fn().mockResolvedValue(draft),
+      },
+    } as unknown as PrismaService;
+
+    const service = new ApprovalsService(
+      prisma,
+      { record: vi.fn() } as unknown as AuditService,
+      { now: () => new Date() } as ClockService,
+    );
+
+    await expect(
+      service.getReviewDetail(approverUnitA, 'evt_draft'),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.getEventReviewHistory(approverUnitA, 'evt_draft'),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.getReviewDetail(dualRoleUser, 'evt_draft'),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.getEventReviewHistory(dualRoleUser, 'evt_draft'),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('allows reading submitted/decided proposals in unit and forbids self-approval (TC-F03-09)', async () => {
     const prisma = {
       event: {
         findUnique: vi.fn().mockResolvedValue(makeSubmittedEvent()),

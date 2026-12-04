@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   REVIEW_OUTCOME_LABELS,
@@ -11,6 +11,7 @@ import {
   type ProposalItem,
   type PublishResult,
 } from "../../lib/events-api";
+import ConfirmModal from "../confirm-modal";
 import { StatusBadge } from "../public-catalogue";
 
 type State =
@@ -29,6 +30,13 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
   const [actionError, setActionError] = useState("");
   const [publicUrl, setPublicUrl] = useState<string | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
+  const submitTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const statusBannerRef = useRef<HTMLParagraphElement | null>(null);
+
+  const handleCloseSubmitModal = useCallback(() => {
+    setConfirmSubmit(false);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -187,19 +195,22 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
   const isResubmit = proposal.status === "CHANGES_REQUESTED";
 
   return (
-    <div className="stack">
-      <Link href="/proposals">← Danh sách đề xuất</Link>
+    <>
+      <div className="stack">
+        <Link href="/proposals">← Danh sách đề xuất</Link>
 
-      <div className="panel stack">
-        <div className="toolbar">
-          <div className="stack">
-            <p className="muted-meta">
-              {proposal.club.name} · Đơn vị duyệt: {proposal.approvalUnit.name}
-            </p>
-            <h1>{proposal.title}</h1>
+        <div className="panel stack">
+          <div className="toolbar">
+            <div className="stack">
+              <p className="muted-meta">
+                {proposal.club.name} · Đơn vị duyệt: {proposal.approvalUnit.name}
+              </p>
+              <h1 ref={headingRef} tabIndex={-1}>
+                {proposal.title}
+              </h1>
+            </div>
+            <StatusBadge status={proposal.status} />
           </div>
-          <StatusBadge status={proposal.status} />
-        </div>
 
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -236,7 +247,12 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
         </dl>
 
         {actionMessage && (
-          <p className="success-message" role="status">
+          <p
+            ref={statusBannerRef}
+            tabIndex={-1}
+            className="success-message"
+            role="status"
+          >
             {actionMessage}
           </p>
         )}
@@ -254,6 +270,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
           )}
           {canEdit && (
             <button
+              ref={submitTriggerRef}
               type="button"
               disabled={isMutating}
               onClick={() => setConfirmSubmit(true)}
@@ -276,36 +293,6 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
             </Link>
           )}
         </div>
-
-        {confirmSubmit && (
-          <div
-            className="confirm-box stack"
-            role="dialog"
-            aria-label="Xác nhận gửi đề xuất"
-          >
-            <p>
-              Đề xuất sẽ được gửi tới đơn vị duyệt{" "}
-              <strong>{proposal.approvalUnit.name}</strong>. Tiếp tục?
-            </p>
-            <div className="button-row">
-              <button
-                type="button"
-                disabled={isMutating}
-                onClick={() => void handleConfirmSubmit()}
-              >
-                {isMutating ? "Đang gửi…" : "Xác nhận gửi"}
-              </button>
-              <button
-                type="button"
-                className="button-secondary"
-                disabled={isMutating}
-                onClick={() => setConfirmSubmit(false)}
-              >
-                Hủy
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
       <section className="panel stack" aria-labelledby="proposal-tickets-heading">
@@ -380,6 +367,28 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
           </div>
         )}
       </section>
-    </div>
+      </div>
+
+      <ConfirmModal
+        open={confirmSubmit}
+        titleId="confirm-submit-title"
+        descId="confirm-submit-desc"
+        title="Xác nhận gửi đề xuất"
+        description={
+          <>
+            Đề xuất sẽ được gửi tới đơn vị duyệt{" "}
+            <strong>{proposal.approvalUnit.name}</strong>. Tiếp tục?
+          </>
+        }
+        confirmLabel="Xác nhận gửi"
+        busyLabel="Đang gửi…"
+        isBusy={isMutating}
+        onConfirm={() => void handleConfirmSubmit()}
+        onCancel={handleCloseSubmitModal}
+        returnFocusRef={submitTriggerRef}
+        fallbackFocusRef={statusBannerRef}
+        secondaryFallbackFocusRef={headingRef}
+      />
+    </>
   );
 }

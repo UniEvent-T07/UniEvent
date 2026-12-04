@@ -238,22 +238,65 @@ export function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat("vi-VN").format(amount)} VND`;
 }
 
+const GMT7_OFFSET_MS = 7 * 3_600_000;
+const LOCAL_DATETIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+
 export function toDateTimeLocalInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const y = date.getFullYear();
-  const m = pad(date.getMonth() + 1);
-  const d = pad(date.getDate());
-  const hh = pad(date.getHours());
-  const mm = pad(date.getMinutes());
-  return `${y}-${m}-${d}T${hh}:${mm}`;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("year")}-${pick("month")}-${pick("day")}T${pick("hour")}:${pick("minute")}`;
 }
 
 export function fromDateTimeLocalInput(value: string): string {
-  if (!value) return "";
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  const match = LOCAL_DATETIME_RE.exec(trimmed);
+  if (!match) return "";
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+  const millisecond = match[7] ? Number(match[7].padEnd(3, "0")) : 0;
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return "";
+  }
+
+  const utcWall = new Date(
+    Date.UTC(year, month - 1, day, hour, minute, second, millisecond),
+  );
+  if (
+    utcWall.getUTCFullYear() !== year ||
+    utcWall.getUTCMonth() !== month - 1 ||
+    utcWall.getUTCDate() !== day
+  ) {
+    return "";
+  }
+
+  return new Date(utcWall.getTime() - GMT7_OFFSET_MS).toISOString();
 }
 
 export function readPosterFile(

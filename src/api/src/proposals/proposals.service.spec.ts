@@ -3,18 +3,33 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   EventStatus,
   OrganisationStatus,
   OrganisationType,
+  ReviewOutcome,
   Role,
   ScopeType,
 } from '../../generated/prisma/client.js';
 import type { AuditService } from '../audit.service.js';
 import type { ClockService } from '../events/clock.service.js';
+import * as eventValidation from '../events/event-validation.js';
+import type { TxHook } from '../events/tx-hook.js';
 import type { PrismaService } from '../prisma.service.js';
 import { ProposalsService } from './proposals.service.js';
+
+vi.mock('../events/event-validation.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../events/event-validation.js')>();
+  return {
+    ...actual,
+    validateEventFields: vi.fn(actual.validateEventFields),
+  };
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const organiserUser = {
   id: 'usr_organiser_club_a',
@@ -69,15 +84,18 @@ function makeBaseEvent(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ProposalsService', () => {
-  it('rejects submit at or after eventStart using server ClockService (TC-F02-09)', async () => {
+  it('evaluates eventStart > clock.now() AFTER acquiring the Event lock on submit (TC-F02-09)', async () => {
     const start = new Date('2026-12-10T10:00:00.000Z');
-    let currentNow = new Date(start.getTime()); // exact start -> rejected
+    let currentNow = new Date(start.getTime() - 5_000); // future before lock
 
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_1' }]),
       event: {
         findUnique: vi.fn().mockResolvedValue(
-          makeBaseEvent({ eventStart: start, eventEnd: new Date(start.getTime() + 3_600_000) }),
+          makeBaseEvent({
+            eventStart: start,
+            eventEnd: new Date(start.getTime() + 3_600_000),
+          }),
         ),
         update: vi.fn(),
       },
@@ -88,17 +106,314 @@ describe('ProposalsService', () => {
     } as unknown as PrismaService;
     const audit = { record: vi.fn() } as unknown as AuditService;
     const clock = { now: () => currentNow } as ClockService;
+    const txHook: TxHook = {
+      onAfterLock: () => {
+        // Time crosses eventStart while waiting for the row lock.
+        currentNow = new Date(start.getTime());
+        return Promise.resolve();
+      },
+    };
 
-    const service = new ProposalsService(prisma, audit, clock);
-    await expect(service.submitProposal(organiserUser, 'evt_1')).rejects.toThrow(
-      BadRequestException,
-    );
-
-    currentNow = new Date(start.getTime() + 1_000); // 1s after start -> rejected
-    await expect(service.submitProposal(organiserUser, 'evt_1')).rejects.toThrow(
-      BadRequestException,
-    );
+    const service = new ProposalsService(prisma, audit, clock, txHook);
+    await expect(
+      service.submitProposal(organiserUser, 'evt_1'),
+    ).rejects.toThrow(BadRequestException);
     expect(tx.reviewRound.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects submit and resubmit with INVALID_EVENT_START when server clock reaches or passes eventStart during async validation (BR-07, TC-F02-09, P1)', async () => {
+    const start = new Date('2026-12-10T10:00:00.000Z');
+    const priorRound = {
+      id: 'rr_1',
+      roundNumber: 1,
+      submittedById: 'usr_organiser_club_a',
+      submittedBy: {
+        id: 'usr_organiser_club_a',
+        code: 'usr_organiser_club_a',
+        displayName: 'Club A Organiser',
+      },
+      submittedAt: new Date('2026-12-09T10:00:00.000Z'),
+      decision: {
+        id: 'rd_1',
+        decision: ReviewOutcome.CHANGES_REQUESTED,
+        reason: 'Please update schedule.',
+        approverId: 'usr_approver_unit_a',
+        approver: {
+          id: 'usr_approver_unit_a',
+          code: 'usr_approver_unit_a',
+          displayName: 'Approver A',
+        },
+        decidedAt: new Date('2026-12-09T11:00:00.000Z'),
+      },
+    };
+
+    const cases: Array<{
+      label: string;
+      status: EventStatus;
+      reviewRounds: (typeof priorRound)[];
+      clockAtFinish: Date;
+    }> = [
+      {
+        label: 'Draft reaching exact eventStart during async validation',
+        status: EventStatus.DRAFT,
+        reviewRounds: [],
+        clockAtFinish: new Date(start.getTime()),
+      },
+      {
+        label: 'Draft passing eventStart during async validation',
+        status: EventStatus.DRAFT,
+        reviewRounds: [],
+        clockAtFinish: new Date(start.getTime() + 1_000),
+      },
+      {
+        label: 'Changes Requested reaching exact eventStart during async validation',
+        status: EventStatus.CHANGES_REQUESTED,
+        reviewRounds: [priorRound],
+        clockAtFinish: new Date(start.getTime()),
+      },
+      {
+        label: 'Changes Requested passing eventStart during async validation',
+        status: EventStatus.CHANGES_REQUESTED,
+        reviewRounds: [priorRound],
+        clockAtFinish: new Date(start.getTime() + 1_000),
+      },
+    ];
+
+    const realValidate = vi.mocked(eventValidation.validateEventFields).getMockImplementation()!;
+
+    for (const tc of cases) {
+      let currentNow = new Date(start.getTime() - 5_000); // strictly before start when lock is acquired
+      let releaseValidation!: () => void;
+      const validationStarted = new Promise<void>((resolveStarted) => {
+        vi.mocked(eventValidation.validateEventFields).mockImplementationOnce(
+          async (input, opts) => {
+            const validated = await realValidate(input, opts);
+            resolveStarted();
+            await new Promise<void>((resolve) => {
+              releaseValidation = resolve;
+            });
+            return validated;
+          },
+        );
+      });
+
+      const baseEvent = makeBaseEvent({
+        status: tc.status,
+        eventStart: start,
+        eventEnd: new Date(start.getTime() + 3_600_000),
+        reviewRounds: tc.reviewRounds,
+      });
+      const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_1' }]),
+        event: {
+          findUnique: vi.fn().mockResolvedValue(baseEvent),
+          update: vi.fn().mockResolvedValue({
+            ...baseEvent,
+            status: EventStatus.SUBMITTED,
+          }),
+        },
+        reviewRound: { create: vi.fn().mockResolvedValue({ id: 'rr_new' }) },
+      };
+      const prisma = {
+        $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+      } as unknown as PrismaService;
+      const auditRecord = vi.fn();
+      const clock = { now: () => currentNow } as ClockService;
+
+      const service = new ProposalsService(
+        prisma,
+        { record: auditRecord } as unknown as AuditService,
+        clock,
+      );
+
+      const pendingSubmit = service.submitProposal(organiserUser, 'evt_1');
+      await validationStarted;
+      currentNow = tc.clockAtFinish;
+      releaseValidation();
+
+      let caught: unknown;
+      try {
+        await pendingSubmit;
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught, tc.label).toBeInstanceOf(BadRequestException);
+      expect(
+        ((caught as BadRequestException).getResponse() as { code?: string }).code,
+        tc.label,
+      ).toBe('INVALID_EVENT_START');
+      expect(tx.reviewRound.create, tc.label).not.toHaveBeenCalled();
+      expect(tx.event.update, tc.label).not.toHaveBeenCalled();
+      expect(auditRecord, tc.label).not.toHaveBeenCalled();
+    }
+  });
+
+  it('commits submit and resubmit using post-validation server clock when validation finishes strictly before eventStart (BR-07, FR-F02-03/04)', async () => {
+    const start = new Date('2026-12-10T10:00:00.000Z');
+    const postValidationNow = new Date(start.getTime() - 1_000);
+    const priorRound = {
+      id: 'rr_1',
+      roundNumber: 1,
+      submittedById: 'usr_organiser_club_a',
+      submittedBy: {
+        id: 'usr_organiser_club_a',
+        code: 'usr_organiser_club_a',
+        displayName: 'Club A Organiser',
+      },
+      submittedAt: new Date('2026-12-09T10:00:00.000Z'),
+      decision: {
+        id: 'rd_1',
+        decision: ReviewOutcome.CHANGES_REQUESTED,
+        reason: 'Please update schedule.',
+        approverId: 'usr_approver_unit_a',
+        approver: {
+          id: 'usr_approver_unit_a',
+          code: 'usr_approver_unit_a',
+          displayName: 'Approver A',
+        },
+        decidedAt: new Date('2026-12-09T11:00:00.000Z'),
+      },
+    };
+
+    const realValidate = vi.mocked(eventValidation.validateEventFields).getMockImplementation()!;
+
+    for (const variant of [
+      {
+        status: EventStatus.DRAFT,
+        existingRounds: [] as (typeof priorRound)[],
+        expectedRoundNumber: 1,
+        expectedAuditAction: 'EVENT_SUBMITTED',
+      },
+      {
+        status: EventStatus.CHANGES_REQUESTED,
+        existingRounds: [priorRound],
+        expectedRoundNumber: 2,
+        expectedAuditAction: 'EVENT_RESUBMITTED',
+      },
+    ]) {
+      let currentNow = new Date(start.getTime() - 5_000);
+      let releaseValidation!: () => void;
+      const validationStarted = new Promise<void>((resolveStarted) => {
+        vi.mocked(eventValidation.validateEventFields).mockImplementationOnce(
+          async (input, opts) => {
+            const validated = await realValidate(input, opts);
+            resolveStarted();
+            await new Promise<void>((resolve) => {
+              releaseValidation = resolve;
+            });
+            return validated;
+          },
+        );
+      });
+
+      const baseEvent = makeBaseEvent({
+        status: variant.status,
+        eventStart: start,
+        eventEnd: new Date(start.getTime() + 3_600_000),
+        reviewRounds: variant.existingRounds,
+      });
+
+      const tx = {
+        $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_1' }]),
+        event: {
+          findUnique: vi.fn().mockResolvedValue(baseEvent),
+          update: vi.fn().mockImplementation(async () => ({
+            ...baseEvent,
+            status: EventStatus.SUBMITTED,
+            reviewRounds: [
+              ...variant.existingRounds,
+              {
+                id: `rr_${variant.expectedRoundNumber}`,
+                roundNumber: variant.expectedRoundNumber,
+                submittedById: organiserUser.id,
+                submittedBy: baseEvent.createdBy,
+                submittedAt: postValidationNow,
+                decision: null,
+              },
+            ],
+          })),
+        },
+        reviewRound: { create: vi.fn().mockResolvedValue({ id: `rr_${variant.expectedRoundNumber}` }) },
+      };
+      const prisma = {
+        $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+      } as unknown as PrismaService;
+      const auditRecord = vi.fn().mockResolvedValue(undefined);
+      const clock = { now: () => currentNow } as ClockService;
+
+      const service = new ProposalsService(
+        prisma,
+        { record: auditRecord } as unknown as AuditService,
+        clock,
+      );
+
+      const pendingSubmit = service.submitProposal(organiserUser, 'evt_1');
+      await validationStarted;
+      currentNow = postValidationNow;
+      releaseValidation();
+
+      const result = await pendingSubmit;
+      expect(result.status).toBe(EventStatus.SUBMITTED);
+      expect(tx.reviewRound.create).toHaveBeenCalledTimes(1);
+      expect(tx.reviewRound.create).toHaveBeenCalledWith({
+        data: {
+          eventId: 'evt_1',
+          roundNumber: variant.expectedRoundNumber,
+          submittedById: organiserUser.id,
+          submittedAt: postValidationNow,
+        },
+      });
+      expect(tx.event.update).toHaveBeenCalledTimes(1);
+      expect(auditRecord).toHaveBeenCalledTimes(1);
+      expect(auditRecord).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          actorId: organiserUser.id,
+          action: variant.expectedAuditAction,
+          targetType: 'Event',
+          targetId: 'evt_1',
+          result: 'SUCCESS',
+        }),
+      );
+      if (variant.existingRounds.length > 0) {
+        expect(result.reviewRounds).toHaveLength(2);
+        expect(result.reviewRounds[0].decision?.id).toBe('rd_1');
+        expect(result.reviewRounds[0].decision?.decision).toBe(
+          ReviewOutcome.CHANGES_REQUESTED,
+        );
+      }
+    }
+  });
+
+  it('re-validates stored content and ticket constraints on submit/resubmit', async () => {
+    const now = new Date('2026-12-10T10:00:00.000Z');
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_1' }]),
+      event: {
+        findUnique: vi.fn().mockResolvedValue(
+          makeBaseEvent({
+            status: EventStatus.CHANGES_REQUESTED,
+            title: '   ', // corrupt/empty stored title
+          }),
+        ),
+        update: vi.fn(),
+      },
+      reviewRound: { create: vi.fn() },
+    };
+    const prisma = {
+      $transaction: vi.fn((fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
+    } as unknown as PrismaService;
+    const auditRecord = vi.fn();
+    const service = new ProposalsService(
+      prisma,
+      { record: auditRecord } as unknown as AuditService,
+      { now: () => now } as ClockService,
+    );
+
+    await expect(
+      service.submitProposal(organiserUser, 'evt_1'),
+    ).rejects.toThrow(BadRequestException);
+    expect(auditRecord).not.toHaveBeenCalled();
   });
 
   it('rejects submit when original Approval Unit is inactive (TC-F02-16)', async () => {
@@ -123,12 +438,14 @@ describe('ProposalsService', () => {
     } as unknown as PrismaService;
     const auditRecord = vi.fn();
     const audit = { record: auditRecord } as unknown as AuditService;
-    const clock = { now: () => new Date('2026-12-10T10:00:00.000Z') } as ClockService;
+    const clock = {
+      now: () => new Date('2026-12-10T10:00:00.000Z'),
+    } as ClockService;
 
     const service = new ProposalsService(prisma, audit, clock);
-    await expect(service.submitProposal(organiserUser, 'evt_1')).rejects.toThrow(
-      BadRequestException,
-    );
+    await expect(
+      service.submitProposal(organiserUser, 'evt_1'),
+    ).rejects.toThrow(BadRequestException);
     expect(auditRecord).not.toHaveBeenCalled();
   });
 
@@ -181,7 +498,6 @@ describe('ProposalsService', () => {
       expect(result.event.status).toBe(EventStatus.PUBLISHED);
     }
 
-    // Repeat publish on already Published Event
     const txRepeat = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_1' }]),
       event: {

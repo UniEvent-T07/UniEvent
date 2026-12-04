@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   REVIEW_OUTCOME_LABELS,
@@ -11,6 +11,7 @@ import {
   type ReviewDetailItem,
   type ReviewOutcome,
 } from "../../lib/events-api";
+import ConfirmModal from "../confirm-modal";
 import { StatusBadge } from "../public-catalogue";
 
 type State =
@@ -29,7 +30,24 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
   const [submitError, setSubmitError] = useState("");
   const [submitMessage, setSubmitMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isConflictReload, setIsConflictReload] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
+  const lastDecisionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const statusBannerRef = useRef<HTMLParagraphElement | null>(null);
+  const conflictReloadRef = useRef(false);
+  const focusAfterReloadRef = useRef(false);
+
+  const handleCloseDecisionModal = useCallback(() => {
+    setPendingAction(null);
+  }, []);
+
+  useEffect(() => {
+    if (state.status === "ready" && focusAfterReloadRef.current) {
+      focusAfterReloadRef.current = false;
+      (statusBannerRef.current ?? headingRef.current)?.focus();
+    }
+  }, [state]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,26 +58,45 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
           `/api/reviews/${encodeURIComponent(eventId)}`,
           { signal: controller.signal },
         );
+        const cameFromConflict = conflictReloadRef.current;
+        conflictReloadRef.current = false;
+        setIsConflictReload(false);
         setState({ status: "ready", detail });
+        if (cameFromConflict) {
+          setSubmitError("");
+          setSubmitMessage(
+            detail.currentPendingRound
+              ? `Vòng duyệt cũ đã đóng. Đã tải trạng thái mới nhất (vòng ${detail.currentPendingRound.roundNumber} đang chờ duyệt — vui lòng xem lại và xác nhận quyết định mới nếu cần).`
+              : "Vòng duyệt này đã được quyết định trước đó hoặc không còn chờ duyệt. Đã cập nhật trạng thái mới nhất.",
+          );
+          focusAfterReloadRef.current = true;
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
+        const cameFromConflict = conflictReloadRef.current;
+        setIsConflictReload(false);
         if (error instanceof ApiError) {
           if (error.status === 401) {
+            conflictReloadRef.current = false;
             setState({ status: "unauthenticated" });
             return;
           }
           if (error.status === 403) {
+            conflictReloadRef.current = false;
             setState({ status: "forbidden" });
             return;
           }
           if (error.status === 404) {
+            conflictReloadRef.current = false;
             setState({ status: "not-found" });
             return;
           }
         }
         setState({
           status: "error",
-          message: "Không thể tải chi tiết đề xuất để duyệt. Vui lòng thử lại.",
+          message: cameFromConflict
+            ? "Vòng duyệt cũ không còn hiệu lực, nhưng không thể tải lại trạng thái mới nhất. Vui lòng thử lại."
+            : "Không thể tải chi tiết đề xuất để duyệt. Vui lòng thử lại.",
         });
       }
     }
@@ -69,11 +106,18 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
   }, [eventId, reloadCount]);
 
   function handleRetry() {
+    if (conflictReloadRef.current) {
+      setIsConflictReload(true);
+    }
     setState({ status: "loading" });
     setReloadCount((n) => n + 1);
   }
 
-  function startDecision(outcome: ReviewOutcome) {
+  function startDecision(
+    outcome: ReviewOutcome,
+    trigger: HTMLButtonElement | null,
+  ) {
+    lastDecisionTriggerRef.current = trigger;
     setSubmitError("");
     setSubmitMessage("");
     if (
@@ -124,6 +168,18 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
       );
     } catch (error) {
       if (error instanceof ApiError) {
+        if (error.status === 409 && error.code === "ROUND_NOT_PENDING") {
+          setPendingAction(null);
+          setReason("");
+          setReasonError("");
+          setSubmitError("");
+          setSubmitMessage("");
+          conflictReloadRef.current = true;
+          setIsConflictReload(true);
+          setState({ status: "loading" });
+          setReloadCount((n) => n + 1);
+          return;
+        }
         if (error.fieldErrors.reason) {
           setReasonError(error.fieldErrors.reason);
         }
@@ -139,7 +195,11 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
   if (state.status === "loading") {
     return (
       <div className="panel">
-        <p role="status">Đang tải chi tiết duyệt đề xuất…</p>
+        <p role="status">
+          {isConflictReload
+            ? "Vòng duyệt này không còn ở trạng thái chờ duyệt. Đang tải lại trạng thái mới nhất…"
+            : "Đang tải chi tiết duyệt đề xuất…"}
+        </p>
       </div>
     );
   }
@@ -192,20 +252,25 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
 
   const { detail } = state;
 
-  return (
-    <div className="stack">
-      <Link href="/reviews">← Hàng đợi duyệt</Link>
+  const modalOpen = Boolean(pendingAction && detail.currentPendingRound);
 
-      <div className="panel stack">
-        <div className="toolbar">
-          <div className="stack">
-            <p className="muted-meta">
-              {detail.club.name} · Đơn vị duyệt: {detail.approvalUnit.name}
-            </p>
-            <h1>{detail.title}</h1>
+  return (
+    <>
+      <div className="stack">
+        <Link href="/reviews">← Hàng đợi duyệt</Link>
+
+        <div className="panel stack">
+          <div className="toolbar">
+            <div className="stack">
+              <p className="muted-meta">
+                {detail.club.name} · Đơn vị duyệt: {detail.approvalUnit.name}
+              </p>
+              <h1 ref={headingRef} tabIndex={-1}>
+                {detail.title}
+              </h1>
+            </div>
+            <StatusBadge status={detail.status} />
           </div>
-          <StatusBadge status={detail.status} />
-        </div>
 
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -234,7 +299,12 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
         </dl>
 
         {submitMessage && (
-          <p className="success-message" role="status">
+          <p
+            ref={statusBannerRef}
+            tabIndex={-1}
+            className="success-message"
+            role="status"
+          >
             {submitMessage}
           </p>
         )}
@@ -263,13 +333,15 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 name="reason"
                 rows={3}
                 value={reason}
+                aria-invalid={Boolean(reasonError)}
+                aria-describedby={reasonError ? "err-review-reason" : undefined}
                 onChange={(event) => {
                   setReason(event.target.value);
                   if (reasonError) setReasonError("");
                 }}
               />
               {reasonError && (
-                <p className="error-message" role="alert">
+                <p id="err-review-reason" className="error-message" role="alert">
                   {reasonError}
                 </p>
               )}
@@ -279,7 +351,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
               <button
                 type="button"
                 disabled={isSubmitting}
-                onClick={() => startDecision("APPROVED")}
+                onClick={(event) => startDecision("APPROVED", event.currentTarget)}
               >
                 Phê duyệt
               </button>
@@ -287,7 +359,9 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 type="button"
                 className="button-secondary"
                 disabled={isSubmitting}
-                onClick={() => startDecision("CHANGES_REQUESTED")}
+                onClick={(event) =>
+                  startDecision("CHANGES_REQUESTED", event.currentTarget)
+                }
               >
                 Yêu cầu chỉnh sửa
               </button>
@@ -295,42 +369,11 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 type="button"
                 className="button-danger"
                 disabled={isSubmitting}
-                onClick={() => startDecision("REJECTED")}
+                onClick={(event) => startDecision("REJECTED", event.currentTarget)}
               >
                 Từ chối
               </button>
             </div>
-
-            {pendingAction && (
-              <div
-                className="confirm-box stack"
-                role="dialog"
-                aria-label="Xác nhận quyết định duyệt"
-              >
-                <p>
-                  Xác nhận ghi quyết định{" "}
-                  <strong>{REVIEW_OUTCOME_LABELS[pendingAction]}</strong> cho vòng{" "}
-                  {detail.currentPendingRound.roundNumber}?
-                </p>
-                <div className="button-row">
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => void confirmDecision()}
-                  >
-                    {isSubmitting ? "Đang lưu…" : "Xác nhận quyết định"}
-                  </button>
-                  <button
-                    type="button"
-                    className="button-secondary"
-                    disabled={isSubmitting}
-                    onClick={() => setPendingAction(null)}
-                  >
-                    Hủy
-                  </button>
-                </div>
-              </div>
-            )}
           </section>
         )}
       </div>
@@ -405,6 +448,31 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
           </div>
         )}
       </section>
-    </div>
+      </div>
+
+      <ConfirmModal
+        open={modalOpen}
+        titleId="confirm-decision-title"
+        descId="confirm-decision-desc"
+        title="Xác nhận quyết định duyệt"
+        description={
+          pendingAction && detail.currentPendingRound ? (
+            <>
+              Xác nhận ghi quyết định{" "}
+              <strong>{REVIEW_OUTCOME_LABELS[pendingAction]}</strong> cho vòng{" "}
+              {detail.currentPendingRound.roundNumber}?
+            </>
+          ) : null
+        }
+        confirmLabel="Xác nhận quyết định"
+        busyLabel="Đang lưu…"
+        isBusy={isSubmitting}
+        onConfirm={() => void confirmDecision()}
+        onCancel={handleCloseDecisionModal}
+        returnFocusRef={lastDecisionTriggerRef}
+        fallbackFocusRef={statusBannerRef}
+        secondaryFallbackFocusRef={headingRef}
+      />
+    </>
   );
 }

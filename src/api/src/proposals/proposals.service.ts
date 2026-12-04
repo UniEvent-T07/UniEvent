@@ -26,6 +26,7 @@ import {
   validateTicketsForPublication,
   type FieldErrors,
 } from '../events/event-validation.js';
+import { TRUSTED_SEED_POSTERS } from '../events/poster.validator.js';
 import { TX_HOOK, type TxHook } from '../events/tx-hook.js';
 import { PrismaService } from '../prisma.service.js';
 
@@ -323,7 +324,7 @@ export class ProposalsService {
       });
     }
 
-    const validated = validateEventFields(body);
+    const validated = await validateEventFields(body);
     const now = this.clock.now();
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -427,16 +428,23 @@ export class ProposalsService {
 
       const pick = (key: string, fallback: unknown) =>
         key in body && body[key] !== undefined ? body[key] : fallback;
+      const posterProvided = 'poster' in body && body.poster !== undefined;
 
-      const validated = validateEventFields({
-        title: pick('title', existing.title),
-        description: pick('description', existing.description),
-        eventStart: pick('eventStart', existing.eventStart),
-        eventEnd: pick('eventEnd', existing.eventEnd),
-        location: pick('location', existing.location),
-        capacity: pick('capacity', existing.capacity),
-        poster: pick('poster', existing.poster),
-      });
+      const validated = await validateEventFields(
+        {
+          title: pick('title', existing.title),
+          description: pick('description', existing.description),
+          eventStart: pick('eventStart', existing.eventStart),
+          eventEnd: pick('eventEnd', existing.eventEnd),
+          location: pick('location', existing.location),
+          capacity: pick('capacity', existing.capacity),
+          poster: pick('poster', existing.poster),
+        },
+        {
+          allowTrustedSeedPoster:
+            !posterProvided && TRUSTED_SEED_POSTERS.has(existing.poster),
+        },
+      );
 
       validateEditAgainstTickets(
         { capacity: validated.capacity, eventStart: validated.eventStart },
@@ -463,9 +471,8 @@ export class ProposalsService {
 
   async submitProposal(user: SessionUser, eventId: string) {
     const clubIds = this.assertOrganiserClubs(user);
-    const now = this.clock.now();
 
-    const submitted = await this.prisma.$transaction(async (tx) => {
+    const { updatedEvent, now } = await this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM events WHERE id = ${eventId} FOR UPDATE
       `;
@@ -473,13 +480,18 @@ export class ProposalsService {
         throw new NotFoundException('Proposal not found.');
       }
 
+      if (this.txHook?.onAfterLock) {
+        await this.txHook.onAfterLock('submit', eventId, tx);
+      }
+
       const existing = await tx.event.findUnique({
         where: { id: eventId },
         include: {
           club: { select: { status: true } },
           approvalUnit: { select: { id: true, type: true, status: true } },
+          ticketTypes: { select: { quantity: true, salesEnd: true } },
           reviewRounds: {
-            select: { roundNumber: true },
+            select: { roundNumber: true, decision: { select: { id: true } } },
             orderBy: { roundNumber: 'desc' },
           },
         },
@@ -509,13 +521,29 @@ export class ProposalsService {
           code: 'EVENT_NOT_SUBMITTABLE',
         });
       }
-
-      if (existing.eventStart.getTime() <= now.getTime()) {
-        throwValidationError(
-          { eventStart: 'Event start time must be strictly in the future to submit.' },
-          'INVALID_EVENT_START',
-        );
+      if (existing.reviewRounds.some((round) => round.decision === null)) {
+        throw new ConflictException({
+          message: 'Proposal already has a pending review round.',
+          code: 'ALREADY_SUBMITTED',
+        });
       }
+
+      await validateEventFields(
+        {
+          title: existing.title,
+          description: existing.description,
+          eventStart: existing.eventStart,
+          eventEnd: existing.eventEnd,
+          location: existing.location,
+          capacity: existing.capacity,
+          poster: existing.poster,
+        },
+        { allowTrustedSeedPoster: TRUSTED_SEED_POSTERS.has(existing.poster) },
+      );
+      validateEditAgainstTickets(
+        { capacity: existing.capacity, eventStart: existing.eventStart },
+        existing.ticketTypes,
+      );
 
       if (
         existing.approvalUnit.type !== OrganisationType.APPROVAL_UNIT ||
@@ -525,6 +553,14 @@ export class ProposalsService {
           message: 'Original Approval Unit is missing or inactive.',
           code: 'INVALID_APPROVAL_ROUTE',
         });
+      }
+
+      const now = this.clock.now();
+      if (existing.eventStart.getTime() <= now.getTime()) {
+        throwValidationError(
+          { eventStart: 'Event start time must be strictly in the future to submit.' },
+          'INVALID_EVENT_START',
+        );
       }
 
       const isResubmission = existing.status === EventStatus.CHANGES_REQUESTED;
@@ -558,15 +594,14 @@ export class ProposalsService {
         result: 'SUCCESS',
       });
 
-      return updatedEvent;
+      return { updatedEvent, now };
     });
 
-    return serializeOrganiserEvent(submitted, now);
+    return serializeOrganiserEvent(updatedEvent, now);
   }
 
   async publishProposal(user: SessionUser, eventId: string) {
     const clubIds = this.assertOrganiserClubs(user);
-    const now = this.clock.now();
 
     return this.prisma.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -577,8 +612,10 @@ export class ProposalsService {
       }
 
       if (this.txHook?.onAfterLock) {
-        await this.txHook.onAfterLock('publish', eventId);
+        await this.txHook.onAfterLock('publish', eventId, tx);
       }
+
+      const now = this.clock.now();
 
       const existing = await tx.event.findUnique({
         where: { id: eventId },

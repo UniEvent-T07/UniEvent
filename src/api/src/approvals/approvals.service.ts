@@ -298,6 +298,12 @@ export class ApprovalsService {
     if (!unitIds.includes(event.approvalUnitId)) {
       throw new ForbiddenException();
     }
+    if (
+      event.status === EventStatus.DRAFT ||
+      event.reviewRounds.length === 0
+    ) {
+      throw new ForbiddenException();
+    }
 
     return serializeReviewDetail(event, organiserClubs, now);
   }
@@ -321,13 +327,12 @@ export class ApprovalsService {
   ) {
     const unitIds = this.assertApproverUnits(user);
     const organiserClubs = this.organiserClubIds(user);
-    const now = this.clock.now();
 
     const rawRoundId = body.roundId;
     const rawDecision = body.decision;
     const rawReason = body.reason;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const lockedEvents = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM events WHERE id = ${eventId} FOR UPDATE
       `;
@@ -410,8 +415,10 @@ export class ApprovalsService {
       `;
 
       if (lockedRounds.length > 0 && this.txHook?.onAfterLock) {
-        await this.txHook.onAfterLock('decide', roundId);
+        await this.txHook.onAfterLock('decide', roundId, tx);
       }
+
+      const now = this.clock.now();
 
       const targetRound =
         lockedRounds.length > 0
@@ -497,13 +504,13 @@ export class ApprovalsService {
         result: 'SUCCESS',
       });
 
-      return updatedEvent;
+      return { updatedEvent, now };
     });
 
-    if (!updated) {
+    if (!result?.updatedEvent) {
       throw new BadRequestException('Failed to record decision.');
     }
 
-    return serializeReviewDetail(updated, organiserClubs, now);
+    return serializeReviewDetail(result.updatedEvent, organiserClubs, result.now);
   }
 }

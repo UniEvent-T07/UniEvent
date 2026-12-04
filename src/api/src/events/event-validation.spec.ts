@@ -2,11 +2,15 @@ import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { ReservationStatus } from '../../generated/prisma/client.js';
 import {
+  MAX_EVENT_CAPACITY,
   computeAvailableTicketCount,
   validateEditAgainstTickets,
   validateEventFields,
   validateTicketsForPublication,
 } from './event-validation.js';
+import { buildValidPngOfExactSize } from './test-image-fixtures.js';
+
+const validPngUri = `data:image/png;base64,${buildValidPngOfExactSize(128).toString('base64')}`;
 
 const baseValidInput = () => {
   const start = new Date('2026-12-20T10:00:00.000Z');
@@ -18,25 +22,28 @@ const baseValidInput = () => {
     eventEnd: end.toISOString(),
     location: 'Hall A',
     capacity: 50,
-    poster: '/fixtures/event-poster.png',
+    poster: validPngUri,
   };
 };
 
 describe('event-validation', () => {
-  it('accepts valid event fields and capacity=1 / end=start+1m boundaries (TC-F02-01, TC-F02-03)', () => {
-    const start = new Date('2026-12-20T10:00:00.000Z');
-    const end = new Date('2026-12-20T10:01:00.000Z');
-    const result = validateEventFields({
+  it('accepts valid event fields, capacity=1, INT4 max capacity, and explicit +07:00 offsets', async () => {
+    const start = new Date('2026-12-20T09:00:00+07:00');
+    const end = new Date('2026-12-20T09:01:00+07:00');
+    const result = await validateEventFields({
       ...baseValidInput(),
-      eventStart: start.toISOString(),
-      eventEnd: end.toISOString(),
-      capacity: 1,
+      eventStart: '2026-12-20T09:00:00+07:00',
+      eventEnd: '2026-12-20T09:01:00+07:00',
+      capacity: MAX_EVENT_CAPACITY,
     });
-    expect(result.capacity).toBe(1);
-    expect(result.eventEnd.getTime() - result.eventStart.getTime()).toBe(60_000);
+    expect(result.capacity).toBe(MAX_EVENT_CAPACITY);
+    expect(result.eventStart.toISOString()).toBe(start.toISOString());
+    expect(result.eventEnd.getTime() - result.eventStart.getTime()).toBe(
+      end.getTime() - start.getTime(),
+    );
   });
 
-  it('rejects missing required fields and invalid capacity/time boundaries (TC-F02-02, TC-F02-03)', () => {
+  it('rejects missing fields, INT4 overflow, impossible calendar dates, and offsetless datetimes', async () => {
     for (const key of [
       'title',
       'description',
@@ -49,7 +56,7 @@ describe('event-validation', () => {
       const payload: Record<string, unknown> = { ...baseValidInput() };
       delete payload[key];
       try {
-        validateEventFields(payload);
+        await validateEventFields(payload);
         expect.unreachable(`Expected error for missing ${key}`);
       } catch (err) {
         expect(err).toBeInstanceOf(BadRequestException);
@@ -60,21 +67,36 @@ describe('event-validation', () => {
       }
     }
 
-    expect(() =>
+    await expect(
+      validateEventFields({ ...baseValidInput(), capacity: MAX_EVENT_CAPACITY + 1 }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
       validateEventFields({ ...baseValidInput(), capacity: 1.5 }),
-    ).toThrow(BadRequestException);
-    expect(() =>
+    ).rejects.toThrow(BadRequestException);
+    await expect(
       validateEventFields({ ...baseValidInput(), capacity: 0 }),
-    ).toThrow(BadRequestException);
-    expect(() =>
+    ).rejects.toThrow(BadRequestException);
+    await expect(
       validateEventFields({ ...baseValidInput(), capacity: -1 }),
-    ).toThrow(BadRequestException);
-    expect(() =>
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      validateEventFields({
+        ...baseValidInput(),
+        eventStart: '2026-02-30T10:00:00Z',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      validateEventFields({
+        ...baseValidInput(),
+        eventStart: '2026-12-20T10:00:00',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
       validateEventFields({
         ...baseValidInput(),
         eventEnd: baseValidInput().eventStart,
       }),
-    ).toThrow(BadRequestException);
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('enforces BR-12 ticket quantity and salesEnd boundaries on edit (TC-F02-06, TC-F02-19)', () => {
@@ -168,12 +190,36 @@ describe('event-validation', () => {
         salesStart: new Date('2026-12-09T00:00:00.000Z'),
         salesEnd: new Date('2026-12-12T00:00:00.000Z'),
         reservations: [
-          { status: ReservationStatus.ISSUED, expiresAt: null, allocation: { id: 'a1' } },
-          { status: ReservationStatus.CONFIRMED, expiresAt: null, allocation: { id: 'a2' } },
-          { status: ReservationStatus.CONFIRMED, expiresAt: null, allocation: null }, // refunded
-          { status: ReservationStatus.HOLDING, expiresAt: new Date(now.getTime() + 60_000), allocation: { id: 'a3' } },
-          { status: ReservationStatus.HOLDING, expiresAt: new Date(now.getTime() - 1_000), allocation: { id: 'a4' } }, // expired
-          { status: ReservationStatus.EXPIRED, expiresAt: new Date(now.getTime() - 60_000), allocation: null },
+          {
+            status: ReservationStatus.ISSUED,
+            expiresAt: null,
+            allocation: { id: 'a1' },
+          },
+          {
+            status: ReservationStatus.CONFIRMED,
+            expiresAt: null,
+            allocation: { id: 'a2' },
+          },
+          {
+            status: ReservationStatus.CONFIRMED,
+            expiresAt: null,
+            allocation: null,
+          },
+          {
+            status: ReservationStatus.HOLDING,
+            expiresAt: new Date(now.getTime() + 60_000),
+            allocation: { id: 'a3' },
+          },
+          {
+            status: ReservationStatus.HOLDING,
+            expiresAt: new Date(now.getTime() - 1_000),
+            allocation: { id: 'a4' },
+          },
+          {
+            status: ReservationStatus.EXPIRED,
+            expiresAt: new Date(now.getTime() - 60_000),
+            allocation: null,
+          },
         ],
       },
       now,

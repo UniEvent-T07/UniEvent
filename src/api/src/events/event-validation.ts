@@ -3,7 +3,10 @@ import {
   ReservationStatus,
   type TicketType,
 } from '../../generated/prisma/client.js';
-import { validatePoster } from './poster.validator.js';
+import {
+  validatePoster,
+  type PosterValidationOptions,
+} from './poster.validator.js';
 
 export type FieldErrors = Record<string, string>;
 
@@ -37,6 +40,10 @@ export type TicketTypeWithAvailabilityInput = Pick<
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_LOCATION_LENGTH = 300;
+export const MAX_EVENT_CAPACITY = 2_147_483_647; // PostgreSQL INT4 max
+
+const STRICT_ISO_DATETIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 
 export function throwValidationError(
   errors: FieldErrors,
@@ -49,21 +56,63 @@ export function throwValidationError(
   });
 }
 
-function parseDate(value: unknown): Date | null {
+/**
+ * Parses either a valid Date instance or a strict ISO-8601 string with explicit
+ * timezone offset (`Z` or `±HH:MM`) and real calendar bounds (rejects e.g. Feb 30).
+ */
+export function parseStrictIsoDate(value: unknown): Date | null {
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? null : value;
   }
-  if (typeof value !== 'string' || value.trim().length === 0) {
+  if (typeof value !== 'string') {
     return null;
   }
-  const parsed = new Date(value);
+  const trimmed = value.trim();
+  const match = STRICT_ISO_DATETIME_RE.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  // Reject impossible calendar dates (e.g. 2026-02-30 or 2026-04-31) that Date.parse rolls over.
+  const utcCheck = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  if (
+    utcCheck.getUTCFullYear() !== year ||
+    utcCheck.getUTCMonth() !== month - 1 ||
+    utcCheck.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const parsed = new Date(trimmed);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 /**
  * Validates all required Event proposal fields under BR-07.
  */
-export function validateEventFields(input: Record<string, unknown>): ValidatedEventFields {
+export async function validateEventFields(
+  input: Record<string, unknown>,
+  posterOptions: PosterValidationOptions = {},
+): Promise<ValidatedEventFields> {
   const errors: FieldErrors = {};
 
   const rawTitle = input.title;
@@ -81,16 +130,19 @@ export function validateEventFields(input: Record<string, unknown>): ValidatedEv
     errors.description = 'Description is required.';
   }
 
-  const eventStart = parseDate(input.eventStart);
+  const eventStart = parseStrictIsoDate(input.eventStart);
   if (!eventStart) {
-    errors.eventStart = 'Valid event start time is required.';
+    errors.eventStart =
+      'Valid ISO-8601 event start time with timezone offset is required.';
   }
 
-  const eventEnd = parseDate(input.eventEnd);
+  const eventEnd = parseStrictIsoDate(input.eventEnd);
   if (!eventEnd) {
-    errors.eventEnd = 'Valid event end time is required.';
+    errors.eventEnd =
+      'Valid ISO-8601 event end time with timezone offset is required.';
   } else if (eventStart && eventEnd.getTime() <= eventStart.getTime()) {
-    errors.eventEnd = 'Event end time must be strictly after event start time.';
+    errors.eventEnd =
+      'Event end time must be strictly after event start time.';
   }
 
   const rawLocation = input.location;
@@ -106,12 +158,13 @@ export function validateEventFields(input: Record<string, unknown>): ValidatedEv
     typeof rawCapacity !== 'number' ||
     !Number.isFinite(rawCapacity) ||
     !Number.isInteger(rawCapacity) ||
-    rawCapacity <= 0
+    rawCapacity <= 0 ||
+    rawCapacity > MAX_EVENT_CAPACITY
   ) {
-    errors.capacity = 'Capacity must be a positive integer.';
+    errors.capacity = `Capacity must be a positive integer up to ${MAX_EVENT_CAPACITY.toLocaleString('en-US')}.`;
   }
 
-  const posterResult = validatePoster(input.poster);
+  const posterResult = await validatePoster(input.poster, posterOptions);
   if (!posterResult.ok) {
     errors.poster = posterResult.error;
   }
@@ -178,7 +231,10 @@ export function validateTicketsForPublication(
 ) {
   if (ticketTypes.length === 0) {
     throwValidationError(
-      { ticketTypes: 'At least one valid Ticket Type must be configured before publication.' },
+      {
+        ticketTypes:
+          'At least one valid Ticket Type must be configured before publication.',
+      },
       'MISSING_TICKET_TYPES',
     );
   }
@@ -192,23 +248,28 @@ export function validateTicketsForPublication(
       break;
     }
     if (!Number.isInteger(tt.priceVnd) || tt.priceVnd < 0) {
-      errors.ticketTypes = 'Every Ticket Type price must be a non-negative integer in VND.';
+      errors.ticketTypes =
+        'Every Ticket Type price must be a non-negative integer in VND.';
       break;
     }
     if (!Number.isInteger(tt.quantity) || tt.quantity <= 0) {
-      errors.ticketTypes = 'Every Ticket Type quantity must be a positive integer.';
+      errors.ticketTypes =
+        'Every Ticket Type quantity must be a positive integer.';
       break;
     }
     if (!Number.isInteger(tt.perAccountLimit) || tt.perAccountLimit <= 0) {
-      errors.ticketTypes = 'Every Ticket Type per-account limit must be a positive integer.';
+      errors.ticketTypes =
+        'Every Ticket Type per-account limit must be a positive integer.';
       break;
     }
     if (tt.salesStart.getTime() >= tt.salesEnd.getTime()) {
-      errors.ticketTypes = 'Every Ticket Type salesStart must be earlier than salesEnd.';
+      errors.ticketTypes =
+        'Every Ticket Type salesStart must be earlier than salesEnd.';
       break;
     }
     if (tt.salesEnd.getTime() > event.eventStart.getTime()) {
-      errors.ticketTypes = 'Every Ticket Type salesEnd must not exceed eventStart.';
+      errors.ticketTypes =
+        'Every Ticket Type salesEnd must not exceed eventStart.';
       break;
     }
     totalQuantity += tt.quantity;

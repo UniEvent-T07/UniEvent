@@ -1,12 +1,34 @@
 import type { INestApplication } from '@nestjs/common';
-import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import express, { type NextFunction, type Request, type Response } from 'express';
+
+const posterJsonParser = express.json({ limit: '8mb' });
+const defaultJsonParser = express.json({ limit: '100kb' });
+
+function isPosterMutationRoute(req: Request): boolean {
+  if (req.method === 'POST' && /^\/api\/proposals\/?$/.test(req.path)) {
+    return true;
+  }
+  if (
+    req.method === 'PATCH' &&
+    /^\/api\/proposals\/[^/]+\/?$/.test(req.path)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+// Named `jsonParser` so NestJS ExpressAdapter.isMiddlewareApplied('jsonParser')
+// detects it and does not mount an additional global 100kb JSON parser.
+function jsonParser(req: Request, res: Response, next: NextFunction) {
+  const parser = isPosterMutationRoute(req)
+    ? posterJsonParser
+    : defaultJsonParser;
+  parser(req, res, next);
+}
 
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix('api');
   app.use(cookieParser());
-  const expressApp = app as Partial<NestExpressApplication>;
-  if (typeof expressApp.useBodyParser === 'function') {
-    expressApp.useBodyParser('json', { limit: '10mb' });
-  }
+  app.use(jsonParser);
 }

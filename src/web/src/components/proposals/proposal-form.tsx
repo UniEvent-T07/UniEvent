@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ApiError,
   fetchApiJson,
@@ -25,10 +25,17 @@ type LoadState =
   | { status: "error"; message: string }
   | { status: "ready" };
 
+type SelectedPosterState =
+  | { status: "idle" }
+  | { status: "reading"; seq: number }
+  | { status: "ready"; dataUrl: string }
+  | { status: "error"; error: string };
+
 export default function ProposalForm({ eventId }: ProposalFormProps) {
   const router = useRouter();
   const isEdit = Boolean(eventId);
 
+  const [prevEventId, setPrevEventId] = useState(eventId);
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
   const [clubs, setClubs] = useState<OrganiserClub[]>([]);
   const [existing, setExisting] = useState<ProposalItem | null>(null);
@@ -38,18 +45,50 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
   const [description, setDescription] = useState("");
   const [eventStart, setEventStart] = useState("");
   const [eventEnd, setEventEnd] = useState("");
+  const [initialStartInput, setInitialStartInput] = useState("");
+  const [initialEndInput, setInitialEndInput] = useState("");
   const [location, setLocation] = useState("");
   const [capacity, setCapacity] = useState("");
-  const [poster, setPoster] = useState("");
+  const [savedPoster, setSavedPoster] = useState("");
+  const [selectedPoster, setSelectedPoster] = useState<SelectedPosterState>({
+    status: "idle",
+  });
   const [posterRemoved, setPosterRemoved] = useState(false);
+
+  const posterInputRef = useRef<HTMLInputElement | null>(null);
+  const posterReadSeqRef = useRef(0);
+  const isReadingPosterRef = useRef(false);
+  const formSessionRef = useRef(0);
+  const activeEventIdRef = useRef<string | null>(eventId ?? null);
+  const submitEpochRef = useRef(0);
+  const isSubmittingRef = useRef(false);
+  const isCancelledRef = useRef(false);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
 
+  if (prevEventId !== eventId) {
+    setPrevEventId(eventId);
+    setLoadState({ status: "loading" });
+    setExisting(null);
+    setSelectedPoster({ status: "idle" });
+    setPosterRemoved(false);
+    setFieldErrors({});
+    setFormError("");
+    setIsSaving(false);
+  }
+
   useEffect(() => {
     const controller = new AbortController();
+    const effectSession = ++formSessionRef.current;
+    activeEventIdRef.current = eventId ?? null;
+    isCancelledRef.current = false;
+    isSubmittingRef.current = false;
+    isReadingPosterRef.current = false;
+    posterReadSeqRef.current += 1;
+    submitEpochRef.current += 1;
 
     async function run() {
       try {
@@ -58,28 +97,50 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             `/api/proposals/${encodeURIComponent(eventId)}`,
             { signal: controller.signal },
           );
+          if (controller.signal.aborted || formSessionRef.current !== effectSession) {
+            return;
+          }
+          const startInput = toDateTimeLocalInput(proposal.eventStart);
+          const endInput = toDateTimeLocalInput(proposal.eventEnd);
           setExisting(proposal);
           setClubId(proposal.clubId);
           setTitle(proposal.title);
           setDescription(proposal.description);
-          setEventStart(toDateTimeLocalInput(proposal.eventStart));
-          setEventEnd(toDateTimeLocalInput(proposal.eventEnd));
+          setEventStart(startInput);
+          setEventEnd(endInput);
+          setInitialStartInput(startInput);
+          setInitialEndInput(endInput);
           setLocation(proposal.location);
           setCapacity(String(proposal.capacity));
-          setPoster(proposal.poster);
+          setSavedPoster(proposal.poster);
+          setSelectedPoster({ status: "idle" });
           setPosterRemoved(false);
+          setFieldErrors({});
+          setFormError("");
+          setIsSaving(false);
         } else {
           const loadedClubs = await fetchApiJson<OrganiserClub[]>(
             "/api/proposals/clubs",
             { signal: controller.signal },
           );
+          if (controller.signal.aborted || formSessionRef.current !== effectSession) {
+            return;
+          }
           const activeClubs = loadedClubs.filter((c) => c.status === "ACTIVE");
           setClubs(activeClubs);
           setClubId((prev) => prev || activeClubs[0]?.id || "");
+          setSavedPoster("");
+          setSelectedPoster({ status: "idle" });
+          setPosterRemoved(false);
+          setFieldErrors({});
+          setFormError("");
+          setIsSaving(false);
         }
         setLoadState({ status: "ready" });
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || formSessionRef.current !== effectSession) {
+          return;
+        }
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setLoadState({ status: "unauthenticated" });
@@ -102,7 +163,15 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     }
 
     void run();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      isCancelledRef.current = true;
+      isSubmittingRef.current = false;
+      isReadingPosterRef.current = false;
+      posterReadSeqRef.current += 1;
+      submitEpochRef.current += 1;
+      formSessionRef.current += 1;
+    };
   }, [eventId, reloadCount]);
 
   function handleRetry() {
@@ -110,16 +179,14 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     setReloadCount((n) => n + 1);
   }
 
-  async function handlePosterChange(fileList: FileList | null) {
-    const file = fileList?.[0];
-    if (!file) return;
-    const result = await readPosterFile(file);
-    if (!result.ok) {
-      setFieldErrors((prev) => ({ ...prev, poster: result.error }));
-      return;
+  function clearSelectedPosterFile() {
+    if (isSaving || isSubmittingRef.current) return;
+    posterReadSeqRef.current += 1;
+    isReadingPosterRef.current = false;
+    setSelectedPoster({ status: "idle" });
+    if (posterInputRef.current) {
+      posterInputRef.current.value = "";
     }
-    setPoster(result.dataUrl);
-    setPosterRemoved(false);
     setFieldErrors((prev) => {
       const next = { ...prev };
       delete next.poster;
@@ -127,11 +194,54 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     });
   }
 
-  function validateClient(): {
+  async function handlePosterChange(fileList: FileList | null) {
+    if (isSaving || isSubmittingRef.current || isCancelledRef.current) return;
+    const file = fileList?.[0];
+    if (!file) return;
+
+    const readSession = formSessionRef.current;
+    const seq = ++posterReadSeqRef.current;
+    isReadingPosterRef.current = true;
+    setSelectedPoster({ status: "reading", seq });
+    setPosterRemoved(false);
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next.poster;
+      return next;
+    });
+
+    const result = await readPosterFile(file);
+    if (
+      isCancelledRef.current ||
+      formSessionRef.current !== readSession ||
+      posterReadSeqRef.current !== seq
+    ) {
+      return;
+    }
+    isReadingPosterRef.current = false;
+    if (!result.ok) {
+      setSelectedPoster({ status: "error", error: result.error });
+      setFieldErrors((prev) => ({ ...prev, poster: result.error }));
+      return;
+    }
+    setSelectedPoster({ status: "ready", dataUrl: result.dataUrl });
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next.poster;
+      return next;
+    });
+  }
+
+  function validateClient(
+    effectivePosterValue: string,
+    posterErrorOverride: string,
+  ): {
     errors: Record<string, string>;
     parsedCapacity: number;
     isoStart: string;
     isoEnd: string;
+    startChanged: boolean;
+    endChanged: boolean;
   } {
     const errors: Record<string, string> = {};
     if (!isEdit && !clubId.trim()) {
@@ -143,47 +253,108 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     if (!description.trim()) {
       errors.description = "Mô tả sự kiện không được để trống.";
     }
-    const isoStart = fromDateTimeLocalInput(eventStart);
+
+    const startChanged = !(
+      isEdit &&
+      existing &&
+      eventStart === initialStartInput
+    );
+    const endChanged = !(isEdit && existing && eventEnd === initialEndInput);
+
+    const isoStart = startChanged
+      ? fromDateTimeLocalInput(eventStart)
+      : existing!.eventStart;
     if (!isoStart) {
       errors.eventStart = "Thời điểm bắt đầu không hợp lệ.";
     }
-    const isoEnd = fromDateTimeLocalInput(eventEnd);
+
+    const isoEnd = endChanged
+      ? fromDateTimeLocalInput(eventEnd)
+      : existing!.eventEnd;
     if (!isoEnd) {
       errors.eventEnd = "Thời điểm kết thúc không hợp lệ.";
     } else if (isoStart && new Date(isoEnd) <= new Date(isoStart)) {
       errors.eventEnd = "Thời điểm kết thúc phải sau thời điểm bắt đầu.";
     }
+
     if (!location.trim()) {
       errors.location = "Địa điểm không được để trống.";
     }
+
     const parsedCapacity = Number(capacity);
     if (
       !capacity.trim() ||
       !Number.isFinite(parsedCapacity) ||
       !Number.isInteger(parsedCapacity) ||
-      parsedCapacity <= 0
+      parsedCapacity <= 0 ||
+      parsedCapacity > 2_147_483_647
     ) {
-      errors.capacity = "Sức chứa phải là số nguyên dương.";
-    }
-    const effectivePoster = posterRemoved ? "" : poster.trim();
-    if (!effectivePoster) {
-      errors.poster = "Poster sự kiện không được để trống.";
+      errors.capacity = "Sức chứa phải là số nguyên dương (tối đa 2.147.483.647).";
     }
 
-    return { errors, parsedCapacity, isoStart, isoEnd };
+    if (posterErrorOverride) {
+      errors.poster = posterErrorOverride;
+    } else {
+      const effectivePoster = posterRemoved ? "" : effectivePosterValue.trim();
+      if (!effectivePoster) {
+        errors.poster = "Poster sự kiện không được để trống.";
+      }
+    }
+
+    return {
+      errors,
+      parsedCapacity,
+      isoStart,
+      isoEnd,
+      startChanged,
+      endChanged,
+    };
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSaving) return;
+    if (
+      isSubmittingRef.current ||
+      isSaving ||
+      isCancelledRef.current ||
+      isReadingPosterRef.current ||
+      selectedPoster.status === "reading"
+    ) {
+      return;
+    }
 
     setFormError("");
-    const { errors, parsedCapacity, isoStart, isoEnd } = validateClient();
+
+    const replacementDataUrl =
+      selectedPoster.status === "ready" ? selectedPoster.dataUrl : null;
+    const activePosterError =
+      selectedPoster.status === "error" ? selectedPoster.error : "";
+    const effectivePoster =
+      replacementDataUrl ?? (posterRemoved ? "" : savedPoster);
+
+    const {
+      errors,
+      parsedCapacity,
+      isoStart,
+      isoEnd,
+      startChanged,
+      endChanged,
+    } = validateClient(effectivePoster, activePosterError);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
       return;
     }
 
+    const requestSession = formSessionRef.current;
+    const requestEpoch = ++submitEpochRef.current;
+    const requestEventId = eventId ?? null;
+    const isStaleResponse = () =>
+      isCancelledRef.current ||
+      formSessionRef.current !== requestSession ||
+      submitEpochRef.current !== requestEpoch ||
+      activeEventIdRef.current !== requestEventId;
+
+    isSubmittingRef.current = true;
     setFieldErrors({});
     setIsSaving(true);
 
@@ -192,15 +363,19 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
         const payload: Record<string, unknown> = {
           title: title.trim(),
           description: description.trim(),
-          eventStart: isoStart,
-          eventEnd: isoEnd,
           location: location.trim(),
           capacity: parsedCapacity,
         };
+        if (startChanged) {
+          payload.eventStart = isoStart;
+        }
+        if (endChanged) {
+          payload.eventEnd = isoEnd;
+        }
         if (posterRemoved) {
           payload.poster = "";
-        } else if (existing && poster !== existing.poster) {
-          payload.poster = poster;
+        } else if (replacementDataUrl !== null) {
+          payload.poster = replacementDataUrl;
         }
         const saved = await fetchApiJson<ProposalItem>(
           `/api/proposals/${encodeURIComponent(eventId)}`,
@@ -210,6 +385,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             body: JSON.stringify(payload),
           },
         );
+        if (isStaleResponse()) return;
         router.push(`/proposals/${saved.id}`);
       } else {
         const saved = await fetchApiJson<ProposalItem>("/api/proposals", {
@@ -223,12 +399,14 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             eventEnd: isoEnd,
             location: location.trim(),
             capacity: parsedCapacity,
-            poster,
+            poster: effectivePoster,
           }),
         });
+        if (isStaleResponse()) return;
         router.push(`/proposals/${saved.id}`);
       }
     } catch (error) {
+      if (isStaleResponse()) return;
       if (error instanceof ApiError) {
         if (Object.keys(error.fieldErrors).length > 0) {
           setFieldErrors(error.fieldErrors);
@@ -238,10 +416,18 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
         setFormError("Không thể lưu đề xuất. Vui lòng thử lại.");
       }
       setIsSaving(false);
+      isSubmittingRef.current = false;
     }
   }
 
   function handleCancel() {
+    if (isSaving || isSubmittingRef.current) return;
+    isCancelledRef.current = true;
+    isSubmittingRef.current = false;
+    isReadingPosterRef.current = false;
+    posterReadSeqRef.current += 1;
+    submitEpochRef.current += 1;
+    formSessionRef.current += 1;
     if (isEdit && eventId) {
       router.push(`/proposals/${eventId}`);
     } else {
@@ -304,6 +490,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
   }
 
   const selectedClubObj = clubs.find((c) => c.id === clubId);
+  const isReadingPoster = selectedPoster.status === "reading";
 
   return (
     <form className="panel stack form-grid" noValidate onSubmit={handleSubmit}>
@@ -314,6 +501,8 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             id="proposal-club"
             name="clubId"
             value={clubId}
+            aria-invalid={Boolean(fieldErrors.clubId)}
+            aria-describedby={fieldErrors.clubId ? "err-clubId" : undefined}
             onChange={(event) => setClubId(event.target.value)}
           >
             <option value="">Chọn CLB</option>
@@ -329,7 +518,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             </p>
           )}
           {fieldErrors.clubId && (
-            <p className="error-message" role="alert">
+            <p id="err-clubId" className="error-message" role="alert">
               {fieldErrors.clubId}
             </p>
           )}
@@ -352,10 +541,12 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
           name="title"
           type="text"
           value={title}
+          aria-invalid={Boolean(fieldErrors.title)}
+          aria-describedby={fieldErrors.title ? "err-title" : undefined}
           onChange={(event) => setTitle(event.target.value)}
         />
         {fieldErrors.title && (
-          <p className="error-message" role="alert">
+          <p id="err-title" className="error-message" role="alert">
             {fieldErrors.title}
           </p>
         )}
@@ -368,10 +559,14 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
           name="description"
           rows={4}
           value={description}
+          aria-invalid={Boolean(fieldErrors.description)}
+          aria-describedby={
+            fieldErrors.description ? "err-description" : undefined
+          }
           onChange={(event) => setDescription(event.target.value)}
         />
         {fieldErrors.description && (
-          <p className="error-message" role="alert">
+          <p id="err-description" className="error-message" role="alert">
             {fieldErrors.description}
           </p>
         )}
@@ -379,32 +574,38 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
 
       <div className="two-col">
         <div className="field-group">
-          <label htmlFor="proposal-start">Thời gian bắt đầu</label>
+          <label htmlFor="proposal-start">Thời gian bắt đầu (GMT+7)</label>
           <input
             id="proposal-start"
             name="eventStart"
             type="datetime-local"
             value={eventStart}
+            aria-invalid={Boolean(fieldErrors.eventStart)}
+            aria-describedby={
+              fieldErrors.eventStart ? "err-eventStart" : undefined
+            }
             onChange={(event) => setEventStart(event.target.value)}
           />
           {fieldErrors.eventStart && (
-            <p className="error-message" role="alert">
+            <p id="err-eventStart" className="error-message" role="alert">
               {fieldErrors.eventStart}
             </p>
           )}
         </div>
 
         <div className="field-group">
-          <label htmlFor="proposal-end">Thời gian kết thúc</label>
+          <label htmlFor="proposal-end">Thời gian kết thúc (GMT+7)</label>
           <input
             id="proposal-end"
             name="eventEnd"
             type="datetime-local"
             value={eventEnd}
+            aria-invalid={Boolean(fieldErrors.eventEnd)}
+            aria-describedby={fieldErrors.eventEnd ? "err-eventEnd" : undefined}
             onChange={(event) => setEventEnd(event.target.value)}
           />
           {fieldErrors.eventEnd && (
-            <p className="error-message" role="alert">
+            <p id="err-eventEnd" className="error-message" role="alert">
               {fieldErrors.eventEnd}
             </p>
           )}
@@ -419,10 +620,12 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             name="location"
             type="text"
             value={location}
+            aria-invalid={Boolean(fieldErrors.location)}
+            aria-describedby={fieldErrors.location ? "err-location" : undefined}
             onChange={(event) => setLocation(event.target.value)}
           />
           {fieldErrors.location && (
-            <p className="error-message" role="alert">
+            <p id="err-location" className="error-message" role="alert">
               {fieldErrors.location}
             </p>
           )}
@@ -437,10 +640,12 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             min={1}
             step={1}
             value={capacity}
+            aria-invalid={Boolean(fieldErrors.capacity)}
+            aria-describedby={fieldErrors.capacity ? "err-capacity" : undefined}
             onChange={(event) => setCapacity(event.target.value)}
           />
           {fieldErrors.capacity && (
-            <p className="error-message" role="alert">
+            <p id="err-capacity" className="error-message" role="alert">
               {fieldErrors.capacity}
             </p>
           )}
@@ -448,31 +653,69 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
       </div>
 
       <div className="field-group">
-        <label htmlFor="proposal-poster">Poster (PNG hoặc JPEG, tối đa 5 MiB)</label>
+        <label htmlFor="proposal-poster">
+          Poster (PNG hoặc JPEG, tối đa 5 MiB)
+        </label>
         <input
+          ref={posterInputRef}
           id="proposal-poster"
           name="poster"
           type="file"
           accept="image/png,image/jpeg"
+          disabled={isSaving}
+          aria-invalid={Boolean(fieldErrors.poster)}
+          aria-describedby={fieldErrors.poster ? "err-poster" : undefined}
           onChange={(event) => void handlePosterChange(event.target.files)}
         />
-        {poster && !posterRemoved && (
-          <div className="stack">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={poster} alt="Xem trước poster" className="poster-preview" />
-            {isEdit && (
-              <button
-                type="button"
-                className="button-secondary"
-                onClick={() => setPosterRemoved(true)}
-              >
-                Gỡ poster hiện tại
-              </button>
-            )}
+        {selectedPoster.status === "reading" && (
+          <p role="status">Đang đọc tệp ảnh poster…</p>
+        )}
+        {selectedPoster.status !== "idle" && (
+          <div>
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={isSaving}
+              onClick={clearSelectedPosterFile}
+            >
+              Bỏ tệp poster đã chọn
+            </button>
           </div>
         )}
+        {(() => {
+          const previewSrc =
+            selectedPoster.status === "ready"
+              ? selectedPoster.dataUrl
+              : !posterRemoved
+                ? savedPoster
+                : "";
+          if (!previewSrc) return null;
+          return (
+            <div className="stack">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewSrc}
+                alt="Xem trước poster"
+                className="poster-preview"
+              />
+              {isEdit && (
+                <button
+                  type="button"
+                  className="button-secondary"
+                  disabled={isSaving}
+                  onClick={() => {
+                    clearSelectedPosterFile();
+                    setPosterRemoved(true);
+                  }}
+                >
+                  Gỡ poster hiện tại
+                </button>
+              )}
+            </div>
+          );
+        })()}
         {fieldErrors.poster && (
-          <p className="error-message" role="alert">
+          <p id="err-poster" className="error-message" role="alert">
             {fieldErrors.poster}
           </p>
         )}
@@ -485,8 +728,12 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
       )}
 
       <div className="button-row">
-        <button type="submit" disabled={isSaving}>
-          {isSaving ? "Đang lưu…" : isEdit ? "Lưu thay đổi" : "Lưu bản nháp"}
+        <button type="submit" disabled={isSaving || isReadingPoster}>
+          {isSaving
+            ? "Đang lưu…"
+            : isEdit
+              ? "Lưu thay đổi"
+              : "Lưu bản nháp"}
         </button>
         <button
           type="button"
