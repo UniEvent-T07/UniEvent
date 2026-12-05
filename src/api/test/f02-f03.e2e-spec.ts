@@ -680,6 +680,17 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         .expect(200);
       expect(detailWithTickets.body.ticketTypes).toHaveLength(2);
 
+      const unapprovedPublish = await api()
+        .post(`/api/proposals/${eventId}/publish`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', org1Cookie)
+        .expect(409);
+      expect(unapprovedPublish.body.code).toBe('EVENT_NOT_APPROVED');
+      expect((await prisma.event.findUniqueOrThrow({ where: { id: eventId } })).status).toBe(
+        EventStatus.CHANGES_REQUESTED,
+      );
+      await api().get(`/api/events/${eventId}`).expect(404);
+
       // Ticket boundary edit denials (TC-F02-06)
       await api()
         .patch(`/api/proposals/${eventId}`)
@@ -1188,6 +1199,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
     const trigName = `trg_${fnName}`;
     const pubFnName = `f02_pub_fault_${randomUUID().replace(/-/g, '')}`;
     const pubTrigName = `trg_${pubFnName}`;
+    const pubFaultSequence = `${pubFnName}_seq`;
 
     try {
       const orgCookie = await signIn('usr_organiser_club_a');
@@ -1396,44 +1408,80 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         },
       });
 
+      const readPublication = () =>
+        prisma.event.findUniqueOrThrow({
+          where: { id: ev.id },
+          include: {
+            ticketTypes: { orderBy: { id: 'asc' } },
+            reviewRounds: { orderBy: { roundNumber: 'asc' }, include: { decision: true } },
+          },
+        });
+      const beforePublish = await readPublication();
+      expect(beforePublish.status).toBe(EventStatus.APPROVED);
+      expect(beforePublish.reviewRounds).toHaveLength(2);
+      const beforeCatalogue = await api().get('/api/events').expect(200);
+      expect(
+        (beforeCatalogue.body as { id: string }[]).some((event) => event.id === ev.id),
+      ).toBe(false);
+      await api().get(`/api/events/${ev.id}`).expect(404);
+
+      // A sequence preserves the fault marker even when PostgreSQL aborts the transaction.
+      await prisma.$executeRawUnsafe(`CREATE SEQUENCE "${pubFaultSequence}"`);
+      const readPublishFaults = () => prisma.$queryRawUnsafe<{ count: number }[]>(`
+        SELECT CASE WHEN is_called THEN last_value::integer ELSE 0 END AS count
+        FROM "${pubFaultSequence}"
+      `);
+      expect(await readPublishFaults()).toEqual([{ count: 0 }]);
+
       await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE FUNCTION "${pubFnName}"() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE OR REPLACE FUNCTION "${pubFnName}"() RETURNS trigger LANGUAGE plpgsql AS $
         BEGIN
-          IF NEW.id = '${ev.id}' AND NEW.status = 'PUBLISHED' THEN
-            RAISE EXCEPTION 'Simulated publish persistence failure';
+          IF NEW.id = '${ev.id}' AND OLD.status = 'APPROVED' AND NEW.status = 'PUBLISHED' THEN
+            PERFORM nextval('${pubFaultSequence}'::regclass);
+            RAISE EXCEPTION 'Simulated publish failure at commit';
           END IF;
           RETURN NEW;
         END;
-        $$;
+        $;
       `);
       await prisma.$executeRawUnsafe(`
-        CREATE TRIGGER "${pubTrigName}"
-        BEFORE UPDATE ON "events"
+        CREATE CONSTRAINT TRIGGER "${pubTrigName}"
+        AFTER UPDATE ON "events"
+        DEFERRABLE INITIALLY DEFERRED
         FOR EACH ROW EXECUTE FUNCTION "${pubFnName}"();
       `);
 
-      await api()
+      const failedPublish = await api()
         .post(`/api/proposals/${ev.id}/publish`)
         .set('Origin', WEB_ORIGIN)
         .set('Cookie', orgCookie)
         .expect(500);
-      expect((await prisma.event.findUniqueOrThrow({ where: { id: ev.id } })).status).toBe(
-        EventStatus.APPROVED,
-      );
+      expect(failedPublish.body.transitionCommitted).toBeUndefined();
+      expect(failedPublish.body.publicUrl).toBeUndefined();
+      expect(await readPublishFaults()).toEqual([{ count: 1 }]);
+      expect(await readPublication()).toEqual(beforePublish);
+      const afterFailureCatalogue = await api().get('/api/events').expect(200);
+      expect(
+        (afterFailureCatalogue.body as { id: string }[]).some((event) => event.id === ev.id),
+      ).toBe(false);
       await api().get(`/api/events/${ev.id}`).expect(404);
 
       await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${pubTrigName}" ON "events"`);
-      await api()
+      const retry = await api()
         .post(`/api/proposals/${ev.id}/publish`)
         .set('Origin', WEB_ORIGIN)
         .set('Cookie', orgCookie)
         .expect(200);
+      expect(retry.body.transitionCommitted).toBe(true);
+      expect(await readPublication()).toEqual({ ...beforePublish, status: EventStatus.PUBLISHED });
+      expect(await readPublishFaults()).toEqual([{ count: 1 }]);
       await api().get(`/api/events/${ev.id}`).expect(200);
     } finally {
       await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigName}" ON "audit_logs"`);
       await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${fnName}"()`);
       await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${pubTrigName}" ON "events"`);
       await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS "${pubFnName}"()`);
+      await prisma.$executeRawUnsafe(`DROP SEQUENCE IF EXISTS "${pubFaultSequence}"`);
       await cleanupEvents(createdIds);
     }
   });

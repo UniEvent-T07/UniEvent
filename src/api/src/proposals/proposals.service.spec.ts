@@ -527,6 +527,66 @@ describe('ProposalsService', () => {
     expect(txRepeat.event.update).not.toHaveBeenCalled();
   });
 
+  it('uses the F04 ticket data and accepts only valid publication boundaries (TC-F02-13)', async () => {
+    const now = new Date('2026-12-10T00:00:00.000Z');
+    const eventStart = new Date(now.getTime() + 72 * 3_600_000);
+    const ticket = {
+      id: 'tt_1',
+      eventId: 'evt_1',
+      name: 'Standard',
+      priceVnd: 50_000,
+      quantity: 30,
+      perAccountLimit: 2,
+      salesStart: new Date(now.getTime() + 24 * 3_600_000),
+      salesEnd: new Date(now.getTime() + 48 * 3_600_000),
+      reservations: [],
+    };
+    const approved = makeBaseEvent({
+      status: EventStatus.APPROVED,
+      eventStart,
+      eventEnd: new Date(eventStart.getTime() + 2 * 3_600_000),
+    });
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_1' }]),
+      event: { findUnique: vi.fn(), update: vi.fn() },
+    };
+    const service = new ProposalsService(
+      { $transaction: (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) } as unknown as PrismaService,
+      { record: vi.fn() } as unknown as AuditService,
+      { now: () => now } as ClockService,
+    );
+
+    // Supply each invalid configuration through the read boundary without persisting it.
+    for (const [invalidTicket, expectedError] of [
+      [{ ...ticket, quantity: 61 }, 'exceeds Event capacity'],
+      [
+        { ...ticket, salesEnd: new Date(eventStart.getTime() + 1) },
+        'salesEnd must not exceed eventStart',
+      ],
+    ] as const) {
+      tx.event.findUnique.mockResolvedValueOnce({ ...approved, ticketTypes: [invalidTicket] });
+      await expect(service.publishProposal(organiserUser, 'evt_1')).rejects.toMatchObject({
+        response: {
+          code: 'INVALID_TICKET_CONFIGURATION',
+          errors: { ticketTypes: expect.stringContaining(expectedError) },
+        },
+      });
+    }
+    expect(tx.event.update).not.toHaveBeenCalled();
+
+    for (const validTicket of [{ ...ticket, quantity: 60 }, { ...ticket, salesEnd: eventStart }]) {
+      const existing = { ...approved, ticketTypes: [validTicket] };
+      tx.event.findUnique.mockResolvedValueOnce(existing);
+      tx.event.update.mockResolvedValueOnce({ ...existing, status: EventStatus.PUBLISHED });
+      const published = await service.publishProposal(organiserUser, 'evt_1');
+      expect(published).toMatchObject({
+        transitionCommitted: true,
+        event: { status: EventStatus.PUBLISHED },
+      });
+    }
+    expect(tx.event.update).toHaveBeenCalledTimes(2);
+  });
+
   it('denies cross-club reads and edits on non-editable states (TC-F02-11, TC-F02-15)', async () => {
     const prisma = {
       event: {
