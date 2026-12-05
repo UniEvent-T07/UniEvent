@@ -16,6 +16,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <nav aria-label="Điều hướng chính" className="site-nav">
             <Link className="site-name" href="/">UniEvent</Link>
             <div className="nav-links">
+              <Link href="/proposals">Đề xuất</Link>
+              <Link href="/reviews">Duyệt đề xuất</Link>
               {process.env.NODE_ENV !== "production" && (
                 <Link href="/dev-login">Đăng nhập thử</Link>
               )}

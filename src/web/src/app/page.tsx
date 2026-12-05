@@ -1,11 +1,10 @@
+import PublicCatalogue from "@/components/public-catalogue";
+
 export default function Home() {
   return (
-    <>
+    <div className="stack">
       <h1>Danh sách sự kiện công khai</h1>
-      <div className="panel empty-state">
-        <h2>Chưa có sự kiện công khai</h2>
-        <p>Các sự kiện đã công bố sẽ xuất hiện tại đây.</p>
-      </div>
-    </>
+      <PublicCatalogue />
+    </div>
   );
 }
