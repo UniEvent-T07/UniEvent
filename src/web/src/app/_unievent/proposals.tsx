@@ -1,0 +1,500 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useId, useState } from "react";
+import type { FormEvent } from "react";
+import { editable, eventLabels, formatDate, formatMoney, hasRole, localDate, readDate, ticketError, ticketLock } from "./fixtures";
+import type { Decision, Event, Fixtures, Session, TicketType } from "./fixtures";
+import { EventPoster } from "./public";
+import { Feedback, useUniEvent } from "./shell";
+import { Badge, Confirm, DataTable, FieldError, Forbidden, StateError, fieldError, useFieldErrors } from "./ui";
+
+const proposalPath = "/workspace/proposals";
+const reviewPath = "/workspace/reviews";
+
+function scopedEvent(fixtures: Fixtures, id: string, session: Session, role: "ORGANISER" | "APPROVER") {
+  const event = fixtures.events.find((item) => item.id === id);
+  if (!event || !hasRole(session, role, role === "ORGANISER" ? event.clubId : event.unitId)) {
+    throw new Error("Không còn quyền hoặc phạm vi để thực hiện thao tác.");
+  }
+  return event;
+}
+
+export function ScopeLabel({ fixtures, event, role }: {
+  fixtures: Fixtures; event: Event; role: "Organiser" | "Approver";
+}) {
+  const id = role === "Organiser" ? event.clubId : event.unitId;
+  const scope = fixtures.organisations.find((item) => item.id === id);
+  return <p className="scope-label">{role === "Organiser" ? "Người tổ chức" : "Người duyệt"} · {scope?.name ?? id}</p>;
+}
+
+function EventSummary({ event }: { event: Event }) {
+  return <div className="event-summary panel">
+    <EventPoster event={event} />
+    <div className="stack">
+      <p>{event.description}</p>
+      <dl className="facts">
+        <div><dt>Thời gian</dt><dd>{formatDate(event.start)} – {formatDate(event.end)} (GMT+7)</dd></div>
+        <div><dt>Địa điểm</dt><dd>{event.location}</dd></div>
+        <div><dt>Sức chứa</dt><dd>{event.capacity}</dd></div>
+      </dl>
+    </div>
+  </div>;
+}
+
+function History({ event }: { event: Event }) {
+  return <section className="stack">
+    <h2>Lịch sử vòng duyệt</h2>
+    <DataTable caption="Lịch sử vòng duyệt" headings={["Vòng", "Thời điểm gửi", "Kết quả", "Lý do"]}
+      rows={event.rounds.toReversed().map((round) => [
+        round.number, formatDate(round.submittedAt),
+        <Badge key="status" status={round.decision ?? "Submitted"} />, round.reason || "—",
+      ])} />
+  </section>;
+}
+
+function ScopeSelect({ label, choices, value, onChange }: {
+  label: string; choices: Fixtures["organisations"]; value: string; onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return <div className="stack compact"><label htmlFor={id}>{label}</label><select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+    {choices.map((scope) => <option key={scope.id} value={scope.id}>{scope.name}</option>)}
+  </select></div>;
+}
+
+export function ProposalList({ fixtures, session }: { fixtures: Fixtures; session: Session }) {
+  const clubs = fixtures.organisations.filter((item) => item.kind === "CLUB" && hasRole(session, "ORGANISER", item.id));
+  const [club, setClub] = useState(clubs[0]?.id ?? "");
+  const events = fixtures.events.filter((event) => event.clubId === club && hasRole(session, "ORGANISER", event.clubId));
+  return <section className="stack" data-screen="SC-F02-03">
+    <div className="list-heading"><div><p className="scope-label">Người tổ chức</p><h1>Đề xuất và sự kiện</h1></div>
+      {clubs.some((item) => item.id === club && item.active) && <Link className="button" href={proposalPath + "/new?club=" + encodeURIComponent(club)}>Tạo đề xuất</Link>}</div>
+    <div className="filters"><ScopeSelect label="CLB" choices={clubs} value={club} onChange={setClub} /></div>
+    <DataTable caption="Đề xuất và sự kiện" headings={["Sự kiện", "Bắt đầu", "Trạng thái"]} rows={events.map((event) => [
+      <Link key={event.id} href={proposalPath + "/" + event.id}>{event.title}</Link>,
+      formatDate(event.start), <Badge key="status" status={event.status} />,
+    ])} />
+  </section>;
+}
+
+async function previewImage(file: File) {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const scale = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error();
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/webp", 0.8);
+  } finally {
+    bitmap.close();
+  }
+}
+
+export function ProposalEditor({ fixtures, session, event, initialClub }: {
+  fixtures: Fixtures; session: Session; event?: Event; initialClub?: string;
+}) {
+  const router = useRouter();
+  const { update } = useUniEvent();
+  const { errors, show } = useFieldErrors();
+  const [generalError, setGeneralError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const clubs = fixtures.organisations.filter((item) => item.kind === "CLUB" && item.active && hasRole(session, "ORGANISER", item.id));
+  const [club, setClub] = useState(event?.clubId ?? clubs.find((item) => item.id === initialClub)?.id ?? clubs[0]?.id ?? "");
+  if (event && !editable(event)) return <Feedback kind="error">Trạng thái hiện tại không cho phép sửa nội dung. <Link href={proposalPath + "/" + event.id}>Về chi tiết đề xuất</Link></Feedback>;
+  if (!clubs.length || !clubs.some((item) => item.id === club)) return <Forbidden />;
+
+  async function save(submission: FormEvent<HTMLFormElement>) {
+    submission.preventDefault();
+    if (saving) return;
+    const form = submission.currentTarget;
+    const data = new FormData(form);
+    const title = String(data.get("title") ?? "").trim();
+    const description = String(data.get("description") ?? "").trim();
+    const location = String(data.get("location") ?? "").trim();
+    const capacity = Number(data.get("capacity"));
+    const start = readDate(String(data.get("start")));
+    const end = readDate(String(data.get("end")));
+    const file = data.get("poster") as File;
+    const picked = Boolean(file.size);
+    const next: Record<string, string> = {};
+    if (!title) next.title = "Nhập tiêu đề.";
+    if (!description) next.description = "Nhập mô tả.";
+    if (!location) next.location = "Nhập địa điểm.";
+    if (start >= end) next.end = "Giờ kết thúc phải sau giờ bắt đầu.";
+    if (!Number.isSafeInteger(capacity) || capacity <= 0) next.capacity = "Sức chứa phải là số nguyên dương.";
+    if (picked && (!["image/png", "image/jpeg"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+      next.poster = "Chọn poster PNG hoặc JPEG tối đa 5 MiB.";
+    } else if (!picked && !event) next.poster = "Chọn poster cho đề xuất.";
+    const conflict = event ? ticketError(event.tickets, capacity, start) : "";
+    if (conflict) {
+      const configuredQuantity = event?.tickets.reduce((sum, ticket) => sum + ticket.quantity, 0) ?? 0;
+      next[configuredQuantity > capacity ? "capacity" : "start"] ??= conflict;
+    }
+    setGeneralError("");
+    if (show(form, next)) return;
+    setSaving(true);
+    let poster = event?.poster ?? "";
+    try {
+      if (picked) poster = await previewImage(file);
+    } catch {
+      show(form, { poster: "Không thể đọc ảnh. Hãy chọn tệp PNG hoặc JPEG hợp lệ." });
+      setSaving(false);
+      return;
+    }
+    const id = event?.id ?? crypto.randomUUID();
+    const error = update(event ? "Sửa đề xuất" : "Tạo đề xuất", title, (current) => {
+      const organisation = current.organisations.find((item) => item.id === club && item.active);
+      if (!organisation?.approvalUnitId || !hasRole(session, "ORGANISER", club)) throw new Error("CLB hoặc tuyến duyệt không khả dụng.");
+      const changes = { title, description, location, capacity, start, end, poster };
+      if (event) {
+        const stored = scopedEvent(current, id, session, "ORGANISER");
+        if (!editable(stored)) throw new Error("Đề xuất vừa đổi trạng thái và không còn sửa được.");
+        const reason = ticketError(stored.tickets, capacity, start);
+        if (reason) throw new Error(reason);
+        Object.assign(stored, changes);
+      } else {
+        current.events.unshift({ id, ...changes, clubId: club, unitId: organisation.approvalUnitId,
+          status: "Draft", rounds: [], tickets: [], checkerIds: [] });
+      }
+    });
+    if (error) { setGeneralError(error); setSaving(false); }
+    else router.push(proposalPath + "/" + id);
+  }
+
+  return <section className="stack" data-screen="SC-F02-01">
+    <Link className="back-link" href={event ? proposalPath + "/" + event.id : proposalPath}>← Đề xuất và sự kiện</Link>
+    <h1>{event ? "Sửa đề xuất" : "Tạo đề xuất"}</h1>
+    <form className="panel stack" onSubmit={save}>
+      {event ? <ScopeLabel fixtures={fixtures} event={event} role="Organiser" /> :
+        <ScopeSelect label="CLB" choices={clubs} value={club} onChange={setClub} />}
+      <label>Tiêu đề<input name="title" defaultValue={event?.title} required {...fieldError(errors, "title")} /><FieldError errors={errors} name="title" /></label>
+      <label>Mô tả<textarea name="description" rows={4} defaultValue={event?.description} required {...fieldError(errors, "description")} /><FieldError errors={errors} name="description" /></label>
+      <div className="form-grid">
+        <label>Bắt đầu (GMT+7)<input name="start" type="datetime-local" defaultValue={event && localDate(event.start)} required {...fieldError(errors, "start")} /><FieldError errors={errors} name="start" /></label>
+        <label>Kết thúc (GMT+7)<input name="end" type="datetime-local" defaultValue={event && localDate(event.end)} required {...fieldError(errors, "end")} /><FieldError errors={errors} name="end" /></label>
+        <label>Địa điểm<input name="location" defaultValue={event?.location} required {...fieldError(errors, "location")} /><FieldError errors={errors} name="location" /></label>
+        <label>Sức chứa<input name="capacity" type="number" min={1} step={1} defaultValue={event?.capacity} required {...fieldError(errors, "capacity")} /><FieldError errors={errors} name="capacity" /></label>
+      </div>
+      {event && <div className="current-poster"><EventPoster event={event} /></div>}
+      <div className="stack compact"><label htmlFor="proposal-poster">Poster</label>
+      <input id="proposal-poster" name="poster" type="file" accept="image/png,image/jpeg" required={!event}
+        aria-describedby={errors.poster ? "poster-help poster-error" : "poster-help"} aria-invalid={Boolean(errors.poster)} />
+        <small id="poster-help">PNG hoặc JPEG, tối đa 5 MiB.</small><FieldError errors={errors} name="poster" /></div>
+      <StateError message={generalError} />
+      <div><button disabled={saving}>{saving ? "Đang lưu…" : event ? "Lưu thay đổi" : "Lưu bản nháp"}</button></div>
+    </form>
+  </section>;
+}
+
+export function ProposalDetail({ event, fixtures, session, tab }: {
+  event: Event; fixtures: Fixtures; session: Session; tab?: string;
+}) {
+  const { update } = useUniEvent();
+  const [intent, setIntent] = useState<"submit" | "publish" | null>(null);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const href = proposalPath + "/" + event.id;
+  const nextRound = event.rounds.length + 1;
+  const submitLabel = event.status === "Changes Requested" ? "Gửi lại đề xuất" : "Gửi duyệt";
+  const publishBlock = event.tickets.length === 0 ? "Cần ít nhất một loại vé hợp lệ trước khi công bố." :
+    ticketError(event.tickets, event.capacity, event.start);
+  function commit() {
+    if (!intent) return;
+    const action = intent === "submit" ? submitLabel : "Công bố sự kiện";
+    const result = update(action, event.title, (current) => {
+      const stored = scopedEvent(current, event.id, session, "ORGANISER");
+      if (intent === "submit") {
+        if (!editable(stored) || stored.rounds.length + 1 !== nextRound) throw new Error("Đề xuất đã đổi trạng thái. Hãy xem lại vòng hiện tại.");
+        if (Date.parse(stored.start) <= Date.now()) throw new Error("Giờ bắt đầu phải ở tương lai khi gửi duyệt.");
+        stored.status = "Submitted";
+        stored.rounds.push({ number: nextRound, submittedAt: new Date().toISOString() });
+      } else {
+        if (stored.status !== "Approved" || !stored.tickets.length || ticketError(stored.tickets, stored.capacity, stored.start)) {
+          throw new Error("Đề xuất chưa được duyệt hoặc chưa có loại vé hợp lệ.");
+        }
+        stored.status = "Published";
+      }
+    });
+    setIntent(null);
+    setError(result);
+    setMessage(result ? "" : "Đã " + action.toLocaleLowerCase("vi") + ".");
+  }
+
+  return <section className="stack" data-screen="SC-F02-03">
+    <Link className="back-link" href={proposalPath}>← Đề xuất và sự kiện</Link>
+    <div className="list-heading"><div><ScopeLabel fixtures={fixtures} event={event} role="Organiser" /><h1>{event.title}</h1></div>
+      <Badge status={event.status} /></div>
+    <nav className="tabs" aria-label="Chi tiết sự kiện">
+      <Link href={href} aria-current={!tab ? "page" : undefined}>Thông tin</Link>
+      <Link href={href + "/tickets"} aria-current={tab === "tickets" ? "page" : undefined}>Cấu hình vé</Link>
+      <Link href={href + "/staff"} aria-current={tab === "staff" ? "page" : undefined}>Phân công soát vé</Link>
+      {event.status === "Published" && <Link href={"/workspace/reports/" + event.id}>Báo cáo</Link>}
+    </nav>
+    {tab === "tickets" ? <TicketConfiguration event={event} session={session} /> :
+      tab === "staff" ? <Staff event={event} fixtures={fixtures} session={session} /> : <>
+        <EventSummary event={event} />
+        <StateError message={error} />
+        {message && <Feedback kind="success">{message}</Feedback>}
+        {event.status === "Changes Requested" && <Feedback>Lý do yêu cầu sửa: {event.rounds.at(-1)?.reason}</Feedback>}
+        {editable(event) && <section className="panel actions" data-screen="SC-F02-02">
+          <Link className="button secondary" href={href + "/edit"}>Sửa đề xuất</Link>
+          <button onClick={() => { setError(""); setIntent("submit"); }}>{submitLabel}</button>
+        </section>}
+        {(event.status === "Approved" || event.status === "Published") && <section className="panel stack" data-screen="SC-F02-04">
+          <h2>Công bố sự kiện</h2>
+          {event.status === "Published" ? <Link href={"/events/" + event.id}>Xem chi tiết công khai</Link> :
+            publishBlock ? <><Feedback>{publishBlock}</Feedback><Link href={href + "/tickets"}>Mở cấu hình vé</Link></> :
+              <div><button onClick={() => { setError(""); setIntent("publish"); }}>Công bố sự kiện</button></div>}
+        </section>}
+        <History event={event} />
+      </>}
+    {intent && <Confirm title={intent === "submit" ? submitLabel : "Xác nhận công bố"}
+      label={intent === "submit" ? submitLabel : "Công bố"} onClose={() => setIntent(null)} onConfirm={commit}>
+      <p><strong>{event.title}</strong></p>
+      {intent === "submit" ? <p>Vòng {nextRound} sẽ gửi đến {fixtures.organisations.find((item) => item.id === event.unitId)?.name ?? event.unitId}.</p> :
+        <p>Sự kiện và các loại vé sẽ xuất hiện trên catalogue công khai.</p>}
+    </Confirm>}
+  </section>;
+}
+
+export function ReviewList({ fixtures, session, history }: { fixtures: Fixtures; session: Session; history: boolean }) {
+  const units = fixtures.organisations.filter((item) => item.kind === "APPROVAL_UNIT" && hasRole(session, "APPROVER", item.id));
+  const [unit, setUnit] = useState(units[0]?.id ?? "");
+  const [search, setSearch] = useState("");
+  const events = fixtures.events.filter((event) => event.unitId === unit && hasRole(session, "APPROVER", event.unitId) &&
+    (history ? event.rounds.some((round) => round.decision) &&
+      event.title.toLocaleLowerCase("vi").includes(search.trim().toLocaleLowerCase("vi")) : event.status === "Submitted"));
+  return <section className="stack" data-screen={history ? "SC-F03-03" : "SC-F03-01"}>
+    <div><p className="scope-label">Người duyệt</p><h1>Duyệt đề xuất</h1></div>
+    <nav className="tabs" aria-label="Duyệt đề xuất">
+      <Link href={reviewPath} aria-current={!history ? "page" : undefined}>Hàng đợi</Link>
+      <Link href={reviewPath + "/history"} aria-current={history ? "page" : undefined}>Lịch sử</Link>
+    </nav>
+    <div className="filters"><ScopeSelect label="Đơn vị duyệt" choices={units} value={unit} onChange={setUnit} />
+      {history && <label>Tìm theo tiêu đề<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>}</div>
+    <DataTable caption={history ? "Lịch sử duyệt" : "Hàng đợi duyệt"} headings={["Đề xuất", "Vòng", "Trạng thái"]} rows={events.map((event) => {
+      const round = history ? event.rounds.findLast((item) => item.decision) : event.rounds.at(-1);
+      return [<Link key={event.id} href={reviewPath + "/" + event.id + (history ? "/history" : "")}>{event.title}</Link>,
+        round?.number ?? "—", <Badge key="status" status={round?.decision ?? event.status} />];
+    })} />
+  </section>;
+}
+
+export function ReviewDetail({ event, fixtures, session, history }: {
+  event: Event; fixtures: Fixtures; session: Session; history: boolean;
+}) {
+  const { update } = useUniEvent();
+  const [decision, setDecision] = useState<Decision>("Approved");
+  const [reason, setReason] = useState("");
+  const [reasonError, setReasonError] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const round = event.rounds.at(-1);
+  const self = hasRole(session, "ORGANISER", event.clubId);
+  const reasonLabel = decision === "Rejected" ? "Lý do từ chối" : "Nội dung yêu cầu sửa";
+
+  return <section className="stack" data-screen="SC-F03-02">
+    <Link className="back-link" href={reviewPath + (history ? "/history" : "")}>← {history ? "Lịch sử duyệt" : "Hàng đợi duyệt"}</Link>
+    <div className="list-heading"><div><ScopeLabel fixtures={fixtures} event={event} role="Approver" /><h1>{event.title}</h1></div><Badge status={event.status} /></div>
+    <EventSummary event={event} />
+    {event.tickets.length > 0 && <p>Loại vé đã cấu hình: {event.tickets.map((ticket) => ticket.name).join(", ")}.</p>}
+    <StateError message={error} />
+    {message && <Feedback kind="success">{message}</Feedback>}
+    {!history && event.status === "Submitted" && round && (self ? <Feedback kind="error">Bạn có quyền tổ chức tại CLB gửi đề xuất này nên không thể ghi quyết định.</Feedback> :
+      <form className="panel stack" onSubmit={(submission) => {
+        submission.preventDefault();
+        if (decision !== "Approved" && !reason.trim()) {
+          setReasonError("Nhập " + reasonLabel.toLocaleLowerCase("vi") + ".");
+          const field = submission.currentTarget.elements.namedItem("reason");
+          if (field instanceof HTMLElement) field.focus();
+          return;
+        }
+        setReasonError("");
+        setError("");
+        setConfirm(true);
+      }}>
+        <h2>Quyết định vòng {round.number}</h2>
+        <div className="stack compact"><label htmlFor="review-decision">Quyết định</label>
+          <select id="review-decision" value={decision} onChange={(change) => { setDecision(change.target.value as Decision); setReasonError(""); }}>
+          <option value="Approved">Duyệt</option><option value="Changes Requested">Yêu cầu sửa</option><option value="Rejected">Từ chối</option>
+        </select></div>
+        {decision !== "Approved" && <div className="stack compact"><label htmlFor="review-reason">{reasonLabel}</label>
+          <textarea id="review-reason" name="reason" rows={3} value={reason}
+          aria-invalid={Boolean(reasonError)} aria-describedby={reasonError ? "review-reason-error" : undefined}
+          onChange={(change) => setReason(change.target.value)} />
+          {reasonError && <small id="review-reason-error" className="field-error" role="alert">{reasonError}</small>}</div>}
+        <div><button>Xem xác nhận</button></div>
+      </form>)}
+    <History event={event} />
+    {confirm && round && <Confirm title="Xác nhận quyết định" label="Ghi quyết định" onClose={() => setConfirm(false)}
+      onConfirm={() => {
+        const result = update("Ghi quyết định duyệt", event.title, (current) => {
+          const stored = scopedEvent(current, event.id, session, "APPROVER");
+          const activeRound = stored.rounds.at(-1);
+          if (hasRole(session, "ORGANISER", stored.clubId)) throw new Error("Bạn không thể duyệt đề xuất của CLB mình tổ chức.");
+          if (!activeRound || activeRound.number !== round.number || stored.status !== "Submitted" || activeRound.decision) {
+            throw new Error("Vòng này đã được xử lý. Hãy xem kết quả trong lịch sử.");
+          }
+          activeRound.decision = decision;
+          activeRound.reason = decision === "Approved" ? undefined : reason.trim();
+          stored.status = decision;
+        });
+        setConfirm(false);
+        setError(result);
+        setMessage(result ? "" : "Đã ghi quyết định cho vòng " + round.number + ".");
+      }}>
+      <p>{event.title} · Vòng {round.number} · {eventLabels[decision]}</p>
+      {decision !== "Approved" && <p>{reason}</p>}
+    </Confirm>}
+  </section>;
+}
+
+function TicketConfiguration({ event, session }: { event: Event; session: Session }) {
+  const { update } = useUniEvent();
+  const { errors, show, clear } = useFieldErrors();
+  const [selection, setSelection] = useState<TicketType | "new" | null>(null);
+  const [error, setError] = useState("");
+  const locked = ticketLock(event);
+  const available = event.status === "Approved" || event.status === "Published";
+  const ticket = typeof selection === "object" ? selection : null;
+
+  function select(next: TicketType | "new" | null) {
+    setSelection(next);
+    setError("");
+    clear();
+  }
+
+  function save(submission: FormEvent<HTMLFormElement>) {
+    submission.preventDefault();
+    const form = submission.currentTarget;
+    const data = new FormData(form);
+    const name = String(data.get("name") ?? "").trim();
+    const next: TicketType = {
+      id: ticket?.id ?? crypto.randomUUID(), name, price: Number(data.get("price")),
+      quantity: Number(data.get("quantity")), limit: Number(data.get("limit")), allocated: ticket?.allocated ?? 0,
+      salesStart: readDate(String(data.get("salesStart"))), salesEnd: readDate(String(data.get("salesEnd"))),
+    };
+    const issues: Record<string, string> = {};
+    if (!name) issues.name = "Nhập tên loại vé.";
+    const configuredQuantity = event.tickets
+      .filter((item) => item.id !== next.id)
+      .reduce((sum, item) => sum + item.quantity, next.quantity);
+    if (configuredQuantity > event.capacity) issues.quantity = "Tổng số vé vượt sức chứa của sự kiện.";
+    if (Date.parse(next.salesStart) <= Date.now()) issues.salesStart = "Giờ mở bán phải ở tương lai.";
+    if (!(next.salesStart < next.salesEnd && next.salesEnd <= event.start)) {
+      issues.salesEnd = "Giờ mở bán phải trước giờ đóng bán. Giờ đóng bán phải trước hoặc bằng giờ bắt đầu sự kiện.";
+    }
+    setError("");
+    if (show(form, issues)) return;
+    const result = update(ticket ? "Sửa loại vé" : "Thêm loại vé", event.title, (current) => {
+      const stored = scopedEvent(current, event.id, session, "ORGANISER");
+      if (ticketLock(stored)) throw new Error("Cấu hình đã khóa từ giờ mở bán sớm nhất của sự kiện.");
+      if (!["Approved", "Published"].includes(stored.status)) throw new Error("Sự kiện chưa mở cấu hình vé trong bản mẫu.");
+      if (!name || !Number.isSafeInteger(next.price) || next.price < 0 ||
+        !Number.isSafeInteger(next.quantity) || next.quantity <= 0 || !Number.isSafeInteger(next.limit) || next.limit <= 0) {
+        throw new Error("Nhập tên, giá nguyên không âm, số lượng và giới hạn nguyên dương.");
+      }
+      const tickets = ticket ? stored.tickets.map((item) => item.id === ticket.id ? next : item) : [...stored.tickets, next];
+      const issue = ticketError(tickets, stored.capacity, stored.start);
+      if (issue) throw new Error(issue);
+      if (tickets.some((item) => Date.parse(item.salesStart) <= Date.now())) throw new Error("Giờ mở bán sớm nhất phải ở tương lai.");
+      stored.tickets = tickets;
+    });
+    setError(result);
+    if (!result) setSelection(null);
+  }
+
+  return <section className="stack" data-screen="SC-F04-01">
+    <div className="list-heading"><h2>Cấu hình vé</h2>{available && !locked &&
+      <button onClick={() => select("new")}>Thêm loại vé</button>}</div>
+    {locked ? <Feedback>Cấu hình đã khóa từ giờ mở bán sớm nhất của sự kiện.</Feedback> :
+      !available ? <Feedback>Bản mẫu mở cấu hình khi sự kiện đã duyệt. Điều kiện trước duyệt đang chờ nối F02/F04.</Feedback> :
+        <p>Giờ bán theo GMT+7. Tổng số lượng các loại vé không vượt sức chứa ({event.capacity}).</p>}
+    <DataTable caption="Loại vé" headings={["Loại vé", "Giá", "Số lượng / giới hạn", "Giờ bán", "Thao tác"]}
+      rows={event.tickets.map((item) => [
+        item.name, formatMoney(item.price), item.quantity + " / " + item.limit,
+        formatDate(item.salesStart) + " – " + formatDate(item.salesEnd),
+        available && !locked ? <button key={item.id} className="secondary" aria-label={"Sửa " + item.name}
+          onClick={() => select(item)}>Sửa</button> : "Chỉ đọc",
+      ])} />
+    {available && !locked && selection && <form className="panel stack" key={ticket?.id ?? "new"} onSubmit={save}>
+      <h3>{ticket ? "Sửa loại vé" : "Thêm loại vé"}</h3>
+      <div className="stack compact"><label htmlFor="ticket-name">Tên loại vé</label>
+        <input id="ticket-name" name="name" defaultValue={ticket?.name} required {...fieldError(errors, "name")} />
+        <FieldError errors={errors} name="name" />
+      </div>
+      <div className="form-grid">
+        <label>Giá (VND)<input name="price" type="number" min={0} step={1} defaultValue={ticket?.price ?? 0} required /></label>
+        <div className="stack compact"><label htmlFor="ticket-quantity">Số lượng</label>
+          <input id="ticket-quantity" name="quantity" type="number" min={1} step={1}
+            defaultValue={ticket?.quantity} required {...fieldError(errors, "quantity")} />
+          <FieldError errors={errors} name="quantity" />
+        </div>
+        <label>Giới hạn mỗi tài khoản<input name="limit" type="number" min={1} step={1} defaultValue={ticket?.limit ?? 1} required /></label>
+        <div className="stack compact"><label htmlFor="ticket-start">Mở bán (GMT+7)</label>
+          <input id="ticket-start" name="salesStart" type="datetime-local"
+            defaultValue={ticket ? localDate(ticket.salesStart) : undefined} required {...fieldError(errors, "salesStart")} />
+          <FieldError errors={errors} name="salesStart" />
+        </div>
+        <div className="stack compact"><label htmlFor="ticket-end">Đóng bán (GMT+7)</label>
+          <input id="ticket-end" name="salesEnd" type="datetime-local"
+            defaultValue={ticket ? localDate(ticket.salesEnd) : undefined} required {...fieldError(errors, "salesEnd")} />
+          <FieldError errors={errors} name="salesEnd" />
+        </div>
+      </div>
+      <StateError message={error} />
+      <div className="actions"><button>Lưu loại vé</button><button type="button" className="secondary" onClick={() => select(null)}>Hủy</button></div>
+    </form>}
+  </section>;
+}
+
+function Staff({ event, fixtures, session }: { event: Event; fixtures: Fixtures; session: Session }) {
+  const { update } = useUniEvent();
+  const [account, setAccount] = useState("");
+  const [intent, setIntent] = useState<{ id: string; remove: boolean } | null>(null);
+  const [feedback, setFeedback] = useState({ error: "", message: "" });
+  const eligible = fixtures.accounts.filter((user) => user.verified && !user.locked && !hasRole(user, "ADMINISTRATOR") && !event.checkerIds.includes(user.id));
+  return <section className="panel stack" data-screen="SC-F01-07">
+    <h2>Phân công soát vé</h2>
+    <DataTable caption="Người soát vé được giao" headings={["Tài khoản", "Thao tác"]} rows={event.checkerIds.map((id) => [
+      fixtures.accounts.find((user) => user.id === id)?.displayName ?? id,
+      <button key={id} className="secondary" onClick={() => setIntent({ id, remove: true })}>Gỡ quyền</button>,
+    ])} />
+    <form className="stack" onSubmit={(submission) => { submission.preventDefault(); if (account) setIntent({ id: account, remove: false }); }}>
+      <div className="stack compact"><label htmlFor="staff-account">Tài khoản được gán</label>
+      <select id="staff-account" value={account} required onChange={(change) => setAccount(change.target.value)}>
+        <option value="">Chọn tài khoản</option>
+        {eligible.map((user) => <option key={user.id} value={user.id}>{user.displayName}</option>)}
+      </select></div>
+      <div><button disabled={!account}>Gán người soát vé</button></div>
+    </form>
+    <StateError message={feedback.error} />
+    {feedback.message && <Feedback kind="success">{feedback.message}</Feedback>}
+    {intent && <Confirm title={intent.remove ? "Gỡ quyền soát vé" : "Gán người soát vé"} label="Xác nhận" onClose={() => setIntent(null)}
+      onConfirm={() => {
+        const label = intent.remove ? "Gỡ quyền soát vé" : "Gán người soát vé";
+        const result = update(label, event.title, (current) => {
+          const stored = scopedEvent(current, event.id, session, "ORGANISER");
+          const target = current.accounts.find((item) => item.id === intent.id);
+          if (!target || (!intent.remove && (!target.verified || target.locked || hasRole(target, "ADMINISTRATOR")))) throw new Error("Tài khoản không đủ điều kiện.");
+          if (intent.remove) {
+            if (!stored.checkerIds.includes(target.id)) throw new Error("Quyền đã được gỡ.");
+            stored.checkerIds = stored.checkerIds.filter((id) => id !== target.id);
+            target.roles = target.roles.filter((role) => !(role.role === "CHECKER" && role.scopeId === stored.id));
+          } else {
+            if (stored.checkerIds.includes(target.id)) throw new Error("Tài khoản đã có quyền.");
+            stored.checkerIds.push(target.id);
+            target.roles.push({ role: "CHECKER", scopeType: "EVENT", scopeId: stored.id });
+          }
+        });
+        setIntent(null);
+        if (!result) setAccount("");
+        setFeedback({ error: result, message: result ? "" : "Đã cập nhật phân công." });
+      }}><p>{fixtures.accounts.find((user) => user.id === intent.id)?.displayName} · Người soát vé · {event.title}</p></Confirm>}
+  </section>;
+}
