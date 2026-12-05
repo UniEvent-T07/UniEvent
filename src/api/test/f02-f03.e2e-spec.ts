@@ -1434,7 +1434,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       expect(await readPublishFaults()).toEqual([{ count: 0 }]);
 
       await prisma.$executeRawUnsafe(`
-        CREATE OR REPLACE FUNCTION "${pubFnName}"() RETURNS trigger LANGUAGE plpgsql AS $
+        CREATE OR REPLACE FUNCTION "${pubFnName}"() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
           IF NEW.id = '${ev.id}' AND OLD.status = 'APPROVED' AND NEW.status = 'PUBLISHED' THEN
             PERFORM nextval('${pubFaultSequence}'::regclass);
@@ -1442,7 +1442,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
           END IF;
           RETURN NEW;
         END;
-        $;
+        $$;
       `);
       await prisma.$executeRawUnsafe(`
         CREATE CONSTRAINT TRIGGER "${pubTrigName}"
