@@ -452,7 +452,6 @@ describe('ProposalsService', () => {
   it('publishes Approved Event at t_lock - delta, t_lock, and t_lock + delta and handles repeat idempotently (TC-F02-12, TC-F02-22)', async () => {
     const t0 = Date.parse('2026-12-10T00:00:00.000Z');
     const tLock = t0 + 24 * 3_600_000;
-    let currentNow = new Date(tLock - 1_000);
 
     const ticketTypes = [
       {
@@ -468,8 +467,8 @@ describe('ProposalsService', () => {
       },
     ];
 
-    for (const clockOffset of [-1_000, 0, 1_000]) {
-      currentNow = new Date(tLock + clockOffset);
+    for (const clockOffset of [-1, 0, 1]) {
+      const currentNow = new Date(tLock + clockOffset);
       const approved = makeBaseEvent({
         status: EventStatus.APPROVED,
         eventStart: new Date(t0 + 72 * 3_600_000),

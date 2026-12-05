@@ -860,12 +860,35 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       expect(pubDetail.body.reviewRounds).toBeUndefined();
       expect(pubDetail.body.ticketTypes).toHaveLength(2);
 
-      // TC-F02-12: Three independent Approved Events published at t_lock - delta, t_lock, and t_lock + delta
+      // TC-F02-12: Use the database clock precision and retain the coarse controls.
       const tLockMs = t0 + 24 * 3_600_000;
+      const approvedRounds = await prisma.reviewRound.findMany({
+        where: { eventId },
+        orderBy: { roundNumber: 'asc' },
+        include: { decision: true },
+      });
+      const roundFixtures = approvedRounds.map(({ roundNumber, submittedById, submittedAt, decision }) => {
+        if (!decision) throw new Error('Publication fixture requires a decision in every round.');
+        return {
+          roundNumber,
+          submittedById,
+          submittedAt,
+          decision: {
+            create: {
+              approverId: decision.approverId,
+              decision: decision.decision,
+              reason: decision.reason,
+              decidedAt: decision.decidedAt,
+            },
+          },
+        };
+      });
       for (const [label, offsetMs] of [
-        ['before_t_lock', -60_000],
+        ['one_hour_before_t_lock', -3_600_000],
+        ['immediately_before_t_lock', -1],
         ['at_t_lock', 0],
-        ['after_t_lock', 60_000],
+        ['immediately_after_t_lock', 1],
+        ['one_hour_after_t_lock', 3_600_000],
       ] as const) {
         const lockEvt = await prisma.event.create({
           data: {
@@ -876,14 +899,15 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
             eventStart: new Date(t0 + 72 * 3_600_000),
             eventEnd: new Date(t0 + 74 * 3_600_000),
             location: 'Hall A',
-            capacity: 50,
+            capacity: 60,
             poster: '/fixtures/event-poster.png',
             status: EventStatus.APPROVED,
             createdById: 'usr_organiser_club_a',
+            reviewRounds: { create: roundFixtures },
           },
         });
         createdIds.push(lockEvt.id);
-        await prisma.ticketType.create({
+        const { salesStart } = await prisma.ticketType.create({
           data: {
             eventId: lockEvt.id,
             name: 'Standard',
@@ -893,9 +917,23 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
             salesStart: new Date(tLockMs),
             salesEnd: new Date(t0 + 48 * 3_600_000),
           },
+          select: { salesStart: true },
         });
-
+        expect(salesStart.getTime()).toBe(tLockMs);
         clock.setNow(new Date(tLockMs + offsetMs));
+        expect(clock.now().getTime() - salesStart.getTime()).toBe(offsetMs);
+
+        const historyPath = `/api/proposals/${lockEvt.id}/history`;
+        const historyBefore = await api().get(historyPath).set('Cookie', org1Cookie).expect(200);
+        const roundDecisions = (historyBefore.body.reviewRounds as {
+          decision: { decision: ReviewOutcome };
+        }[]).map((round) => round.decision.decision);
+        expect(roundDecisions).toEqual([ReviewOutcome.CHANGES_REQUESTED, ReviewOutcome.APPROVED]);
+
+        const beforeCatalogue = await api().get('/api/events').expect(200);
+        expect((beforeCatalogue.body as { id: string }[]).some((event) => event.id === lockEvt.id)).toBe(false);
+        await api().get(`/api/events/${lockEvt.id}`).expect(404);
+
         const res = await api()
           .post(`/api/proposals/${lockEvt.id}/publish`)
           .set('Origin', WEB_ORIGIN)
@@ -903,8 +941,22 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
           .expect(200);
         expect(res.body.transitionCommitted).toBe(true);
         expect(res.body.event.status).toBe(EventStatus.PUBLISHED);
+        const storedEvent = await prisma.event.findUniqueOrThrow({
+          where: { id: lockEvt.id },
+          select: { status: true },
+        });
+        expect(storedEvent.status).toBe(EventStatus.PUBLISHED);
+
+        const afterCatalogue = await api().get('/api/events').expect(200);
+        expect((afterCatalogue.body as { id: string }[]).some((event) => event.id === lockEvt.id)).toBe(true);
         const pubView = await api().get(`/api/events/${lockEvt.id}`).expect(200);
+        expect(pubView.body.id).toBe(lockEvt.id);
         expect(pubView.body.reviewRounds).toBeUndefined();
+        const guestHistory = await api().get(historyPath).expect(401);
+        expect(guestHistory.body.reviewRounds).toBeUndefined();
+
+        const historyAfter = await api().get(historyPath).set('Cookie', org1Cookie).expect(200);
+        expect(historyAfter.body.reviewRounds).toEqual(historyBefore.body.reviewRounds);
       }
       clock.setNow(new Date(t0));
 
