@@ -1853,4 +1853,383 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       await appA2.cleanup();
     }
   });
+
+  it('enforces cross-club/role denials, forbidden-state guards, resubmit route check, queue scope isolation, standalone reject, and DT-F03-01 R3-before-R4 (TC-F02-07/11/16/18, TC-F03-01/06/09)', async () => {
+    const createdIds: string[] = [];
+    const appB = await createIsolatedUser([
+      { role: Role.APPROVER, scopeType: ScopeType.APPROVAL_UNIT, scopeId: 'org_unit_b' },
+    ]);
+    const disabledUnitId = `org_unit_resub_${randomUUID().slice(0, 8)}`;
+    const routedClubId = `org_club_resub_${randomUUID().slice(0, 8)}`;
+    let tempOrg: Awaited<ReturnType<typeof createIsolatedUser>> | null = null;
+    let tempApp: Awaited<ReturnType<typeof createIsolatedUser>> | null = null;
+
+    try {
+      const attendeeCookie = await signIn('usr_attendee');
+      const orgACookie = await signIn('usr_organiser_club_a');
+      const orgBCookie = await signIn('usr_organiser_club_b');
+      const appACookie = await signIn('usr_approver_unit_a');
+      const appBCookie = await signIn(appB.code);
+
+      const t0 = Date.now();
+      clock.setNow(new Date(t0));
+      const eventStart = new Date(t0 + 96 * 3_600_000);
+      const eventEnd = new Date(t0 + 98 * 3_600_000);
+
+      // TC-F02-18: Non-Organiser roles and cross-Club target denied on POST /api/proposals without creating Draft or audit
+      const blockedTitle = `Blocked Draft ${randomUUID()}`;
+      const baseCreateBody = {
+        clubId: 'org_club_a',
+        title: blockedTitle,
+        description: 'Unauthorized create attempt',
+        eventStart: eventStart.toISOString(),
+        eventEnd: eventEnd.toISOString(),
+        location: 'Hall Z',
+        capacity: 30,
+        poster: validSmallPng,
+      };
+      const auditsBeforeCreate = await prisma.auditLog.count({
+        where: { action: 'EVENT_CREATED' },
+      });
+      await api()
+        .post('/api/proposals')
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', attendeeCookie)
+        .send(baseCreateBody)
+        .expect(403);
+      await api()
+        .post('/api/proposals')
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', appACookie)
+        .send(baseCreateBody)
+        .expect(403);
+      await api()
+        .post('/api/proposals')
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgACookie)
+        .send({ ...baseCreateBody, clubId: 'org_club_b' })
+        .expect(403);
+      expect(await prisma.event.count({ where: { title: blockedTitle } })).toBe(0);
+      expect(await prisma.auditLog.count({ where: { action: 'EVENT_CREATED' } })).toBe(
+        auditsBeforeCreate,
+      );
+
+      // Build eligible Club A fixtures across all lifecycle states + Club B Submitted control
+      const makeClubAEvent = async (status: EventStatus, label: string, withTicket = false) => {
+        const evt = await prisma.event.create({
+          data: {
+            clubId: 'org_club_a',
+            approvalUnitId: 'org_unit_a',
+            title: `${label} ${randomUUID()}`,
+            description: 'State guard fixture',
+            eventStart,
+            eventEnd,
+            location: 'Hall A',
+            capacity: 50,
+            poster: '/fixtures/event-poster.png',
+            status,
+            createdById: 'usr_organiser_club_a',
+          },
+        });
+        createdIds.push(evt.id);
+        if (withTicket) {
+          await prisma.ticketType.create({
+            data: {
+              eventId: evt.id,
+              name: 'Standard',
+              priceVnd: 20_000,
+              quantity: 20,
+              perAccountLimit: 2,
+              salesStart: new Date(t0 + 24 * 3_600_000),
+              salesEnd: new Date(t0 + 72 * 3_600_000),
+            },
+          });
+        }
+        return evt;
+      };
+
+      const draftA = await makeClubAEvent(EventStatus.DRAFT, 'Draft A');
+      const submittedA = await makeClubAEvent(EventStatus.SUBMITTED, 'Submitted A');
+      const submittedARound = await prisma.reviewRound.create({
+        data: {
+          eventId: submittedA.id,
+          roundNumber: 1,
+          submittedById: 'usr_organiser_club_a',
+        },
+      });
+      const changesA = await makeClubAEvent(EventStatus.CHANGES_REQUESTED, 'Changes A');
+      const changesARound = await prisma.reviewRound.create({
+        data: {
+          eventId: changesA.id,
+          roundNumber: 1,
+          submittedById: 'usr_organiser_club_a',
+        },
+      });
+      await prisma.reviewDecision.create({
+        data: {
+          reviewRoundId: changesARound.id,
+          approverId: 'usr_approver_unit_a',
+          decision: ReviewOutcome.CHANGES_REQUESTED,
+          reason: 'Update schedule',
+        },
+      });
+      const approvedA = await makeClubAEvent(EventStatus.APPROVED, 'Approved A', true);
+      const rejectedA = await makeClubAEvent(EventStatus.REJECTED, 'Rejected A');
+      const publishedA = await makeClubAEvent(EventStatus.PUBLISHED, 'Published A', true);
+
+      const submittedB = await prisma.event.create({
+        data: {
+          clubId: 'org_club_b',
+          approvalUnitId: 'org_unit_b',
+          title: `Submitted B ${randomUUID()}`,
+          description: 'Unit B control',
+          eventStart,
+          eventEnd,
+          location: 'Hall B',
+          capacity: 40,
+          poster: '/fixtures/event-poster.png',
+          status: EventStatus.SUBMITTED,
+          createdById: 'usr_organiser_club_b',
+        },
+      });
+      createdIds.push(submittedB.id);
+      await prisma.reviewRound.create({
+        data: {
+          eventId: submittedB.id,
+          roundNumber: 1,
+          submittedById: 'usr_organiser_club_b',
+        },
+      });
+
+      // TC-F02-07: Other-Club Organiser independently denied across edit, submit, resubmit, and publish
+      await api()
+        .patch(`/api/proposals/${draftA.id}`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgBCookie)
+        .send({ location: 'Hijacked Hall' })
+        .expect(403);
+      await api()
+        .post(`/api/proposals/${draftA.id}/submit`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgBCookie)
+        .expect(403);
+      await api()
+        .post(`/api/proposals/${changesA.id}/submit`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgBCookie)
+        .expect(403);
+      await api()
+        .post(`/api/proposals/${approvedA.id}/publish`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgBCookie)
+        .expect(403);
+      expect((await prisma.event.findUniqueOrThrow({ where: { id: draftA.id } })).location).toBe(
+        'Hall A',
+      );
+      expect((await prisma.event.findUniqueOrThrow({ where: { id: draftA.id } })).status).toBe(
+        EventStatus.DRAFT,
+      );
+      expect((await prisma.event.findUniqueOrThrow({ where: { id: changesA.id } })).status).toBe(
+        EventStatus.CHANGES_REQUESTED,
+      );
+      expect((await prisma.event.findUniqueOrThrow({ where: { id: approvedA.id } })).status).toBe(
+        EventStatus.APPROVED,
+      );
+
+      // TC-F02-11: Exhaustive forbidden states reject both edit and submit with 409 without mutating Event/tickets/rounds
+      for (const evt of [submittedA, approvedA, rejectedA, publishedA]) {
+        const roundsBefore = await prisma.reviewRound.count({ where: { eventId: evt.id } });
+        const ticketsBefore = await prisma.ticketType.count({ where: { eventId: evt.id } });
+        await api()
+          .patch(`/api/proposals/${evt.id}`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', orgACookie)
+          .send({ location: 'Forbidden Edit' })
+          .expect(409);
+        await api()
+          .post(`/api/proposals/${evt.id}/submit`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', orgACookie)
+          .expect(409);
+        const afterEvt = await prisma.event.findUniqueOrThrow({ where: { id: evt.id } });
+        expect(afterEvt.status).toBe(evt.status);
+        expect(afterEvt.location).toBe('Hall A');
+        expect(await prisma.reviewRound.count({ where: { eventId: evt.id } })).toBe(roundsBefore);
+        expect(await prisma.ticketType.count({ where: { eventId: evt.id } })).toBe(ticketsBefore);
+      }
+
+      // TC-F03-01: Queue strictly scoped to Unit A Submitted proposals (excludes Unit B & non-Submitted Unit A states)
+      const queueUnitA = await api()
+        .get('/api/reviews/queue')
+        .set('Cookie', appACookie)
+        .expect(200);
+      const queueIds = (queueUnitA.body as { eventId: string }[]).map((q) => q.eventId);
+      expect(queueIds.filter((id) => id === submittedA.id)).toHaveLength(1);
+      expect(queueIds).not.toContain(submittedB.id);
+      expect(queueIds).not.toContain(draftA.id);
+      expect(queueIds).not.toContain(changesA.id);
+      expect(queueIds).not.toContain(approvedA.id);
+      expect(queueIds).not.toContain(rejectedA.id);
+      expect(queueIds).not.toContain(publishedA.id);
+
+      // TC-F03-09: Wrong-unit Approver and non-Approver roles cannot record a decision
+      for (const deniedCookie of [appBCookie, attendeeCookie, orgACookie]) {
+        await api()
+          .post(`/api/reviews/${submittedA.id}/decisions`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', deniedCookie)
+          .send({ roundId: submittedARound.id, decision: ReviewOutcome.APPROVED })
+          .expect(403);
+      }
+      expect(
+        await prisma.reviewDecision.count({ where: { reviewRoundId: submittedARound.id } }),
+      ).toBe(0);
+      expect(
+        await prisma.auditLog.count({
+          where: { targetType: 'ReviewRound', targetId: submittedARound.id },
+        }),
+      ).toBe(0);
+
+      // TC-F03-06: Standalone Reject persists reason, writes REVIEW_REJECTED audit, and removes queue entry
+      const rejectRes = await api()
+        .post(`/api/reviews/${submittedA.id}/decisions`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', appACookie)
+        .send({
+          roundId: submittedARound.id,
+          decision: ReviewOutcome.REJECTED,
+          reason: 'Budget breakdown is incomplete.',
+        })
+        .expect(200);
+      expect(rejectRes.body.status).toBe(EventStatus.REJECTED);
+      const savedRejection = await prisma.reviewDecision.findUniqueOrThrow({
+        where: { reviewRoundId: submittedARound.id },
+      });
+      expect(savedRejection.decision).toBe(ReviewOutcome.REJECTED);
+      expect(savedRejection.reason).toBe('Budget breakdown is incomplete.');
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            action: 'REVIEW_REJECTED',
+            targetType: 'ReviewRound',
+            targetId: submittedARound.id,
+            result: 'SUCCESS',
+          },
+        }),
+      ).toBe(1);
+      const queueAfterReject = await api()
+        .get('/api/reviews/queue')
+        .set('Cookie', appACookie)
+        .expect(200);
+      expect(
+        (queueAfterReject.body as { eventId: string }[]).some((q) => q.eventId === submittedA.id),
+      ).toBe(false);
+
+      // DT-F03-01 R3 before R4: deciding an already-decided round with blank reason returns 409 ROUND_NOT_PENDING (not 400)
+      const r3BeforeR4Res = await api()
+        .post(`/api/reviews/${submittedA.id}/decisions`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', appACookie)
+        .send({
+          roundId: submittedARound.id,
+          decision: ReviewOutcome.REJECTED,
+          reason: '   ',
+        })
+        .expect(409);
+      expect(r3BeforeR4Res.body.code).toBe('ROUND_NOT_PENDING');
+      expect(r3BeforeR4Res.body.currentState.eventStatus).toBe(EventStatus.REJECTED);
+
+      // TC-F02-16: Disabled original Approval Unit blocks resubmission of CHANGES_REQUESTED
+      await prisma.organisation.create({
+        data: {
+          id: disabledUnitId,
+          code: disabledUnitId,
+          name: 'Temp Resubmit Unit',
+          type: OrganisationType.APPROVAL_UNIT,
+          status: OrganisationStatus.ACTIVE,
+        },
+      });
+      await prisma.organisation.create({
+        data: {
+          id: routedClubId,
+          code: routedClubId,
+          name: 'Temp Resubmit Club',
+          type: OrganisationType.CLUB,
+          approvalUnitId: disabledUnitId,
+          status: OrganisationStatus.ACTIVE,
+        },
+      });
+      tempOrg = await createIsolatedUser([
+        { role: Role.ORGANISER, scopeType: ScopeType.CLUB, scopeId: routedClubId },
+      ]);
+      tempApp = await createIsolatedUser([
+        { role: Role.APPROVER, scopeType: ScopeType.APPROVAL_UNIT, scopeId: disabledUnitId },
+      ]);
+      const tempOrgCookie = await signIn(tempOrg.code);
+      const tempAppCookie = await signIn(tempApp.code);
+
+      const resubDraft = await api()
+        .post('/api/proposals')
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', tempOrgCookie)
+        .send({
+          clubId: routedClubId,
+          title: `Resubmit Disabled Route ${randomUUID()}`,
+          description: 'Will become Changes Requested before route is disabled',
+          eventStart: eventStart.toISOString(),
+          eventEnd: eventEnd.toISOString(),
+          location: 'Hall R',
+          capacity: 30,
+          poster: validSmallPng,
+        })
+        .expect(201);
+      createdIds.push(resubDraft.body.id);
+
+      const resubFirstSubmit = await api()
+        .post(`/api/proposals/${resubDraft.body.id}/submit`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', tempOrgCookie)
+        .expect(200);
+      await api()
+        .post(`/api/reviews/${resubDraft.body.id}/decisions`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', tempAppCookie)
+        .send({
+          roundId: resubFirstSubmit.body.reviewRounds[0].id,
+          decision: ReviewOutcome.CHANGES_REQUESTED,
+          reason: 'Please revise agenda',
+        })
+        .expect(200);
+
+      await prisma.organisation.update({
+        where: { id: disabledUnitId },
+        data: { status: OrganisationStatus.DISABLED },
+      });
+
+      const resubDenied = await api()
+        .post(`/api/proposals/${resubDraft.body.id}/submit`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', tempOrgCookie)
+        .expect(400);
+      expect(resubDenied.body.code).toBe('INVALID_APPROVAL_ROUTE');
+      const afterDeniedResub = await prisma.event.findUniqueOrThrow({
+        where: { id: resubDraft.body.id },
+        include: { reviewRounds: true },
+      });
+      expect(afterDeniedResub.status).toBe(EventStatus.CHANGES_REQUESTED);
+      expect(afterDeniedResub.reviewRounds).toHaveLength(1);
+      expect(
+        await prisma.auditLog.count({
+          where: { action: 'EVENT_RESUBMITTED', targetId: resubDraft.body.id },
+        }),
+      ).toBe(0);
+    } finally {
+      await cleanupEvents(createdIds);
+      if (tempOrg) await tempOrg.cleanup();
+      if (tempApp) await tempApp.cleanup();
+      await appB.cleanup();
+      await prisma.organisation.deleteMany({ where: { id: routedClubId } });
+      await prisma.organisation.deleteMany({ where: { id: disabledUnitId } });
+    }
+  });
 });

@@ -156,12 +156,16 @@ describe('ApprovalsService', () => {
   });
 
   it('requires non-empty reason for REJECTED and CHANGES_REQUESTED (TC-F03-08)', async () => {
+    const submitted = makeSubmittedEvent();
     const prisma = {
       $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
         fn({
           $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_sub' }]),
           event: {
-            findUnique: vi.fn().mockResolvedValue(makeSubmittedEvent()),
+            findUnique: vi.fn().mockResolvedValue(submitted),
+          },
+          reviewRound: {
+            findUnique: vi.fn().mockResolvedValue(submitted.reviewRounds[0]),
           },
         }),
       ),
@@ -233,6 +237,54 @@ describe('ApprovalsService', () => {
         roundId: 'rr_1',
         decision: ReviewOutcome.REJECTED,
         reason: 'Too late',
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('applies DT-F03-01 R3 (ROUND_NOT_PENDING -> 409) before R4 (missing reason -> 400)', async () => {
+    const decidedRound = {
+      id: 'rr_1',
+      roundNumber: 1,
+      submittedById: 'usr_organiser_club_a',
+      submittedAt: new Date(),
+      decision: {
+        id: 'rd_1',
+        decision: ReviewOutcome.APPROVED,
+        reason: null,
+        approverId: 'usr_approver_unit_a',
+        decidedAt: new Date(),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_sub' }]),
+          event: {
+            findUnique: vi.fn().mockResolvedValue(
+              makeSubmittedEvent({
+                status: EventStatus.APPROVED,
+                reviewRounds: [decidedRound],
+              }),
+            ),
+          },
+          reviewRound: {
+            findUnique: vi.fn().mockResolvedValue(decidedRound),
+          },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const service = new ApprovalsService(
+      prisma,
+      { record: vi.fn() } as unknown as AuditService,
+      { now: () => new Date() } as ClockService,
+    );
+
+    await expect(
+      service.recordDecision(approverUnitA, 'evt_sub', {
+        roundId: 'rr_1',
+        decision: ReviewOutcome.REJECTED,
+        reason: '   ',
       }),
     ).rejects.toThrow(ConflictException);
   });

@@ -387,27 +387,6 @@ export class ApprovalsService {
       }
       const decision = rawDecision as ReviewOutcome;
 
-      // DT-F03-01 R4: Rejection and Changes Requested require non-empty reason
-      const normalizedReason =
-        typeof rawReason === 'string' && rawReason.trim().length > 0
-          ? rawReason.trim()
-          : null;
-      if (
-        (decision === ReviewOutcome.REJECTED ||
-          decision === ReviewOutcome.CHANGES_REQUESTED) &&
-        normalizedReason === null
-      ) {
-        throwValidationError({
-          reason:
-            decision === ReviewOutcome.REJECTED
-              ? 'Rejection reason is required.'
-              : 'Change description is required.',
-        });
-      }
-      if (rawReason !== undefined && rawReason !== null && typeof rawReason !== 'string') {
-        throwValidationError({ reason: 'Reason must be text.' });
-      }
-
       const lockedRounds = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM review_rounds
         WHERE id = ${roundId} AND event_id = ${eventId}
@@ -458,6 +437,27 @@ export class ApprovalsService {
         });
       }
 
+      // DT-F03-01 R4: Rejection and Changes Requested require non-empty reason
+      if (rawReason !== undefined && rawReason !== null && typeof rawReason !== 'string') {
+        throwValidationError({ reason: 'Reason must be text.' });
+      }
+      const normalizedReason =
+        typeof rawReason === 'string' && rawReason.trim().length > 0
+          ? rawReason.trim()
+          : null;
+      if (
+        (decision === ReviewOutcome.REJECTED ||
+          decision === ReviewOutcome.CHANGES_REQUESTED) &&
+        normalizedReason === null
+      ) {
+        throwValidationError({
+          reason:
+            decision === ReviewOutcome.REJECTED
+              ? 'Rejection reason is required.'
+              : 'Change description is required.',
+        });
+      }
+
       const outcomeMap: Record<
         ReviewOutcome,
         { eventStatus: EventStatus; auditAction: string }
@@ -483,7 +483,7 @@ export class ApprovalsService {
           reviewRoundId: targetRound.id,
           approverId: user.id,
           decision,
-          reason: decision === ReviewOutcome.APPROVED ? normalizedReason : normalizedReason,
+          reason: normalizedReason,
           decidedAt: now,
         },
       });

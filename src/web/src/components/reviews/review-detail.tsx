@@ -180,11 +180,13 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
           setReloadCount((n) => n + 1);
           return;
         }
+        setPendingAction(null);
         if (error.fieldErrors.reason) {
           setReasonError(error.fieldErrors.reason);
         }
         setSubmitError(error.message);
       } else {
+        setPendingAction(null);
         setSubmitError("Không thể lưu quyết định duyệt. Vui lòng thử lại.");
       }
     } finally {

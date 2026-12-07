@@ -745,4 +745,161 @@ describe("F02 Proposal components", () => {
     expect(dialog.textContent).toContain("Approval Unit A");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("closes ConfirmModal, unlocks header, and reveals role=alert error when submit fails (TC-F02-20)", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(sampleProposal))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Audit log failed." }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const origShowModal = HTMLDialogElement.prototype.showModal;
+    const origClose = HTMLDialogElement.prototype.close;
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    };
+
+    try {
+      render(
+        <>
+          <header data-testid="root-header">
+            <Link href="/">UniEvent</Link>
+          </header>
+          <main>
+            <ProposalDetail eventId="evt_draft" />
+          </main>
+        </>,
+      );
+
+      const submitBtn = await screen.findByRole("button", { name: "Gửi duyệt" });
+      fireEvent.click(submitBtn);
+      await screen.findByRole("dialog", { name: "Xác nhận gửi đề xuất" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Xác nhận gửi" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Audit log failed.");
+      const header = screen.getByTestId("root-header");
+      expect(header.getAttribute("aria-hidden")).toBeNull();
+      expect(header.hasAttribute("inert")).toBe(false);
+    } finally {
+      HTMLDialogElement.prototype.showModal = origShowModal;
+      HTMLDialogElement.prototype.close = origClose;
+    }
+  });
+
+  it("clears stale publicUrl when ProposalDetail switches from a Published event to a Draft event", async () => {
+    const publishedProposal = { ...sampleProposal, id: "evt_pub", status: "PUBLISHED" as const };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(publishedProposal))
+      .mockResolvedValueOnce(Response.json(sampleProposal));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { rerender } = render(<ProposalDetail eventId="evt_pub" />);
+    expect(await screen.findByRole("link", { name: "Xem trang công khai" })).toBeTruthy();
+
+    rerender(<ProposalDetail eventId="evt_draft" />);
+    await screen.findByRole("button", { name: "Gửi duyệt" });
+    expect(screen.queryByRole("link", { name: "Xem trang công khai" })).toBeNull();
+  });
+
+  it("shows unavailable + Retry and recovers on Retry when proposal detail/history load fails (TC-F02-26)", async () => {
+    const detailedProposal = {
+      ...sampleProposal,
+      status: "CHANGES_REQUESTED" as const,
+      reviewRounds: [
+        {
+          id: "rr_1",
+          roundNumber: 1,
+          submittedById: "usr_organiser_club_a",
+          submittedBy: sampleProposal.createdBy,
+          submittedAt: "2026-12-01T10:30:00.000Z",
+          approvalUnit: sampleProposal.approvalUnit,
+          decision: {
+            id: "rd_1",
+            decision: "CHANGES_REQUESTED" as const,
+            reason: "Clarify venue",
+            approverId: "usr_approver_unit_a",
+            approver: { id: "usr_approver_unit_a", code: "usr_approver_unit_a", displayName: "Approver A" },
+            decidedAt: "2026-12-01T11:00:00.000Z",
+          },
+        },
+      ],
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(Response.json(detailedProposal));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProposalDetail eventId="evt_draft" />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Không thể tải chi tiết");
+    expect(screen.queryByText("Đề xuất chưa có vòng duyệt nào.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByText("Draft Event")).toBeTruthy();
+    expect(screen.getByText("Clarify venue")).toBeTruthy();
+  });
+
+  it("shows save failure without false success/public link on publish 500 and recovers on Retry (TC-F02-25)", async () => {
+    const approvedProposal = {
+      ...sampleProposal,
+      id: "evt_approved",
+      status: "APPROVED" as const,
+      ticketTypes: [
+        {
+          id: "tt_1",
+          eventId: "evt_approved",
+          name: "Standard",
+          priceVnd: 50_000,
+          quantity: 50,
+          perAccountLimit: 2,
+          salesStart: "2026-12-10T02:00:00.000Z",
+          salesEnd: "2026-12-19T02:00:00.000Z",
+          availableCount: 50,
+        },
+      ],
+    };
+    const publishedProposal = { ...approvedProposal, status: "PUBLISHED" as const };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(approvedProposal))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Database commit failed." }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          alreadyPublished: false,
+          transitionCommitted: true,
+          publicUrl: "/events/evt_approved",
+          event: publishedProposal,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProposalDetail eventId="evt_approved" />);
+    const publishBtn = await screen.findByRole("button", { name: "Công bố sự kiện" });
+    fireEvent.click(publishBtn);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Database commit failed.");
+    expect(screen.queryByRole("link", { name: "Xem trang công khai" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Công bố sự kiện" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Công bố sự kiện" }));
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toContain("Đã công bố sự kiện");
+    expect(screen.getByRole("link", { name: "Xem trang công khai" }).getAttribute("href")).toBe(
+      "/events/evt_approved",
+    );
+  });
 });

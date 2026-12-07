@@ -48,11 +48,12 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
           { signal: controller.signal },
         );
         setState({ status: "ready", proposal });
-        if (proposal.status === "PUBLISHED") {
-          setPublicUrl(`/events/${proposal.id}`);
-        }
+        setPublicUrl(
+          proposal.status === "PUBLISHED" ? `/events/${proposal.id}` : null,
+        );
       } catch (error) {
         if (controller.signal.aborted) return;
+        setPublicUrl(null);
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
@@ -97,6 +98,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
       setConfirmSubmit(false);
       setActionMessage("Đã gửi đề xuất tới đơn vị duyệt.");
     } catch (error) {
+      setConfirmSubmit(false);
       setActionError(
         error instanceof ApiError
           ? error.message

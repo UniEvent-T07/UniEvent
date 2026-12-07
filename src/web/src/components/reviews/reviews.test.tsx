@@ -408,4 +408,93 @@ describe("F03 Review components", () => {
     fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(await screen.findByText("Không tìm thấy quyết định phù hợp")).toBeTruthy();
   });
+
+  it("closes ConfirmModal, unlocks header, and reveals role=alert error when decision fails (TC-F03-16)", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(sampleReviewDetail))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ message: "Audit write failed." }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const origShowModal = HTMLDialogElement.prototype.showModal;
+    const origClose = HTMLDialogElement.prototype.close;
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    };
+
+    try {
+      render(
+        <>
+          <header data-testid="root-header">
+            <Link href="/">UniEvent</Link>
+          </header>
+          <main>
+            <ReviewDetail eventId="evt_submitted" />
+          </main>
+        </>,
+      );
+
+      const approveBtn = await screen.findByRole("button", { name: "Phê duyệt" });
+      fireEvent.click(approveBtn);
+      await screen.findByRole("dialog", { name: "Xác nhận quyết định duyệt" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Xác nhận quyết định" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Audit write failed.");
+      const header = screen.getByTestId("root-header");
+      expect(header.getAttribute("aria-hidden")).toBeNull();
+      expect(header.hasAttribute("inert")).toBe(false);
+    } finally {
+      HTMLDialogElement.prototype.showModal = origShowModal;
+      HTMLDialogElement.prototype.close = origClose;
+    }
+  });
+
+  it("recovers to non-empty search results on Retry after review history retrieval failure (TC-F03-19)", async () => {
+    const historyItem = {
+      id: "rd_hist_1",
+      decision: "REJECTED" as const,
+      reason: "Incomplete budget",
+      decidedAt: "2026-12-02T09:00:00.000Z",
+      approver: { id: "usr_approver_unit_a", code: "usr_approver_unit_a", displayName: "Approver A" },
+      roundId: "rr_hist_1",
+      roundNumber: 1,
+      submittedAt: "2026-12-01T09:00:00.000Z",
+      submittedBy: { id: "usr_organiser_club_a", code: "usr_organiser_club_a", displayName: "Club A Organiser" },
+      eventId: "evt_hist_1",
+      eventTitle: "Annual Robotics Expo",
+      eventStatus: "REJECTED" as const,
+      club: { id: "org_club_a", code: "org_club_a", name: "Club A" },
+      approvalUnit: sampleUnit,
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json([historyItem]))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(Response.json([historyItem]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ReviewHistory />);
+    expect(await screen.findByText("Annual Robotics Expo")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Tìm theo tên sự kiện"), {
+      target: { value: "Robotics" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Tìm kiếm" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Không thể tải lịch sử");
+    expect(screen.queryByText("Không tìm thấy quyết định phù hợp")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByText("Annual Robotics Expo")).toBeTruthy();
+    expect(screen.getByText("Incomplete budget")).toBeTruthy();
+  });
 });
