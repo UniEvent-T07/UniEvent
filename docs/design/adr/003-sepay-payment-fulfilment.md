@@ -15,7 +15,7 @@ Use `PaymentProviderPort` with `SePayGatewayAdapter` for live acceptance and `Mo
 - **TX-A** deduplicates the provider reference, locks the Reservation and allocation, checks BR-17 and BR-20, and persists the matched receipt. An eligible confirmation atomically records the first confirming receipt and changes `HOLDING` to `CONFIRMED`.
 - **TX-B** rechecks the retained allocation and issues or reuses the single HMAC-SHA256-signed ticket. It commits the ticket and `CONFIRMED` to `ISSUED` transition before starting email delivery outside the transaction.
 
-The PA2 BR-20 rule requires the first eligible confirmation to commit strictly before the original expiry. Serialising TX-A and the expiry worker on the same reservation lock is part of the design. Demonstrating the actual commit boundary remains an open implementation item. The PA3 §8 proposal to use the final eligibility check under lock as the cutoff is pending team approval.
+The PA2 BR-20 rule requires the first eligible confirmation to commit strictly before the original expiry. Serialising TX-A and the expiry worker on the same reservation lock is part of the design. Demonstrating the actual commit boundary remains an open implementation item. The PA3 §8 proposal to use the final eligibility check under lock as the cutoff is pending team approval. Minh's [PR #133 review](https://github.com/UniEvent-T07/UniEvent/pull/133) notes that this proposal alone does not guarantee the BR-20 commit-time boundary, so adopting it needs a formally approved requirement change. Until then the PA2 oracle stays, unproven timing runs stay Pending, and Kiệt and Minh choose the mechanism.
 
 ## Alternatives considered
 
@@ -25,6 +25,7 @@ The PA2 BR-20 rule requires the first eligible confirmation to commit strictly b
 ## Consequences
 
 - If TX-B fails before issuing a ticket, record `ISSUANCE_FAILURE` and allow the Administrator to retry issuance under UC-19. The confirmed payment and its retained allocation survive the failure.
+- An IPN redelivery never starts TX-B. After a TX-B failure, only the Administrator retry under UC-19 issues the ticket, and the redelivery leaves the receipt, allocation and exception unchanged. Huy and Minh agreed this on [PR #133](https://github.com/UniEvent-T07/UniEvent/pull/133) on 9 December 2026 (GMT+7), from PA2 AC-F06-01.2, UC-17 A1/E3 and UC-19 step 3.
 - If email delivery fails after issuance, the ticket remains available in My Tickets, and the Administrator can resend the same ticket through the operations tool.
 - The unique reservation reference prevents duplicate tickets. The confirming receipt link keeps extra and late transfers out of BR-22 gross confirmed revenue.
 
