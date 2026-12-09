@@ -17,7 +17,7 @@ UniEvent là dự án của nhóm T07. Đọc file này trước khi làm việc
 
 ## Giai đoạn và mốc đồng bộ
 
-Hạn theo GMT+7. PA4 nộp trước T7 5/12/2026, hạn hoàn tất nội bộ PA5 là trước T4 16/12/2026. Docs PA4 và Code PA5 chạy song song từ T2 30/11. Khi trùng hạn, ưu tiên Docs PA4.
+Hạn theo GMT+7. PA4 nộp trước T7 5/12/2026, hạn hoàn tất nội bộ PA5 là trước T4 23/12/2026. Docs PA4 và Code PA5 chạy song song từ T2 30/11. Khi trùng hạn, ưu tiên Docs PA4.
 
 - **PA4.1 (CN 29/11):** Nếu nhận việc setup repo chung, agent hỗ trợ Học làm nền Docs và Setup v0 theo checklist trong kế hoạch. Các đầu việc theo tính năng bắt đầu bằng chốt yêu cầu, dữ liệu test và điểm nối.
 - **PA4.2 (T4 2/12) – PA4.3 (T6 4/12):** Hoàn thiện danh sách và đặc tả ca kiểm thử theo tính năng. Đối chiếu ma trận truy vết và bàn giao bộ PA4 cùng Setup v1.

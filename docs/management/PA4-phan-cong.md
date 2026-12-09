@@ -2,7 +2,7 @@
 
 **Học phụ trách toàn bộ setup repo chung.** Các thành viên phụ trách phần việc theo tính năng đã giao. Mỗi tính năng có một issue cha trên board, với đầu việc **Docs** ở PA4 để chuẩn bị ca kiểm thử và đầu việc **Code/Test** ở PA5 để triển khai và chạy các ca đó.
 
-PA4 nộp trước **T7 5/12/2026**. Theo lịch nội bộ đã cập nhật, nhóm hoàn tất PA5 trước **T4 16/12/2026**. Docs PA4 và Code PA5 chạy song song từ **T2 30/11**. Khi hai việc trùng hạn, ưu tiên Docs PA4. Mọi giờ trong tài liệu này theo GMT+7.
+PA4 nộp trước **T7 5/12/2026**. Theo lịch nội bộ đã cập nhật, nhóm hoàn tất PA5 trước **T4 23/12/2026**. Docs PA4 và Code PA5 chạy song song từ **T2 30/11**. Khi hai việc trùng hạn, ưu tiên Docs PA4. Mọi giờ trong tài liệu này theo GMT+7.
 
 ## Tra nhanh theo thành viên
 
@@ -26,7 +26,7 @@ Các mốc dưới đây dùng để đồng bộ giữa chừng. Khi đến m�
 | **PA4.3 · Chốt hồ sơ và bàn giao nền** | **T6 4/12, 22:00** | Học gộp Test Plan, ma trận, đóng góp và log AI sang docx. Học làm Setup v1. | Nộp hồ sơ PA4. Bản `main` qua kiểm tra clone sạch. |
 | **PA5.1 · Tích hợp luồng sự kiện** | **T5 10/12, 22:00** | Nối F01–F04 trên staging. | Một luồng chạy được từ tài khoản đến sự kiện Published có loại vé. |
 | **PA5.2 · Tích hợp luồng vé và tham dự** | **CN 13/12, 22:00** | Nối F05–F08 trên staging, thay dữ liệu seed bằng dữ liệu thật từ F trước. | Chạy được luồng giữ vé, xác nhận bằng SePay sandbox, nhận vé, quét QR, xem dashboard và xuất CSV. |
-| **PA5.3 · Chạy test và chốt bản nộp** | **T3 15/12, 22:00** | Mỗi người chạy ca của tính năng mình, ghi kết quả, báo lỗi và sửa lỗi theo issue. Chạy lại luồng liên tính năng, kiểm tra SePay trên kênh được ủy quyền và quét QR bằng điện thoại thật. | Có kết quả test thực tế, danh sách lỗi và bằng chứng kiểm tra. Học gộp hồ sơ PA5 trước T4 16/12 theo lịch nội bộ. |
+| **PA5.3 · Chạy test và chốt bản nộp** | **T3 15/12, 22:00** | Mỗi người chạy ca của tính năng mình, ghi kết quả, báo lỗi và sửa lỗi theo issue. Chạy lại luồng liên tính năng, kiểm tra SePay trên kênh được ủy quyền và quét QR bằng điện thoại thật. | Có kết quả test thực tế, danh sách lỗi và bằng chứng kiểm tra. Học gộp hồ sơ PA5 trước T4 23/12 theo lịch nội bộ. |
 
 ### Thứ tự việc của từng người
 
