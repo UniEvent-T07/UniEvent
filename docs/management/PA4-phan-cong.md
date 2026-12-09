@@ -2,7 +2,7 @@
 
 **Học phụ trách toàn bộ setup repo chung.** Các thành viên phụ trách phần việc theo tính năng đã giao. Mỗi tính năng có một issue cha trên board, với đầu việc **Docs** ở PA4 để chuẩn bị ca kiểm thử và đầu việc **Code/Test** ở PA5 để triển khai và chạy các ca đó.
 
-**Hạn cứng:** PA4 nộp trước **T7 5/12/2026**, mọi việc PA5 xong trước **T4 9/12/2026**. Vì vậy Docs PA4 và Code PA5 chạy song song từ **T2 30/11**. Khi hai việc trùng hạn, ưu tiên Docs PA4. Mọi giờ trong tài liệu này theo GMT+7.
+PA4 nộp trước **T7 5/12/2026**. Theo lịch nội bộ đã cập nhật, nhóm hoàn tất PA5 trước **T4 16/12/2026**. Docs PA4 và Code PA5 chạy song song từ **T2 30/11**. Khi hai việc trùng hạn, ưu tiên Docs PA4. Mọi giờ trong tài liệu này theo GMT+7.
 
 ## Tra nhanh theo thành viên
 
@@ -19,22 +19,14 @@ Người làm **Code/Test** xử lý những phần tính năng cần, gồm mà
 
 Các mốc dưới đây dùng để đồng bộ giữa chừng. Khi đến mốc, mỗi người cập nhật issue của mình với bản docs hoặc PR, phần đã kiểm tra và việc đang chờ ai. Từ T2 30/11, **mọi F code song song**. Phần nào phụ thuộc F khác chưa xong thì dùng dữ liệu seed. Các mốc PA5 là **mốc tích hợp**: đến hạn thì các F liên quan phải nối được với nhau bằng dữ liệu thật trên staging.
 
-```
-              T4 25/11   T6 27/11   CN 29/11   T2 30/11   T5 3/12   T6 4/12   CN 6/12   T3 8/12
-Học    Nền   [template, glossary, contracts][ Setup v0 ][F01 lõi][staging][ Setup v1 ][F08 ...]
-Mọi    Docs  [ đọc yêu cầu, nháp tình huống ][ hoàn thiện ca PA4.2 ][ PA4.3 gộp ]
-người  Code                                  [ code F của mình song song ──────────── ][ test ]
-Mốc                                PA4.1 ┘         PA4.2 ┘  PA5.1 ┘   PA4.3 ┘   PA5.2 ┘   PA5.3 ┘
-```
-
 | Mốc | Hạn | Việc thực hiện | Đầu ra để đồng bộ |
 | --- | --- | --- | --- |
 | **PA4.1 · Dựng nền và chốt cách test** | **CN 29/11, 22:00** | Học làm nền Docs trước T6 27/11, rồi Setup v0. Song song, mỗi người đọc yêu cầu tính năng, nháp tình huống kiểm thử vào `docs/test/Fxx.md` và đối chiếu dữ liệu cần nhận với `contracts.md`. | Setup v0 đã merge. Mỗi F có bản nháp ca kiểm thử. Điểm nối còn chờ chốt được ghi vào issue. |
 | **PA4.2 · Hoàn thiện bộ ca** | **T4 2/12, 22:00** | Các thành viên hoàn thiện thiết kế kiểm thử, danh sách ca, đặc tả chi tiết và liên kết `FR → TC` của tính năng mình. | Có 20 ca chi tiết theo bảng phân công và đủ ca để phủ 47 FR Must-have. Huy rà độ phủ, Minh rà cách test. |
 | **PA4.3 · Chốt hồ sơ và bàn giao nền** | **T6 4/12, 22:00** | Học gộp Test Plan, ma trận, đóng góp và log AI sang docx. Học làm Setup v1. | Nộp hồ sơ PA4. Bản `main` qua kiểm tra clone sạch. |
-| **PA5.1 · Tích hợp luồng sự kiện** | **T5 3/12, 22:00** | Nối F01–F04 trên staging. | Một luồng chạy được từ tài khoản đến sự kiện Published có loại vé. |
-| **PA5.2 · Tích hợp luồng vé và tham dự** | **CN 6/12, 22:00** | Nối F05–F08 trên staging, thay dữ liệu seed bằng dữ liệu thật từ F trước. | Chạy được luồng giữ vé, xác nhận bằng SePay sandbox, nhận vé, quét QR, xem dashboard và xuất CSV. |
-| **PA5.3 · Chạy test và chốt bản nộp** | **T3 8/12, 22:00** | Mỗi người chạy ca của tính năng mình, ghi kết quả, báo lỗi và sửa lỗi theo issue. Chạy lại luồng liên tính năng, kiểm tra SePay trên kênh được ủy quyền và quét QR bằng điện thoại thật. | Có kết quả test thực tế, danh sách lỗi và bằng chứng kiểm tra. Học gộp hồ sơ PA5 trước hạn cứng T4 9/12. |
+| **PA5.1 · Tích hợp luồng sự kiện** | **T5 10/12, 22:00** | Nối F01–F04 trên staging. | Một luồng chạy được từ tài khoản đến sự kiện Published có loại vé. |
+| **PA5.2 · Tích hợp luồng vé và tham dự** | **CN 13/12, 22:00** | Nối F05–F08 trên staging, thay dữ liệu seed bằng dữ liệu thật từ F trước. | Chạy được luồng giữ vé, xác nhận bằng SePay sandbox, nhận vé, quét QR, xem dashboard và xuất CSV. |
+| **PA5.3 · Chạy test và chốt bản nộp** | **T3 15/12, 22:00** | Mỗi người chạy ca của tính năng mình, ghi kết quả, báo lỗi và sửa lỗi theo issue. Chạy lại luồng liên tính năng, kiểm tra SePay trên kênh được ủy quyền và quét QR bằng điện thoại thật. | Có kết quả test thực tế, danh sách lỗi và bằng chứng kiểm tra. Học gộp hồ sơ PA5 trước T4 16/12 theo lịch nội bộ. |
 
 ### Thứ tự việc của từng người
 
@@ -42,7 +34,7 @@ Mỗi người làm trước phần mà người khác đang chờ.
 
 | Thành viên | Thứ tự |
 | --- | --- |
-| **Học** | Nền Docs (27/11) → Setup v0 (29/11) → F01 lõi (T3 1/12) → gán checker và staging (trước T5 3/12) → Setup v1 (4/12) → F08 → phần còn lại của F01 (trước PA5.1). |
+| **Học** | Nền Docs (27/11) → Setup v0 (29/11) → Setup v1 (4/12) → F01 lõi (8/12) → gán checker và staging (10/12) → F08 (13/12) → quản trị tài khoản và nhật ký F01 (14/12). |
 | **Huy** | F02 → F03. Cả hai phục vụ PA5.1. |
 | **Kiệt** | F04 trước, vì F02 cần nó để công bố và F05 cần nó để bán vé → F05 → scanner F07. |
 | **Minh** | F06 với đơn mẫu từ seed → test F07 trên điện thoại khi có staging. |
@@ -64,7 +56,7 @@ Mỗi người làm trước phần mà người khác đang chờ.
 - [ ] CI chạy lint, typecheck và test, kèm một test mẫu cho web và API. CI chạy thêm `node scripts/test-cases.mjs` để kiểm tra các file `docs/test/Fxx.md`.
 - [ ] README đổi payOS thành SePay và cập nhật hosting theo ADR-004.
 
-**Staging E1, trước T5 3/12.** Web chạy trên Vercel, API trên Render, DB trên Supabase. Staging tự deploy khi merge vào `main` và đi theo ADR-004. Biến môi trường SePay sandbox giữ trên host, không đưa vào repo.
+**Staging E1, hạn T5 10/12 lúc 22:00.** Web chạy trên Vercel, API trên Render, DB trên Supabase. Staging tự deploy khi merge vào `main` và đi theo ADR-004. Biến môi trường SePay sandbox giữ trên host, không đưa vào repo.
 
 **Setup v1, trước T6 4/12.**
 - [ ] README hướng dẫn chạy local và chạy test đầy đủ. Kiểm tra trên bản clone sạch rằng web, API, DB và test đều chạy được.
