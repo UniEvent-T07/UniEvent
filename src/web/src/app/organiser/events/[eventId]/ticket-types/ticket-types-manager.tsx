@@ -1,0 +1,569 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import {
+  TicketTypeApiError,
+  createOrganiserTicketType,
+  fetchOrganiserEventTicketTypes,
+  formatVietnamDateTime,
+  formatVnd,
+  fromVietnamLocalInput,
+  salesStateLabels,
+  toVietnamLocalInput,
+  updateOrganiserTicketType,
+  type OrganiserEventTicketTypesResponse,
+  type OrganiserTicketTypeItem,
+} from "../../../../../lib/ticket-types-api";
+
+type ViewState =
+  | { status: "loading" }
+  | { status: "ready"; data: OrganiserEventTicketTypesResponse }
+  | { status: "unauthorized" }
+  | { status: "forbidden"; message: string }
+  | { status: "not-found" }
+  | { status: "error"; message: string };
+
+interface FormState {
+  editingId: string | null;
+  name: string;
+  priceVnd: string;
+  quantity: string;
+  perAccountLimit: string;
+  salesStart: string;
+  salesEnd: string;
+}
+
+function createEmptyForm(eventStartIso?: string): FormState {
+  const defaultEnd = eventStartIso ? toVietnamLocalInput(eventStartIso) : "";
+  return {
+    editingId: null,
+    name: "",
+    priceVnd: "0",
+    quantity: "10",
+    perAccountLimit: "1",
+    salesStart: "",
+    salesEnd: defaultEnd,
+  };
+}
+
+async function fetchManagerViewState(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<ViewState | null> {
+  try {
+    const data = await fetchOrganiserEventTicketTypes(eventId, signal);
+    return { status: "ready", data };
+  } catch (error) {
+    if (signal?.aborted) return null;
+    if (error instanceof TicketTypeApiError) {
+      if (error.status === 401) {
+        return { status: "unauthorized" };
+      }
+      if (error.status === 403) {
+        return { status: "forbidden", message: error.message };
+      }
+      if (error.status === 404) {
+        return { status: "not-found" };
+      }
+      return { status: "error", message: error.message };
+    }
+    return {
+      status: "error",
+      message: "Không thể tải cấu hình loại vé. Vui lòng thử lại.",
+    };
+  }
+}
+
+export default function TicketTypesManager({ eventId }: { eventId: string }) {
+  const [view, setView] = useState<ViewState>({ status: "loading" });
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState<FormState>(() => createEmptyForm());
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState("");
+  const [statusNotice, setStatusNotice] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function loadData(signal?: AbortSignal) {
+    const nextView = await fetchManagerViewState(eventId, signal);
+    if (nextView) {
+      setView(nextView);
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function load() {
+      const nextView = await fetchManagerViewState(eventId, controller.signal);
+      if (nextView) {
+        setView(nextView);
+      }
+    }
+
+    void load();
+    return () => controller.abort();
+  }, [eventId]);
+
+  function openCreateForm(data: OrganiserEventTicketTypesResponse) {
+    setForm(createEmptyForm(data.event.eventStart));
+    setFieldErrors({});
+    setSubmitError("");
+    setStatusNotice("");
+    setShowForm(true);
+  }
+
+  function openEditForm(item: OrganiserTicketTypeItem) {
+    setForm({
+      editingId: item.id,
+      name: item.name,
+      priceVnd: String(item.priceVnd),
+      quantity: String(item.quantity),
+      perAccountLimit: String(item.perAccountLimit),
+      salesStart: toVietnamLocalInput(item.salesStart),
+      salesEnd: toVietnamLocalInput(item.salesEnd),
+    });
+    setFieldErrors({});
+    setSubmitError("");
+    setStatusNotice("");
+    setShowForm(true);
+  }
+
+  function closeForm() {
+    setShowForm(false);
+    setFieldErrors({});
+    setSubmitError("");
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isSubmitting) return;
+
+    const nextFieldErrors: Record<string, string> = {};
+    const trimmedName = form.name.trim();
+    if (!trimmedName) {
+      nextFieldErrors.name = "Tên loại vé không được để trống.";
+    }
+
+    const priceNum = Number(form.priceVnd);
+    if (form.priceVnd.trim() === "" || !Number.isInteger(priceNum) || priceNum < 0) {
+      nextFieldErrors.priceVnd = "Giá vé phải là số nguyên VND không âm (0 cho vé miễn phí).";
+    }
+
+    const quantityNum = Number(form.quantity);
+    if (!Number.isInteger(quantityNum) || quantityNum < 1) {
+      nextFieldErrors.quantity = "Số lượng phải là số nguyên dương.";
+    }
+
+    const limitNum = Number(form.perAccountLimit);
+    if (!Number.isInteger(limitNum) || limitNum < 1) {
+      nextFieldErrors.perAccountLimit = "Giới hạn mỗi tài khoản phải là số nguyên dương.";
+    }
+
+    if (!form.salesStart) {
+      nextFieldErrors.salesStart = "Vui lòng chọn giờ mở bán.";
+    }
+    if (!form.salesEnd) {
+      nextFieldErrors.salesEnd = "Vui lòng chọn giờ đóng bán.";
+    }
+
+    if (Object.keys(nextFieldErrors).length > 0) {
+      setFieldErrors(nextFieldErrors);
+      setSubmitError("Vui lòng kiểm tra lại các trường bị lỗi.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setFieldErrors({});
+    setSubmitError("");
+    setStatusNotice("");
+
+    const payload = {
+      name: trimmedName,
+      priceVnd: priceNum,
+      quantity: quantityNum,
+      perAccountLimit: limitNum,
+      salesStart: fromVietnamLocalInput(form.salesStart),
+      salesEnd: fromVietnamLocalInput(form.salesEnd),
+    };
+
+    try {
+      if (form.editingId) {
+        await updateOrganiserTicketType(eventId, form.editingId, payload);
+        setStatusNotice("Đã cập nhật loại vé thành công.");
+      } else {
+        await createOrganiserTicketType(eventId, payload);
+        setStatusNotice("Đã thêm loại vé mới thành công.");
+      }
+      setShowForm(false);
+      await loadData();
+    } catch (error) {
+      if (error instanceof TicketTypeApiError) {
+        setSubmitError(error.message);
+        if (error.fieldErrors) {
+          setFieldErrors(error.fieldErrors);
+        }
+      } else {
+        setSubmitError("Không thể lưu cấu hình loại vé. Vui lòng thử lại.");
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  if (view.status === "loading") {
+    return (
+      <section className="panel">
+        <p role="status">Đang tải cấu hình loại vé…</p>
+      </section>
+    );
+  }
+
+  if (view.status === "unauthorized") {
+    return (
+      <section className="panel signed-out">
+        <h2>Cần đăng nhập để cấu hình loại vé</h2>
+        <p>Vui lòng đăng nhập bằng tài khoản người tổ chức của CLB quản lý sự kiện.</p>
+        <Link href="/dev-login">Đi tới trang đăng nhập</Link>
+      </section>
+    );
+  }
+
+  if (view.status === "forbidden") {
+    return (
+      <section className="panel">
+        <h2>Không có quyền truy cập</h2>
+        <p className="error-message" role="alert">
+          {view.message}
+        </p>
+      </section>
+    );
+  }
+
+  if (view.status === "not-found") {
+    return (
+      <section className="panel">
+        <h2>Không tìm thấy sự kiện</h2>
+        <p>Sự kiện yêu cầu không tồn tại hoặc không khả dụng.</p>
+      </section>
+    );
+  }
+
+  if (view.status === "error") {
+    return (
+      <section className="panel">
+        <h2>Không thể tải dữ liệu</h2>
+        <p className="error-message" role="alert">
+          {view.message}
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setView({ status: "loading" });
+            void loadData();
+          }}
+        >
+          Thử lại
+        </button>
+      </section>
+    );
+  }
+
+  const { data } = view;
+  const capacityPercent =
+    data.event.capacity > 0
+      ? Math.min(100, Math.round((data.allocatedQuantity / data.event.capacity) * 100))
+      : 0;
+
+  return (
+    <div className="ticket-stack">
+      <section className="panel ticket-summary">
+        <div className="ticket-header-row">
+          <div>
+            <h2>{data.event.title}</h2>
+            <p>
+              CLB: <strong>{data.event.club.name}</strong> · Địa điểm:{" "}
+              <strong>{data.event.location}</strong> · Trạng thái:{" "}
+              <span className="status-badge">{data.event.status}</span>
+            </p>
+            <p>
+              Bắt đầu sự kiện (+07:00):{" "}
+              <strong>{formatVietnamDateTime(data.event.eventStart)}</strong>
+            </p>
+          </div>
+          {data.event.status === "PUBLISHED" && (
+            <Link href={`/events/${encodeURIComponent(data.event.id)}/tickets`}>
+              Xem trang vé công khai
+            </Link>
+          )}
+        </div>
+
+        <div className="capacity-block" aria-label="Phân bổ sức chứa sự kiện">
+          <div className="capacity-labels">
+            <span>
+              Đã phân bổ: <strong>{data.allocatedQuantity}</strong> / {data.event.capacity} vé
+            </span>
+            <span>
+              Còn lại: <strong>{data.remainingCapacity}</strong> vé
+            </span>
+          </div>
+          <div
+            className="capacity-track"
+            role="progressbar"
+            aria-valuenow={data.allocatedQuantity}
+            aria-valuemin={0}
+            aria-valuemax={data.event.capacity}
+          >
+            <div className="capacity-fill" style={{ width: `${capacityPercent}%` }} />
+          </div>
+        </div>
+
+        {data.configurationLocked ? (
+          <div className="lock-banner lock-banner-locked" role="status">
+            <strong>Đã khóa cấu hình vé (BR-12):</strong> Mốc mở bán sớm nhất của sự kiện (
+            {data.earliestSalesStart ? formatVietnamDateTime(data.earliestSalesStart) : "—"} +07:00)
+            đã đến. Không thể thêm hoặc chỉnh sửa bất kỳ loại vé nào nữa.
+          </div>
+        ) : (
+          <div className="lock-banner lock-banner-open" role="status">
+            <strong>Đang mở cấu hình vé:</strong>{" "}
+            {data.earliestSalesStart
+              ? `Có thể thêm hoặc sửa loại vé trước mốc mở bán sớm nhất (${formatVietnamDateTime(data.earliestSalesStart)} +07:00).`
+              : "Chưa có loại vé nào. Hãy thêm ít nhất một loại vé có giờ mở bán trong tương lai."}
+          </div>
+        )}
+
+        {!data.publishReadiness.ready && (
+          <div className="readiness-box">
+            <strong>Điều kiện công bố (BR-12):</strong>
+            <ul>
+              {data.publishReadiness.reasons.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {statusNotice && (
+        <p className="success-message" role="status">
+          {statusNotice}
+        </p>
+      )}
+
+      {showForm && (
+        <section className="panel" aria-label={form.editingId ? "Sửa loại vé" : "Thêm loại vé"}>
+          <h2>{form.editingId ? "Chỉnh sửa loại vé" : "Thêm loại vé mới"}</h2>
+          <form className="ticket-form" onSubmit={handleSubmit} noValidate>
+            <div className="form-field">
+              <label htmlFor="tt-name">Tên loại vé</label>
+              <input
+                id="tt-name"
+                name="name"
+                type="text"
+                required
+                value={form.name}
+                disabled={isSubmitting}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+              {fieldErrors.name && (
+                <p className="error-message" role="alert">
+                  {fieldErrors.name}
+                </p>
+              )}
+            </div>
+
+            <div className="form-grid">
+              <div className="form-field">
+                <label htmlFor="tt-price">Giá vé (VND — 0 cho vé miễn phí)</label>
+                <input
+                  id="tt-price"
+                  name="priceVnd"
+                  type="number"
+                  min={0}
+                  step={1}
+                  required
+                  value={form.priceVnd}
+                  disabled={isSubmitting}
+                  onChange={(e) => setForm({ ...form, priceVnd: e.target.value })}
+                />
+                {fieldErrors.priceVnd && (
+                  <p className="error-message" role="alert">
+                    {fieldErrors.priceVnd}
+                  </p>
+                )}
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="tt-quantity">Số lượng vé</label>
+                <input
+                  id="tt-quantity"
+                  name="quantity"
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={form.quantity}
+                  disabled={isSubmitting}
+                  onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+                />
+                {fieldErrors.quantity && (
+                  <p className="error-message" role="alert">
+                    {fieldErrors.quantity}
+                  </p>
+                )}
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="tt-limit">Giới hạn mỗi tài khoản</label>
+                <input
+                  id="tt-limit"
+                  name="perAccountLimit"
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={form.perAccountLimit}
+                  disabled={isSubmitting}
+                  onChange={(e) => setForm({ ...form, perAccountLimit: e.target.value })}
+                />
+                {fieldErrors.perAccountLimit && (
+                  <p className="error-message" role="alert">
+                    {fieldErrors.perAccountLimit}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="form-grid">
+              <div className="form-field">
+                <label htmlFor="tt-sales-start">Giờ mở bán (+07:00)</label>
+                <input
+                  id="tt-sales-start"
+                  name="salesStart"
+                  type="datetime-local"
+                  required
+                  value={form.salesStart}
+                  disabled={isSubmitting}
+                  onChange={(e) => setForm({ ...form, salesStart: e.target.value })}
+                />
+                {fieldErrors.salesStart && (
+                  <p className="error-message" role="alert">
+                    {fieldErrors.salesStart}
+                  </p>
+                )}
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="tt-sales-end">Giờ đóng bán (+07:00, không sau giờ bắt đầu sự kiện)</label>
+                <input
+                  id="tt-sales-end"
+                  name="salesEnd"
+                  type="datetime-local"
+                  required
+                  value={form.salesEnd}
+                  disabled={isSubmitting}
+                  onChange={(e) => setForm({ ...form, salesEnd: e.target.value })}
+                />
+                {fieldErrors.salesEnd && (
+                  <p className="error-message" role="alert">
+                    {fieldErrors.salesEnd}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {submitError && (
+              <p className="error-message" role="alert">
+                {submitError}
+              </p>
+            )}
+
+            <div className="form-actions">
+              <button type="submit" disabled={isSubmitting}>
+                {isSubmitting ? "Đang lưu…" : form.editingId ? "Lưu thay đổi" : "Lưu loại vé"}
+              </button>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={closeForm}
+                disabled={isSubmitting}
+              >
+                Hủy
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <section className="panel">
+        <div className="ticket-header-row">
+          <h2>Danh sách loại vé ({data.ticketTypes.length})</h2>
+          <button
+            type="button"
+            disabled={data.configurationLocked}
+            onClick={() => openCreateForm(data)}
+          >
+            Thêm loại vé
+          </button>
+        </div>
+
+        {data.ticketTypes.length === 0 ? (
+          <div className="empty-state">
+            <h3>Chưa có loại vé nào</h3>
+            <p>Cần ít nhất một loại vé hợp lệ trước khi công bố sự kiện.</p>
+          </div>
+        ) : (
+          <div className="table-scroll">
+            <table className="ticket-table">
+              <thead>
+                <tr>
+                  <th scope="col">Loại vé</th>
+                  <th scope="col">Giá (VND)</th>
+                  <th scope="col">Số lượng / Còn lại</th>
+                  <th scope="col">Giới hạn / TK</th>
+                  <th scope="col">Thời gian bán (+07:00)</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.ticketTypes.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <strong>{item.name}</strong>
+                    </td>
+                    <td>{formatVnd(item.priceVnd)}</td>
+                    <td>
+                      {item.quantity} (còn {item.availableCount} · giữ {item.heldCount} · đã phát{" "}
+                      {item.issuedCount})
+                    </td>
+                    <td>{item.perAccountLimit}</td>
+                    <td>
+                      {formatVietnamDateTime(item.salesStart)} –{" "}
+                      {formatVietnamDateTime(item.salesEnd)}
+                    </td>
+                    <td>
+                      <span className="status-badge">{salesStateLabels[item.salesState]}</span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        disabled={data.configurationLocked}
+                        onClick={() => openEditForm(item)}
+                      >
+                        Sửa
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
