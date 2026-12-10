@@ -51,6 +51,7 @@ model User {
   reviewDecisions       ReviewDecision[]
   reservations          Reservation[]
   recordedRefunds       ExternalRefund[]
+  createdEvents         Event[]          @relation("CreatedEvents")
 
   @@map("users")
 }
@@ -169,12 +170,16 @@ model Event {
   capacity       Int
   poster         String
   status         EventStatus   @default(DRAFT)
+  createdById    String?       @map("created_by_id")
+  createdBy      User?         @relation("CreatedEvents", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   reviewRounds   ReviewRound[]
   ticketTypes    TicketType[]
 
   @@index([clubId, status])
   @@index([approvalUnitId, status])
   @@index([status, eventStart])
+  @@index([createdById])
   @@map("events")
 }
 
