@@ -346,6 +346,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
                   <th>Người gửi</th>
                   <th>Thời điểm gửi</th>
                   <th>Quyết định</th>
+                  <th>Thời điểm quyết định</th>
                   <th>Lý do / Mô tả</th>
                 </tr>
               </thead>
@@ -360,6 +361,11 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
                       {round.decision
                         ? REVIEW_OUTCOME_LABELS[round.decision.decision]
                         : "Đang chờ duyệt"}
+                    </td>
+                    <td>
+                      {round.decision
+                        ? formatDateTimeGmt7(round.decision.decidedAt)
+                        : "—"}
                     </td>
                     <td>{round.decision?.reason ?? "—"}</td>
                   </tr>

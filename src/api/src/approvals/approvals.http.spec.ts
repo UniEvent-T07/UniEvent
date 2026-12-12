@@ -213,6 +213,8 @@ describe('Approvals HTTP routes (Supertest)', () => {
       .send({ roundId: 'rr_1', decision: 'APPROVED' })
       .expect(200);
     expect(okRes.body.status).toBe(EventStatus.APPROVED);
+    expect(okRes.body.reviewRounds[0].decision.approverId).toBeUndefined();
+    expect(okRes.body.reviewRounds[0].decision.approver).toBeUndefined();
   });
 
   it('denies Approver reading unsubmitted Draft detail and history via HTTP (P1 #2)', async () => {

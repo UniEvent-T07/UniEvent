@@ -42,8 +42,6 @@ export type ReviewDecisionItem = {
   id: string;
   decision: ReviewOutcome;
   reason: string | null;
-  approverId: string;
-  approver: UserSummary;
   decidedAt: string;
 };
 
@@ -136,7 +134,6 @@ export type ReviewHistorySearchItem = {
   decision: ReviewOutcome;
   reason: string | null;
   decidedAt: string;
-  approver: UserSummary;
   roundId: string;
   roundNumber: number;
   submittedAt: string;

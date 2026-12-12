@@ -288,4 +288,104 @@ describe('ApprovalsService', () => {
       }),
     ).rejects.toThrow(ConflictException);
   });
+
+  it('omits deciding account from review detail, event history, and title-search payloads while preserving internal approverId on write (FR-F03-06, AC-F03-06.1, TC-F03-11)', async () => {
+    const decidedAt = new Date('2026-12-09T04:00:00.000Z');
+    const submittedAt = new Date('2026-12-09T02:00:00.000Z');
+    const decidedEvent = makeSubmittedEvent({
+      status: EventStatus.REJECTED,
+      reviewRounds: [
+        {
+          id: 'rr_1',
+          roundNumber: 1,
+          submittedById: 'usr_organiser_club_a',
+          submittedBy: {
+            id: 'usr_organiser_club_a',
+            code: 'usr_organiser_club_a',
+            displayName: 'Org A',
+          },
+          submittedAt,
+          decision: {
+            id: 'rd_1',
+            decision: ReviewOutcome.REJECTED,
+            reason: 'Venue unavailable.',
+            approverId: 'usr_approver_unit_a',
+            approver: {
+              id: 'usr_approver_unit_a',
+              code: 'usr_approver_unit_a',
+              displayName: 'Unit A Approver',
+            },
+            decidedAt,
+          },
+        },
+      ],
+    });
+
+    const prisma = {
+      event: {
+        findUnique: vi.fn().mockResolvedValue(decidedEvent),
+      },
+      reviewDecision: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'rd_1',
+            decision: ReviewOutcome.REJECTED,
+            reason: 'Venue unavailable.',
+            decidedAt,
+            approverId: 'usr_approver_unit_a',
+            approver: {
+              id: 'usr_approver_unit_a',
+              code: 'usr_approver_unit_a',
+              displayName: 'Unit A Approver',
+            },
+            reviewRound: {
+              id: 'rr_1',
+              roundNumber: 1,
+              submittedAt,
+              submittedBy: {
+                id: 'usr_organiser_club_a',
+                code: 'usr_organiser_club_a',
+                displayName: 'Org A',
+              },
+              event: {
+                id: 'evt_sub',
+                title: 'Submitted Event',
+                status: EventStatus.REJECTED,
+                club: { id: 'org_club_a', code: 'org_club_a', name: 'Club A' },
+                approvalUnit: { id: 'org_unit_a', code: 'org_unit_a', name: 'Unit A' },
+              },
+            },
+          },
+        ]),
+      },
+    } as unknown as PrismaService;
+
+    const service = new ApprovalsService(
+      prisma,
+      { record: vi.fn() } as unknown as AuditService,
+      { now: () => new Date('2026-12-10T00:00:00.000Z') } as ClockService,
+    );
+
+    const detail = await service.getReviewDetail(approverUnitA, 'evt_sub');
+    const history = await service.getEventReviewHistory(approverUnitA, 'evt_sub');
+    const search = await service.searchHistory(approverUnitA, 'Submitted');
+
+    for (const round of [detail.reviewRounds[0], history.reviewRounds[0]]) {
+      expect(round.approvalUnit.id).toBe('org_unit_a');
+      expect(round.decision).toEqual({
+        id: 'rd_1',
+        decision: ReviewOutcome.REJECTED,
+        reason: 'Venue unavailable.',
+        decidedAt: decidedAt.toISOString(),
+      });
+      expect('approverId' in (round.decision as Record<string, unknown>)).toBe(false);
+      expect('approver' in (round.decision as Record<string, unknown>)).toBe(false);
+    }
+
+    expect(search).toHaveLength(1);
+    expect(search[0].decidedAt).toBe(decidedAt.toISOString());
+    expect(search[0].approvalUnit.id).toBe('org_unit_a');
+    expect('approverId' in (search[0] as Record<string, unknown>)).toBe(false);
+    expect('approver' in (search[0] as Record<string, unknown>)).toBe(false);
+  });
 });

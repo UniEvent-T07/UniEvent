@@ -52,11 +52,7 @@ const eventDetailInclude = {
     orderBy: [{ roundNumber: 'asc' }, { id: 'asc' }],
     include: {
       submittedBy: { select: { id: true, code: true, displayName: true } },
-      decision: {
-        include: {
-          approver: { select: { id: true, code: true, displayName: true } },
-        },
-      },
+      decision: true,
     },
   },
 } satisfies Prisma.EventInclude;
@@ -159,8 +155,6 @@ function serializeOrganiserEvent(event: EventDetailPayload, now: Date) {
             id: round.decision.id,
             decision: round.decision.decision,
             reason: round.decision.reason,
-            approverId: round.decision.approverId,
-            approver: round.decision.approver,
             decidedAt: round.decision.decidedAt.toISOString(),
           }
         : null,

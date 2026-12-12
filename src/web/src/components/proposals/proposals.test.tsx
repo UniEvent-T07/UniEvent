@@ -728,8 +728,6 @@ describe("F02 Proposal components", () => {
             id: "rd_1",
             decision: "CHANGES_REQUESTED" as const,
             reason: "Add agenda",
-            approverId: "usr_approver_unit_a",
-            approver: { id: "usr_approver_unit_a", code: "usr_approver_unit_a", displayName: "Approver A" },
             decidedAt: "2026-12-01T11:00:00.000Z",
           },
         },
@@ -827,8 +825,6 @@ describe("F02 Proposal components", () => {
             id: "rd_1",
             decision: "CHANGES_REQUESTED" as const,
             reason: "Clarify venue",
-            approverId: "usr_approver_unit_a",
-            approver: { id: "usr_approver_unit_a", code: "usr_approver_unit_a", displayName: "Approver A" },
             decidedAt: "2026-12-01T11:00:00.000Z",
           },
         },
@@ -901,5 +897,105 @@ describe("F02 Proposal components", () => {
     expect(screen.getByRole("link", { name: "Xem trang công khai" }).getAttribute("href")).toBe(
       "/events/evt_approved",
     );
+  });
+
+  it("renders two-round decision history with unit and decision time in ProposalDetail (FR-F03-06, AC-F03-06.1, TC-F03-11)", async () => {
+    const twoRoundProposal = {
+      ...sampleProposal,
+      status: "APPROVED" as const,
+      reviewRounds: [
+        {
+          id: "rr_1",
+          roundNumber: 1,
+          submittedById: "usr_organiser_club_a",
+          submittedBy: sampleProposal.createdBy,
+          submittedAt: "2026-12-01T02:30:00.000Z", // 09:30 GMT+7
+          approvalUnit: sampleProposal.approvalUnit,
+          decision: {
+            id: "rd_1",
+            decision: "CHANGES_REQUESTED" as const,
+            reason: "Update seating plan.",
+            decidedAt: "2026-12-01T04:15:00.000Z", // 11:15 GMT+7
+          },
+        },
+        {
+          id: "rr_2",
+          roundNumber: 2,
+          submittedById: "usr_organiser_club_a",
+          submittedBy: sampleProposal.createdBy,
+          submittedAt: "2026-12-02T01:00:00.000Z", // 08:00 GMT+7
+          approvalUnit: sampleProposal.approvalUnit,
+          decision: {
+            id: "rd_2",
+            decision: "APPROVED" as const,
+            reason: null,
+            decidedAt: "2026-12-02T03:45:00.000Z", // 10:45 GMT+7
+          },
+        },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(twoRoundProposal)));
+
+    render(<ProposalDetail eventId="evt_draft" />);
+    expect(await screen.findByText("Thời điểm quyết định")).toBeTruthy();
+    expect(screen.getByText(/11:15/)).toBeTruthy();
+    expect(screen.getByText(/10:45/)).toBeTruthy();
+    expect(screen.getByText("Update seating plan.")).toBeTruthy();
+    expect(screen.getAllByText("Approval Unit A").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("displays requested changes in ProposalForm for CHANGES_REQUESTED, locks non-editable statuses on direct /edit navigation, and focuses first invalid field (UC-09 A1, SC-F02-01, TC-F02-11, TC-F03-07)", async () => {
+    const changesProposal = {
+      ...sampleProposal,
+      status: "CHANGES_REQUESTED" as const,
+      reviewRounds: [
+        {
+          id: "rr_1",
+          roundNumber: 1,
+          submittedById: "usr_organiser_club_a",
+          submittedBy: sampleProposal.createdBy,
+          submittedAt: "2026-12-01T02:30:00.000Z",
+          approvalUnit: sampleProposal.approvalUnit,
+          decision: {
+            id: "rd_1",
+            decision: "CHANGES_REQUESTED" as const,
+            reason: "Please clarify fire-safety exit capacity.",
+            decidedAt: "2026-12-01T04:15:00.000Z",
+          },
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json(changesProposal));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProposalForm eventId="evt_changes" />);
+    expect(await screen.findByText(/Please clarify fire-safety exit capacity\./)).toBeTruthy();
+
+    // Clear title and location -> Save focuses first invalid field (title)
+    const titleInput = screen.getByLabelText("Tiêu đề sự kiện") as HTMLInputElement;
+    const locationInput = screen.getByLabelText("Địa điểm") as HTMLInputElement;
+    fireEvent.change(titleInput, { target: { value: "   " } });
+    fireEvent.change(locationInput, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(document.activeElement).toBe(titleInput));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Direct /edit navigation on non-editable statuses renders read-only locked state without editable inputs or Save
+    for (const lockedStatus of ["SUBMITTED", "APPROVED", "REJECTED", "PUBLISHED"] as const) {
+      cleanup();
+      const lockedFetch = vi.fn().mockResolvedValueOnce(
+        Response.json({ ...sampleProposal, id: `evt_${lockedStatus}`, status: lockedStatus }),
+      );
+      vi.stubGlobal("fetch", lockedFetch);
+
+      render(<ProposalForm eventId={`evt_${lockedStatus}`} />);
+      expect(await screen.findByText(/không thể chỉnh sửa/i)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Lưu thay đổi" })).toBeNull();
+      expect(screen.queryByLabelText("Tiêu đề sự kiện")).toBeNull();
+      expect(
+        screen.getByRole("link", { name: "Quay lại chi tiết đề xuất" }).getAttribute("href"),
+      ).toBe(`/proposals/evt_${lockedStatus}`);
+    }
   });
 });

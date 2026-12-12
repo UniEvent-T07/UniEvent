@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ApiError,
+  EVENT_STATUS_LABELS,
   fetchApiJson,
+  formatDateTimeGmt7,
   fromDateTimeLocalInput,
   readPosterFile,
   toDateTimeLocalInput,
   type OrganiserClub,
   type ProposalItem,
 } from "../../lib/events-api";
+import { StatusBadge } from "../public-catalogue";
 
 type ProposalFormProps = {
   eventId?: string;
@@ -30,6 +33,29 @@ type SelectedPosterState =
   | { status: "reading"; seq: number }
   | { status: "ready"; dataUrl: string }
   | { status: "error"; error: string };
+
+const FIELD_ELEMENT_IDS: ReadonlyArray<readonly [string, string]> = [
+  ["clubId", "proposal-club"],
+  ["title", "proposal-title"],
+  ["description", "proposal-description"],
+  ["eventStart", "proposal-start"],
+  ["eventEnd", "proposal-end"],
+  ["location", "proposal-location"],
+  ["capacity", "proposal-capacity"],
+  ["poster", "proposal-poster"],
+];
+
+function focusFirstInvalidField(errors: Record<string, string>) {
+  for (const [key, elementId] of FIELD_ELEMENT_IDS) {
+    if (errors[key]) {
+      const el = document.getElementById(elementId);
+      if (el instanceof HTMLElement) {
+        el.focus();
+      }
+      return;
+    }
+  }
+}
 
 export default function ProposalForm({ eventId }: ProposalFormProps) {
   const router = useRouter();
@@ -342,6 +368,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     } = validateClient(effectivePoster, activePosterError);
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);
+      focusFirstInvalidField(errors);
       return;
     }
 
@@ -410,6 +437,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
       if (error instanceof ApiError) {
         if (Object.keys(error.fieldErrors).length > 0) {
           setFieldErrors(error.fieldErrors);
+          focusFirstInvalidField(error.fieldErrors);
         }
         setFormError(error.message);
       } else {
@@ -489,6 +517,48 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     );
   }
 
+  if (
+    isEdit &&
+    existing &&
+    existing.status !== "DRAFT" &&
+    existing.status !== "CHANGES_REQUESTED"
+  ) {
+    return (
+      <div className="panel stack">
+        <div className="toolbar">
+          <div className="stack">
+            <p className="muted-meta">
+              CLB: <strong>{existing.club.name}</strong> · Tuyến duyệt gốc:{" "}
+              <strong>{existing.approvalUnit.name}</strong>
+            </p>
+            <h1>{existing.title}</h1>
+          </div>
+          <StatusBadge status={existing.status} />
+        </div>
+        <p className="error-message" role="alert">
+          Đề xuất ở trạng thái &ldquo;{EVENT_STATUS_LABELS[existing.status]}&rdquo;
+          không thể chỉnh sửa.
+        </p>
+        <div>
+          <Link className="button-link" href={`/proposals/${existing.id}`}>
+            Quay lại chi tiết đề xuất
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const latestChangesRequestedRound =
+    isEdit && existing && existing.status === "CHANGES_REQUESTED"
+      ? [...existing.reviewRounds]
+          .reverse()
+          .find(
+            (round) =>
+              round.decision?.decision === "CHANGES_REQUESTED" &&
+              Boolean(round.decision.reason),
+          ) ?? null
+      : null;
+
   const selectedClubObj = clubs.find((c) => c.id === clubId);
   const isReadingPoster = selectedPoster.status === "reading";
 
@@ -525,11 +595,25 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
         </div>
       ) : (
         existing && (
-          <div className="field-group">
+          <div className="field-group stack">
             <p className="muted-meta">
               CLB: <strong>{existing.club.name}</strong> · Tuyến duyệt gốc:{" "}
               <strong>{existing.approvalUnit.name}</strong>
             </p>
+            {latestChangesRequestedRound?.decision && (
+              <div
+                className="decision-box stack"
+                role="region"
+                aria-label="Yêu cầu chỉnh sửa từ đơn vị duyệt"
+              >
+                <p className="muted-meta">
+                  Yêu cầu chỉnh sửa vòng {latestChangesRequestedRound.roundNumber} ·{" "}
+                  {latestChangesRequestedRound.approvalUnit.name} ·{" "}
+                  {formatDateTimeGmt7(latestChangesRequestedRound.decision.decidedAt)}
+                </p>
+                <p>{latestChangesRequestedRound.decision.reason}</p>
+              </div>
+            )}
           </div>
         )
       )}

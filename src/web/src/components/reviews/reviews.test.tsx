@@ -103,8 +103,6 @@ describe("F03 Review components", () => {
             id: "rd_1",
             decision: "APPROVED" as const,
             reason: null,
-            approverId: "usr_approver_other",
-            approver: { id: "usr_approver_other", code: "usr_approver_other", displayName: "Other Approver" },
             decidedAt: "2026-12-01T11:00:00.000Z",
           },
         },
@@ -465,7 +463,6 @@ describe("F03 Review components", () => {
       decision: "REJECTED" as const,
       reason: "Incomplete budget",
       decidedAt: "2026-12-02T09:00:00.000Z",
-      approver: { id: "usr_approver_unit_a", code: "usr_approver_unit_a", displayName: "Approver A" },
       roundId: "rr_hist_1",
       roundNumber: 1,
       submittedAt: "2026-12-01T09:00:00.000Z",
@@ -496,5 +493,60 @@ describe("F03 Review components", () => {
     fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(await screen.findByText("Annual Robotics Expo")).toBeTruthy();
     expect(screen.getByText("Incomplete budget")).toBeTruthy();
+  });
+
+  it("renders two-round decision history with unit and decision time in ReviewDetail and focuses reason on validation failure (FR-F03-06, AC-F03-06.1, TC-F03-08, TC-F03-11)", async () => {
+    const twoRoundReview = {
+      ...sampleReviewDetail,
+      status: "APPROVED" as const,
+      currentPendingRound: null,
+      reviewRounds: [
+        {
+          id: "rr_1",
+          roundNumber: 1,
+          submittedById: "usr_organiser_club_a",
+          submittedBy: sampleReviewDetail.currentPendingRound.submittedBy,
+          submittedAt: "2026-12-01T02:30:00.000Z", // 09:30 GMT+7
+          approvalUnit: sampleUnit,
+          decision: {
+            id: "rd_1",
+            decision: "CHANGES_REQUESTED" as const,
+            reason: "Revise capacity table.",
+            decidedAt: "2026-12-01T04:15:00.000Z", // 11:15 GMT+7
+          },
+        },
+        {
+          id: "rr_2",
+          roundNumber: 2,
+          submittedById: "usr_organiser_club_a",
+          submittedBy: sampleReviewDetail.currentPendingRound.submittedBy,
+          submittedAt: "2026-12-02T01:00:00.000Z", // 08:00 GMT+7
+          approvalUnit: sampleUnit,
+          decision: {
+            id: "rd_2",
+            decision: "APPROVED" as const,
+            reason: null,
+            decidedAt: "2026-12-02T03:45:00.000Z", // 10:45 GMT+7
+          },
+        },
+      ],
+    };
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(twoRoundReview)));
+    render(<ReviewDetail eventId="evt_submitted" />);
+    expect(await screen.findByText("Đơn vị duyệt")).toBeTruthy();
+    expect(screen.getByText("Thời điểm quyết định")).toBeTruthy();
+    expect(screen.getByText(/11:15/)).toBeTruthy();
+    expect(screen.getByText(/10:45/)).toBeTruthy();
+    expect(screen.getByText("Revise capacity table.")).toBeTruthy();
+    expect(screen.getAllByText("Approval Unit A").length).toBeGreaterThanOrEqual(2);
+
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(sampleReviewDetail)));
+    render(<ReviewDetail eventId="evt_submitted" />);
+    const rejectBtn = await screen.findByRole("button", { name: "Từ chối" });
+    const reasonTextarea = screen.getByLabelText(/Lý do từ chối/) as HTMLTextAreaElement;
+    fireEvent.click(rejectBtn);
+    await waitFor(() => expect(document.activeElement).toBe(reasonTextarea));
   });
 });

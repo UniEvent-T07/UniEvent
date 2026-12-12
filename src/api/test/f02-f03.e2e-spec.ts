@@ -758,7 +758,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         .expect(200);
       expect(approvedRes.body.status).toBe(EventStatus.APPROVED);
 
-      // Both permitted readers view complete 2-round history (TC-F03-11)
+      // Both permitted readers view complete 2-round history while deciding account stays internal (TC-F03-11)
       const orgHistory = await api()
         .get(`/api/proposals/${eventId}/history`)
         .set('Cookie', org1Cookie)
@@ -769,6 +769,31 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         .set('Cookie', appACookie)
         .expect(200);
       expect(appHistory.body.reviewRounds).toHaveLength(2);
+      for (const payload of [orgHistory.body, appHistory.body, approvedRes.body]) {
+        for (const r of payload.reviewRounds as Array<{
+          approvalUnit: { id: string };
+          decision: Record<string, unknown>;
+        }>) {
+          expect(r.approvalUnit.id).toBe('org_unit_a');
+          expect(typeof r.decision.decidedAt).toBe('string');
+          expect(r.decision.approverId).toBeUndefined();
+          expect(r.decision.approver).toBeUndefined();
+        }
+      }
+      const internalDecisions = await prisma.reviewDecision.findMany({
+        where: { reviewRound: { eventId } },
+        include: { reviewRound: { select: { roundNumber: true } } },
+        orderBy: { reviewRound: { roundNumber: 'asc' } },
+      });
+      expect(
+        internalDecisions.map((d) => ({
+          roundNumber: d.reviewRound.roundNumber,
+          approverId: d.approverId,
+        })),
+      ).toEqual([
+        { roundNumber: 1, approverId: 'usr_approver_unit_a' },
+        { roundNumber: 2, approverId: appA2.code },
+      ]);
 
       // History search by title scoped to unit A: two decided rounds for one Event + non-matching empty search + wrong-unit isolation (TC-F03-13, TC-F03-14)
       const round1DecisionId: string = approvedRes.body.reviewRounds[0].decision.id;
@@ -797,6 +822,13 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       expect(foundItems.every((item) => item.eventTitle === uniqueTitle)).toBe(true);
       expect(foundItems.every((item) => item.club.id === 'org_club_a')).toBe(true);
       expect(foundItems.every((item) => item.approvalUnit.id === 'org_unit_a')).toBe(true);
+      expect(
+        foundItems.every(
+          (item) =>
+            !('approver' in (item as Record<string, unknown>)) &&
+            !('approverId' in (item as Record<string, unknown>)),
+        ),
+      ).toBe(true);
       expect(
         foundItems
           .map((item) => ({

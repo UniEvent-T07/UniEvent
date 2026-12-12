@@ -47,11 +47,7 @@ const reviewDetailInclude = {
     orderBy: [{ roundNumber: 'asc' }, { id: 'asc' }],
     include: {
       submittedBy: { select: { id: true, code: true, displayName: true } },
-      decision: {
-        include: {
-          approver: { select: { id: true, code: true, displayName: true } },
-        },
-      },
+      decision: true,
     },
   },
 } satisfies Prisma.EventInclude;
@@ -78,8 +74,6 @@ function serializeReviewDetail(
           id: round.decision.id,
           decision: round.decision.decision,
           reason: round.decision.reason,
-          approverId: round.decision.approverId,
-          approver: round.decision.approver,
           decidedAt: round.decision.decidedAt.toISOString(),
         }
       : null,
@@ -246,7 +240,6 @@ export class ApprovalsService {
         },
       },
       include: {
-        approver: { select: { id: true, code: true, displayName: true } },
         reviewRound: {
           include: {
             submittedBy: { select: { id: true, code: true, displayName: true } },
@@ -270,7 +263,6 @@ export class ApprovalsService {
       decision: entry.decision,
       reason: entry.reason,
       decidedAt: entry.decidedAt.toISOString(),
-      approver: entry.approver,
       roundId: entry.reviewRound.id,
       roundNumber: entry.reviewRound.roundNumber,
       submittedAt: entry.reviewRound.submittedAt.toISOString(),

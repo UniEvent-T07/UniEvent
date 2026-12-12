@@ -619,4 +619,103 @@ describe('ProposalsService', () => {
       service.updateDraft(organiserUser, 'evt_1', { location: 'New Hall' }),
     ).rejects.toThrow(ConflictException);
   });
+
+  it('returns decision type, unit, time, and reason while omitting deciding account from Organiser payloads (FR-F03-06, AC-F03-06.1, TC-F03-11)', async () => {
+    const round1SubmittedAt = new Date('2026-12-09T02:00:00.000Z');
+    const round1DecidedAt = new Date('2026-12-09T03:30:00.000Z');
+    const round2SubmittedAt = new Date('2026-12-09T05:00:00.000Z');
+    const round2DecidedAt = new Date('2026-12-09T06:15:00.000Z');
+
+    const eventWithTwoRounds = makeBaseEvent({
+      status: EventStatus.APPROVED,
+      reviewRounds: [
+        {
+          id: 'rr_1',
+          roundNumber: 1,
+          submittedById: 'usr_organiser_club_a',
+          submittedBy: {
+            id: 'usr_organiser_club_a',
+            code: 'usr_organiser_club_a',
+            displayName: 'Club A Organiser',
+          },
+          submittedAt: round1SubmittedAt,
+          decision: {
+            id: 'rd_1',
+            decision: ReviewOutcome.CHANGES_REQUESTED,
+            reason: 'Update capacity plan.',
+            approverId: 'usr_approver_unit_a',
+            approver: {
+              id: 'usr_approver_unit_a',
+              code: 'usr_approver_unit_a',
+              displayName: 'Approver A',
+            },
+            decidedAt: round1DecidedAt,
+          },
+        },
+        {
+          id: 'rr_2',
+          roundNumber: 2,
+          submittedById: 'usr_organiser_club_a',
+          submittedBy: {
+            id: 'usr_organiser_club_a',
+            code: 'usr_organiser_club_a',
+            displayName: 'Club A Organiser',
+          },
+          submittedAt: round2SubmittedAt,
+          decision: {
+            id: 'rd_2',
+            decision: ReviewOutcome.APPROVED,
+            reason: null,
+            approverId: 'usr_approver_unit_a_2',
+            approver: {
+              id: 'usr_approver_unit_a_2',
+              code: 'usr_approver_unit_a_2',
+              displayName: 'Approver A2',
+            },
+            decidedAt: round2DecidedAt,
+          },
+        },
+      ],
+    });
+
+    const prisma = {
+      event: {
+        findUnique: vi.fn().mockResolvedValue(eventWithTwoRounds),
+        findMany: vi.fn().mockResolvedValue([eventWithTwoRounds]),
+      },
+    } as unknown as PrismaService;
+
+    const service = new ProposalsService(
+      prisma,
+      { record: vi.fn() } as unknown as AuditService,
+      { now: () => new Date('2026-12-10T00:00:00.000Z') } as ClockService,
+    );
+
+    const detail = await service.getProposal(organiserUser, 'evt_1');
+    const history = await service.getProposalHistory(organiserUser, 'evt_1');
+    const list = await service.listProposals(organiserUser);
+
+    for (const rounds of [detail.reviewRounds, history.reviewRounds, list[0].reviewRounds]) {
+      expect(rounds).toHaveLength(2);
+      expect(rounds[0].approvalUnit.id).toBe('org_unit_a');
+      expect(rounds[0].decision).toEqual({
+        id: 'rd_1',
+        decision: ReviewOutcome.CHANGES_REQUESTED,
+        reason: 'Update capacity plan.',
+        decidedAt: round1DecidedAt.toISOString(),
+      });
+      expect('approverId' in (rounds[0].decision as Record<string, unknown>)).toBe(false);
+      expect('approver' in (rounds[0].decision as Record<string, unknown>)).toBe(false);
+
+      expect(rounds[1].approvalUnit.id).toBe('org_unit_a');
+      expect(rounds[1].decision).toEqual({
+        id: 'rd_2',
+        decision: ReviewOutcome.APPROVED,
+        reason: null,
+        decidedAt: round2DecidedAt.toISOString(),
+      });
+      expect('approverId' in (rounds[1].decision as Record<string, unknown>)).toBe(false);
+      expect('approver' in (rounds[1].decision as Record<string, unknown>)).toBe(false);
+    }
+  });
 });

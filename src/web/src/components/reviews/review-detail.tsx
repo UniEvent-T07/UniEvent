@@ -33,6 +33,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
   const [isConflictReload, setIsConflictReload] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
   const lastDecisionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const reasonInputRef = useRef<HTMLTextAreaElement | null>(null);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const statusBannerRef = useRef<HTMLParagraphElement | null>(null);
   const conflictReloadRef = useRef(false);
@@ -129,6 +130,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
           ? "Vui lòng nhập lý do từ chối."
           : "Vui lòng nhập mô tả cần chỉnh sửa.",
       );
+      reasonInputRef.current?.focus();
       return;
     }
     setReasonError("");
@@ -183,6 +185,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
         setPendingAction(null);
         if (error.fieldErrors.reason) {
           setReasonError(error.fieldErrors.reason);
+          reasonInputRef.current?.focus();
         }
         setSubmitError(error.message);
       } else {
@@ -331,6 +334,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 Lý do từ chối hoặc mô tả yêu cầu chỉnh sửa
               </label>
               <textarea
+                ref={reasonInputRef}
                 id="review-reason"
                 name="reason"
                 rows={3}
@@ -425,9 +429,11 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
               <thead>
                 <tr>
                   <th>Vòng</th>
+                  <th>Đơn vị duyệt</th>
                   <th>Người gửi</th>
                   <th>Thời điểm gửi</th>
                   <th>Quyết định</th>
+                  <th>Thời điểm quyết định</th>
                   <th>Lý do / Mô tả</th>
                 </tr>
               </thead>
@@ -435,12 +441,18 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 {detail.reviewRounds.map((round) => (
                   <tr key={round.id}>
                     <td>{round.roundNumber}</td>
+                    <td>{round.approvalUnit.name}</td>
                     <td>{round.submittedBy.displayName}</td>
                     <td>{formatDateTimeGmt7(round.submittedAt)}</td>
                     <td>
                       {round.decision
                         ? REVIEW_OUTCOME_LABELS[round.decision.decision]
                         : "Đang chờ duyệt"}
+                    </td>
+                    <td>
+                      {round.decision
+                        ? formatDateTimeGmt7(round.decision.decidedAt)
+                        : "—"}
                     </td>
                     <td>{round.decision?.reason ?? "—"}</td>
                   </tr>
