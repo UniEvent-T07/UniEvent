@@ -252,6 +252,17 @@ describe('F04 Ticket Type Configuration (e2e — TC-F04-01 to TC-F04-09)', () =>
         .set('Origin', WEB_ORIGIN)
         .send({ name: 'Renamed At Lock' })
         .expect(409);
+      // DT-F04-01 R2 wins over invalid fields for either operation.
+      const invalidEdit = await client()
+        .patch(`/api/organiser/events/${event.id}/ticket-types/${ttId}`)
+        .set('Cookie', cookie).set('Origin', WEB_ORIGIN)
+        .send({ name: '   ', priceVnd: -1 }).expect(409);
+      expect(invalidEdit.body.code).toBe('CONFIGURATION_LOCKED');
+      const invalidAdd = await client()
+        .post(`/api/organiser/events/${event.id}/ticket-types`)
+        .set('Cookie', cookie).set('Origin', WEB_ORIGIN)
+        .send({}).expect(409);
+      expect(invalidAdd.body.code).toBe('CONFIGURATION_LOCKED');
       expect(editAtLock.body.code).toBe('CONFIGURATION_LOCKED');
 
       const addAtLock = await client()

@@ -279,10 +279,9 @@ export class TicketTypesService {
 
       this.assertOrganiserCanManageEvent(user, event);
 
-      const validated = validateTicketTypeInput(payload, event.eventStart);
       const now = this.clock.now();
-
       assertEventBeforeConfigurationLock(event.ticketTypes, now);
+      const validated = validateTicketTypeInput(payload, event.eventStart);
 
       const resultingTypes = [...event.ticketTypes, validated];
       assertEarliestSalesStartInFuture(resultingTypes, now);
@@ -392,10 +391,9 @@ export class TicketTypesService {
         salesEnd: payload.salesEnd !== undefined ? payload.salesEnd : existing.salesEnd,
       };
 
-      const validated = validateTicketTypeInput(mergedPayload, event.eventStart);
       const now = this.clock.now();
-
       assertEventBeforeConfigurationLock(event.ticketTypes, now);
+      const validated = validateTicketTypeInput(mergedPayload, event.eventStart);
 
       const resultingTypes = event.ticketTypes.map((tt) =>
         tt.id === ticketTypeId ? { ...tt, ...validated } : tt,

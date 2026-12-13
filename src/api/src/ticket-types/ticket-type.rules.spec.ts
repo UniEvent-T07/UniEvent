@@ -17,6 +17,16 @@ describe('F04 ticket-type domain rules (BR-12, ADR-002)', () => {
   const validEnd = '2026-12-14T10:00:00.000Z';
 
   describe('validateTicketTypeInput', () => {
+    it.each([
+      { priceVnd: 2147483648 }, { quantity: 2147483648 }, { perAccountLimit: 2147483648 },
+      { salesStart: '2026-12-12T10:00:00' },
+      { salesStart: '2026-02-30T10:00:00Z' },
+    ])('rejects invalid API boundary %j', (overrides) => {
+      expect(() => validateTicketTypeInput({
+        name: 'Standard', priceVnd: 0, quantity: 1, perAccountLimit: 1,
+        salesStart: validStart, salesEnd: validEnd, ...overrides,
+      }, eventStart)).toThrow();
+    });
     it('accepts free (0 VND) and paid boundary values including salesEnd === eventStart', () => {
       const free = validateTicketTypeInput(
         {
@@ -201,6 +211,14 @@ describe('F04 ticket-type domain rules (BR-12, ADR-002)', () => {
   });
 
   describe('validateTicketTypesForPublication', () => {
+    it.each(['', '   ', undefined])('rejects unpublished ticket configuration with blank name %s', (name) => {
+      const result = validateTicketTypesForPublication({ capacity: 100, eventStart }, [{
+        name, priceVnd: 0, quantity: 1, perAccountLimit: 1,
+        salesStart: now, salesEnd: eventStart,
+      }]);
+      expect(result.ready).toBe(false);
+      expect(result.reasons.join(' ')).toMatch(/name/i);
+    });
     it('requires at least one valid ticket type and permits publication after Configuration Lock', () => {
       expect(
         validateTicketTypesForPublication({ capacity: 100, eventStart }, []).ready,

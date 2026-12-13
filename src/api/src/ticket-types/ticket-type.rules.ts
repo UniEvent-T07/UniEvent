@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { ReservationStatus } from '../../generated/prisma/client.js';
 
+import { parseStrictIsoDate } from '../events/event-validation.js';
+
 export interface TicketTypeInputPayload {
   name: unknown;
   priceVnd: unknown;
@@ -57,21 +59,10 @@ function parseSafeInteger(value: unknown): number | null {
   if (typeof value !== 'number' || !Number.isInteger(value)) {
     return null;
   }
-  if (!Number.isSafeInteger(value)) {
+  if (!Number.isSafeInteger(value) || value > 2_147_483_647) {
     return null;
   }
   return value;
-}
-
-function parseIsoDate(value: unknown): Date | null {
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value;
-  }
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    return null;
-  }
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 export function validateTicketTypeInput(
@@ -102,12 +93,12 @@ export function validateTicketTypeInput(
     fieldErrors.perAccountLimit = 'Per-account limit must be a positive integer.';
   }
 
-  const salesStart = parseIsoDate(payload.salesStart);
+  const salesStart = parseStrictIsoDate(payload.salesStart);
   if (!salesStart) {
     fieldErrors.salesStart = 'Sales start must be a valid ISO-8601 date-time.';
   }
 
-  const salesEnd = parseIsoDate(payload.salesEnd);
+  const salesEnd = parseStrictIsoDate(payload.salesEnd);
   if (!salesEnd) {
     fieldErrors.salesEnd = 'Sales end must be a valid ISO-8601 date-time.';
   }
@@ -298,6 +289,9 @@ export function validateTicketTypesForPublication(
 
   let totalQuantity = 0;
   for (const tt of ticketTypes) {
+    if (typeof tt.name !== 'string' || tt.name.trim().length === 0) {
+      reasons.push('Ticket type name must not be blank.');
+    }
     if (tt.priceVnd < 0 || !Number.isInteger(tt.priceVnd)) {
       reasons.push(`Ticket type "${tt.name ?? tt.id ?? 'unknown'}" has an invalid VND price.`);
     }
