@@ -1,11 +1,14 @@
+import PublicCatalogue from "@/components/public-catalogue";
+import { Catalogue } from "./_unievent/public";
+import { PublicEventSource } from "./_unievent/shell";
+
 export default function Home() {
   return (
-    <>
-      <h1>Danh sách sự kiện công khai</h1>
-      <div className="panel empty-state">
-        <h2>Chưa có sự kiện công khai</h2>
-        <p>Các sự kiện đã công bố sẽ xuất hiện tại đây.</p>
+    <PublicEventSource sample={<Catalogue />}>
+      <div className="stack">
+        <h1>Danh sách sự kiện công khai</h1>
+        <PublicCatalogue />
       </div>
-    </>
+    </PublicEventSource>
   );
 }

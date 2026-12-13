@@ -485,9 +485,9 @@ describe('F04 Ticket Type Configuration (e2e — TC-F04-01 to TC-F04-09)', () =>
       requestA: () => Promise<request.Response>,
       requestB: () => Promise<request.Response>,
     ) {
-      let firstEntered!: () => void;
+      let firstEntered!: (pid: number) => void;
       let releaseFirst!: () => void;
-      const enteredPromise = new Promise<void>((resolve) => {
+      const enteredPromise = new Promise<number>((resolve) => {
         firstEntered = resolve;
       });
       const releasePromise = new Promise<void>((resolve) => {
@@ -495,23 +495,47 @@ describe('F04 Ticket Type Configuration (e2e — TC-F04-01 to TC-F04-09)', () =>
       });
       let lockCalls = 0;
 
-      txHookImpl = async (_op, lockedEventId) => {
+      txHookImpl = async (_op, lockedEventId, tx) => {
         if (lockedEventId !== eventId) return;
         lockCalls += 1;
         if (lockCalls === 1) {
-          firstEntered();
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          firstEntered(holder.pid);
           await releasePromise;
         }
       };
 
-      const pA = requestA();
-      await enteredPromise;
-      const pB = requestB();
-      // Give B time to queue on PostgreSQL FOR UPDATE row lock
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      releaseFirst();
+      // Supertest sends only when its thenable is consumed.
+      const pA = Promise.resolve(requestA());
+      const holderPid = await Promise.race([
+        enteredPromise,
+        pA.then((response) => {
+          throw new Error(`First writer returned ${response.status} before reaching the lock hook`);
+        }),
+      ]);
+      const pB = Promise.resolve(requestB());
+      let blocked = false;
+      try {
+        const deadline = Date.now() + 2500;
+        while (Date.now() < deadline) {
+          const waiters = await prisma.$queryRaw<{ pid: number }[]>`
+            SELECT pid FROM pg_stat_activity
+            WHERE datname = current_database()
+              AND wait_event_type = 'Lock'
+              AND ${holderPid} = ANY(pg_blocking_pids(pid))
+          `;
+          if (waiters.length > 0) {
+            blocked = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      } finally {
+        releaseFirst();
+      }
 
       const [resA, resB] = await Promise.all([pA, pB]);
+      expect(blocked).toBe(true);
       expect(lockCalls).toBe(2);
       return [resA, resB] as const;
     }

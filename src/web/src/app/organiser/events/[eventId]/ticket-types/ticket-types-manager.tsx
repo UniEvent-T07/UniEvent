@@ -292,6 +292,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
               <strong>{formatVietnamDateTime(data.event.eventStart)}</strong>
             </p>
           </div>
+          <Link href={`/proposals/${encodeURIComponent(data.event.id)}`}>
+            Quay lại đề xuất
+          </Link>
           {data.event.status === "PUBLISHED" && (
             <Link href={`/events/${encodeURIComponent(data.event.id)}/tickets`}>
               Xem trang vé công khai

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { PublicHeader, UniEventProvider } from "./_unievent/shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -12,18 +12,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="vi">
       <body>
-        <header className="site-header">
-          <nav aria-label="Điều hướng chính" className="site-nav">
-            <Link className="site-name" href="/">UniEvent</Link>
-            <div className="nav-links">
-              {process.env.NODE_ENV !== "production" && (
-                <Link href="/dev-login">Đăng nhập thử</Link>
-              )}
-              <Link href="/me">Tài khoản</Link>
-            </div>
-          </nav>
-        </header>
-        <main className="page" id="main-content">{children}</main>
+        <UniEventProvider>
+          <a className="skip-link" href="#main-content">Đến nội dung chính</a>
+          <PublicHeader />
+          <main className="page" id="main-content" tabIndex={-1}>{children}</main>
+        </UniEventProvider>
       </body>
     </html>
   );
