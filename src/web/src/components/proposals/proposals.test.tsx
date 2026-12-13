@@ -883,6 +883,8 @@ describe("F02 Proposal components", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ProposalDetail eventId="evt_approved" />);
+    const manage = await screen.findByRole("link", { name: "Quản lý loại vé" });
+    expect(manage.getAttribute("href")).toBe("/organiser/events/evt_approved/ticket-types");
     const publishBtn = await screen.findByRole("button", { name: "Công bố sự kiện" });
     fireEvent.click(publishBtn);
 

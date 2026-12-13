@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { EventsSharedModule } from './events/events-shared.module.js';
 import { PrismaModule } from './prisma.module.js';
 import { ProposalsModule } from './proposals/proposals.module.js';
+import { TicketTypesModule } from './ticket-types/ticket-types.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ProposalsModule } from './proposals/proposals.module.js';
     AuthModule,
     ProposalsModule,
     ApprovalsModule,
+    TicketTypesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

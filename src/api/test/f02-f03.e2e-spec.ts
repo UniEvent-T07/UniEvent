@@ -188,6 +188,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         where: { id: { in: roundIds } },
       });
     }
+    await prisma.allocation.deleteMany({ where: { ticketType: { eventId: { in: eventIds } } } });
     await prisma.ticketType.deleteMany({ where: { eventId: { in: eventIds } } });
     await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
   }
@@ -648,30 +649,26 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         .set('Cookie', org1Cookie)
         .expect(409);
 
-      await prisma.ticketType.createMany({
-        data: [
-          {
-            id: `tt_e2e_free_${randomUUID()}`,
-            eventId,
-            name: 'Free Ticket',
-            priceVnd: 0,
-            quantity: 20,
+      // Configure via F04 so F03 review and F02 publishing exercise the same ticket data.
+      for (const ticket of [
+        { name: 'Free Ticket', priceVnd: 0, quantity: 20, hours: 48 },
+        { name: 'Standard Ticket', priceVnd: 50_000, quantity: 30, hours: 72 },
+      ]) {
+        await api()
+          .post(`/api/organiser/events/${eventId}/ticket-types`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', org1Cookie)
+          .send({
+            name: ticket.name,
+            priceVnd: ticket.priceVnd,
+            quantity: ticket.quantity,
             perAccountLimit: 2,
-            salesStart: new Date(t0 + 24 * 3_600_000),
-            salesEnd: new Date(t0 + 48 * 3_600_000),
-          },
-          {
-            id: `tt_e2e_std_${randomUUID()}`,
-            eventId,
-            name: 'Standard Ticket',
-            priceVnd: 50_000,
-            quantity: 30,
-            perAccountLimit: 2,
-            salesStart: new Date(t0 + 24 * 3_600_000),
-            salesEnd: new Date(t0 + 72 * 3_600_000),
-          },
-        ],
-      });
+            salesStart: new Date(t0 + 24 * 3_600_000).toISOString(),
+            salesEnd: new Date(t0 + ticket.hours * 3_600_000).toISOString(),
+          })
+          .expect(201);
+      }
+      await api().get(`/api/events/${eventId}/ticket-types`).expect(404);
 
       // Approver detail shows configured tickets (TC-F03-03)
       const detailWithTickets = await api()
@@ -934,6 +931,19 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       expect(pubDetail.body.title).toBe(uniqueTitle);
       expect(pubDetail.body.reviewRounds).toBeUndefined();
       expect(pubDetail.body.ticketTypes).toHaveLength(2);
+      const publicTypes = await api().get(`/api/events/${eventId}/ticket-types`).expect(200);
+      expect(publicTypes.body.ticketTypes).toHaveLength(2);
+      for (const ticket of pubDetail.body.ticketTypes as Array<{
+        id: string;
+        priceVnd: number;
+        availableCount: number;
+      }>) {
+        expect(publicTypes.body.ticketTypes).toContainEqual(expect.objectContaining({
+          id: ticket.id,
+          priceVnd: ticket.priceVnd,
+          availableCount: ticket.availableCount,
+        }));
+      }
 
       // TC-F02-12: Use the database clock precision and retain the coarse controls.
       const tLockMs = t0 + 24 * 3_600_000;
