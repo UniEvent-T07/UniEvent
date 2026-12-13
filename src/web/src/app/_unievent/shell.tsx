@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { authHref, authReturnTarget } from "./auth-links";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { roleLabels, scopeLabels } from "../role-assignment";
 import { createFixtures, fixtureMode, hasRole } from "./fixtures";
@@ -191,6 +192,15 @@ export function signInDestination(session: Session) {
   return "/me";
 }
 
+export function HeaderLogin() {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const next = pathname === "/register" || pathname === "/login"
+    ? params.get("next")
+    : pathname + (params.size ? "?" + params.toString() : "");
+  return <Link href={authHref("/login", authReturnTarget(next))}>Đăng nhập</Link>;
+}
+
 export function PublicHeader() {
   const { auth } = useUniEvent();
   return <header className="site-header">
@@ -201,7 +211,7 @@ export function PublicHeader() {
         {auth.state === "ready" ? <>
           {roleLinks(auth.session).length > 0 && <Link href={roleLinks(auth.session)[0].href}>Khu vực làm việc</Link>}
           <Link href="/me">Tài khoản</Link>
-        </> : <Link href="/login">Đăng nhập</Link>}
+        </> : <Suspense fallback={<span>Đăng nhập</span>}><HeaderLogin /></Suspense>}
       </div>
     </nav>
   </header>;

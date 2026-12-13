@@ -33,16 +33,19 @@ function isoVietnam(value?: string) {
   return localDate(value) + seconds + "+07:00";
 }
 
-function csvFor(data: Fixtures, eventId: string) {
+export function csvFor(data: Fixtures, eventId: string) {
   const event = data.events.find((item) => item.id === eventId);
   if (!event) throw new Error("Không tìm thấy sự kiện.");
   const header = "ticket_id,event_title,ticket_type,attendee_name,attendee_email,payment_status,issued_at,check_in_at,check_out_at,attendance_state";
   const rows = reportingRows(data, eventId).map(({ order, ticket }) => {
+    if (order.amount < 0 || (order.amount > 0) !== Boolean(order.confirmedAt)) {
+      throw new Error("Giá vé và xác nhận thanh toán không khớp.");
+    }
     const attendee = data.accounts.find((account) => account.id === order.attendeeId);
     const type = event.tickets.find((item) => item.id === order.ticketTypeId);
     return [ticket.id, event.title, type?.name ?? "", attendee?.displayName ?? "", attendee?.email ?? "",
-      order.confirmedAt ? "CONFIRMED" : "FREE", isoVietnam(ticket.issuedAt), isoVietnam(ticket.checkIn),
-      isoVietnam(ticket.checkOut), ticket.checkOut ? "CHECKED_OUT" : ticket.checkIn ? "CHECKED_IN" : "NOT_CHECKED_IN",
+      order.amount > 0 ? "PAID" : "FREE", isoVietnam(ticket.issuedAt), isoVietnam(ticket.checkIn),
+      isoVietnam(ticket.checkOut), ticket.checkOut ? "Checked Out" : ticket.checkIn ? "Checked In" : "Not Checked In",
     ].map(csvCell).join(",");
   });
   return "\uFEFF" + [header, ...rows].join("\r\n") + "\r\n";

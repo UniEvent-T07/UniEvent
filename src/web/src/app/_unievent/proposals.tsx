@@ -355,12 +355,12 @@ export function ReviewDetail({ event, fixtures, session, history }: {
 }
 
 function TicketConfiguration({ event, session }: { event: Event; session: Session }) {
-  const { update } = useUniEvent();
+  const { update, fixtures } = useUniEvent();
   const { errors, show, clear } = useFieldErrors();
   const [selection, setSelection] = useState<TicketType | "new" | null>(null);
   const [error, setError] = useState("");
   const locked = ticketLock(event);
-  const available = event.status === "Approved" || event.status === "Published";
+  const available = fixtures?.organisations.some((club) => club.id === event.clubId && club.active);
   const ticket = typeof selection === "object" ? selection : null;
 
   function select(next: TicketType | "new" | null) {
@@ -374,10 +374,14 @@ function TicketConfiguration({ event, session }: { event: Event; session: Sessio
     const form = submission.currentTarget;
     const data = new FormData(form);
     const name = String(data.get("name") ?? "").trim();
+    function saleTime(field: "salesStart" | "salesEnd") {
+      const input = String(data.get(field));
+      return ticket && input === localDate(ticket[field]) ? ticket[field] : readDate(input);
+    }
     const next: TicketType = {
       id: ticket?.id ?? crypto.randomUUID(), name, price: Number(data.get("price")),
       quantity: Number(data.get("quantity")), limit: Number(data.get("limit")), allocated: ticket?.allocated ?? 0,
-      salesStart: readDate(String(data.get("salesStart"))), salesEnd: readDate(String(data.get("salesEnd"))),
+      salesStart: saleTime("salesStart"), salesEnd: saleTime("salesEnd"),
     };
     const issues: Record<string, string> = {};
     if (!name) issues.name = "Nhập tên loại vé.";
@@ -394,7 +398,7 @@ function TicketConfiguration({ event, session }: { event: Event; session: Sessio
     const result = update(ticket ? "Sửa loại vé" : "Thêm loại vé", event.title, (current) => {
       const stored = scopedEvent(current, event.id, session, "ORGANISER");
       if (ticketLock(stored)) throw new Error("Cấu hình đã khóa từ giờ mở bán sớm nhất của sự kiện.");
-      if (!["Approved", "Published"].includes(stored.status)) throw new Error("Sự kiện chưa mở cấu hình vé trong bản mẫu.");
+      if (!current.organisations.some((club) => club.id === stored.clubId && club.active)) throw new Error("CLB đã ngừng hoạt động.");
       if (!name || !Number.isSafeInteger(next.price) || next.price < 0 ||
         !Number.isSafeInteger(next.quantity) || next.quantity <= 0 || !Number.isSafeInteger(next.limit) || next.limit <= 0) {
         throw new Error("Nhập tên, giá nguyên không âm, số lượng và giới hạn nguyên dương.");
@@ -413,7 +417,7 @@ function TicketConfiguration({ event, session }: { event: Event; session: Sessio
     <div className="list-heading"><h2>Cấu hình vé</h2>{available && !locked &&
       <button onClick={() => select("new")}>Thêm loại vé</button>}</div>
     {locked ? <Feedback>Cấu hình đã khóa từ giờ mở bán sớm nhất của sự kiện.</Feedback> :
-      !available ? <Feedback>Bản mẫu mở cấu hình khi sự kiện đã duyệt. Điều kiện trước duyệt đang chờ nối F02/F04.</Feedback> :
+      !available ? <Feedback>CLB đã ngừng hoạt động. Không thể cấu hình vé.</Feedback> :
         <p>Giờ bán theo GMT+7. Tổng số lượng các loại vé không vượt sức chứa ({event.capacity}).</p>}
     <DataTable caption="Loại vé" headings={["Loại vé", "Giá", "Số lượng / giới hạn", "Giờ bán", "Thao tác"]}
       rows={event.tickets.map((item) => [

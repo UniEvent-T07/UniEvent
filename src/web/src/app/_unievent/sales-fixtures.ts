@@ -41,6 +41,7 @@ export function createSalesFixtures(now = Date.now()): SalesFixtures {
     ["res_issued_paid", "ISSUED", -165],
     ["res_issued_free", "ISSUED", -105],
     ["res_issued_for_check_in", "ISSUED", -185, "usr_attendee_check_in"],
+    ["res_confirmed_refunded", "CONFIRMED", -90],
     ["res_issued_for_check_out", "ISSUED", -225, "usr_attendee_check_out"],
   ];
   const reservations = rows.map(([id, status, minutes, owner], index): Reservation => {
@@ -49,6 +50,7 @@ export function createSalesFixtures(now = Date.now()): SalesFixtures {
       id, requestId: id, status, attendeeId: owner ?? "usr_attendee",
       eventId: free ? "evt_published_free" : "evt_published_paid",
       ticketTypeId: free ? "tt_free_open" : "tt_locked", amount: free ? 0 : 50000,
+      released: id === "res_confirmed_refunded",
       invoice: "DEMO-UE-" + (101 + index), expiresAt: time(minutes),
       confirmedAt: !free && (status === "CONFIRMED" || status === "ISSUED") ? time(minutes - 10) : undefined,
     };

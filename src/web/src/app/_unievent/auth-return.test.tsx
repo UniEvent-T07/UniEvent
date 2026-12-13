@@ -2,11 +2,13 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { HeaderLogin } from "./shell";
 import { LoginPage, RegisterPage } from "./public";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
+  usePathname: () => window.location.pathname,
   useRouter: () => ({ replace }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
@@ -66,5 +68,15 @@ it.each(["", "//example.com", "https://example.com"])(
     expect(followLink("Đăng ký tài khoản")).toBe("/register");
     open("/register" + query, RegisterPage);
     expect(followLink("Về đăng nhập")).toBe("/login");
+  },
+);
+
+it.each(["/register", "/login", "/events/evt_published_free"])(
+  "keeps the event and ticket in the global login link on %s",
+  (path) => {
+    const next = "/events/evt_published_free?ticket=tt_free_open";
+    window.history.replaceState(null, "", path.startsWith("/events") ? next : path + "?" + new URLSearchParams({ next }));
+    render(<HeaderLogin />);
+    expect(followLink("Đăng nhập")).toBe("/login?" + new URLSearchParams({ next }));
   },
 );

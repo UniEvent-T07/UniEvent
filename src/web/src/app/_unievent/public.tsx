@@ -1,5 +1,6 @@
 "use client";
 
+import { authHref, authReturnTarget } from "./auth-links";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState, Suspense } from "react";
@@ -83,15 +84,6 @@ export function PublicEvent({ eventId, initialTicket }: { eventId: string; initi
 
 export function LoginPage() {
   return <Suspense fallback={<Feedback>Đang tải đăng nhập…</Feedback>}><Login /></Suspense>;
-}
-
-function authReturnTarget(next: string | null) {
-  const allowedPaths = /^\/(?:me|events\/[^/?#]+|workspace(?:\/[^/?#]+)*)(?:\?[^#]*)?$/;
-  return next && allowedPaths.test(next) && !next.includes("\\") ? next : null;
-}
-
-function authHref(path: "/login" | "/register", next: string | null) {
-  return next ? path + "?" + new URLSearchParams({ next }) : path;
 }
 
 function Login() {
