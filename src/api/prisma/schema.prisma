@@ -51,6 +51,7 @@ model User {
   reviewDecisions       ReviewDecision[]
   reservations          Reservation[]
   recordedRefunds       ExternalRefund[]
+  createdEvents         Event[]          @relation("CreatedEvents")
 
   @@map("users")
 }
@@ -169,13 +170,33 @@ model Event {
   capacity       Int
   poster         String
   status         EventStatus   @default(DRAFT)
+  createdById    String?       @map("created_by_id")
+  createdBy      User?         @relation("CreatedEvents", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  reviewSnapshot ReviewSnapshot?
   reviewRounds   ReviewRound[]
   ticketTypes    TicketType[]
 
   @@index([clubId, status])
   @@index([approvalUnitId, status])
   @@index([status, eventStart])
+  @@index([createdById])
   @@map("events")
+}
+
+// Last submission returned for changes. Never populated from an editable revision.
+model ReviewSnapshot {
+  eventId     String   @id @map("event_id")
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  title       String
+  description String
+  eventStart  DateTime @map("event_start") @db.Timestamptz(3)
+  eventEnd    DateTime @map("event_end") @db.Timestamptz(3)
+  location    String
+  capacity    Int
+  poster      String
+
+  @@map("review_snapshots")
 }
 
 model ReviewRound {

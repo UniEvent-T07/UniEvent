@@ -170,12 +170,12 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   }}>{children}</UniEventContext.Provider>;
 }
 
-export function roleLinks(session: Session) {
+export function roleLinks(session: Session, sample: boolean) {
   return [
     { href: "/workspace/my-tickets", name: "Vé của tôi", visible: hasRole(session, "ATTENDEE") },
-    { href: "/workspace/proposals", name: "Đề xuất và sự kiện", visible: hasRole(session, "ORGANISER") },
+    { href: sample ? "/workspace/proposals" : "/proposals", name: "Đề xuất và sự kiện", visible: hasRole(session, "ORGANISER") },
     { href: "/workspace/reports", name: "Báo cáo sự kiện", visible: hasRole(session, "ORGANISER") },
-    { href: "/workspace/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
+    { href: sample ? "/workspace/reviews" : "/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
     { href: "/workspace/checker", name: "Soát vé", visible: hasRole(session, "CHECKER") },
     { href: "/workspace/roles", name: "Cấp quyền", visible: hasRole(session, "ADMINISTRATOR") },
     { href: "/workspace/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
@@ -201,15 +201,28 @@ export function HeaderLogin() {
   return <Link href={authHref("/login", authReturnTarget(next))}>Đăng nhập</Link>;
 }
 
+// A Setup v0 session must see the same published events as the proposal API.
+export function PublicEventSource({ sample, children }: { sample: ReactNode; children: ReactNode }) {
+  const { auth } = useUniEvent();
+  if (!fixtureMode) return children;
+  if (auth.state === "loading") return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
+  return auth.state === "ready" && !auth.sample ? children : sample;
+}
+
 export function PublicHeader() {
   const { auth } = useUniEvent();
+  const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
+  const apiLinks = links.filter(({ href }) => href === "/proposals" || href === "/reviews");
   return <header className="site-header">
     <nav aria-label="Điều hướng chính" className="site-nav">
       <Link className="site-name" href="/"><span className="brand-mark" aria-hidden="true">U</span>UniEvent</Link>
       <div className="nav-links">
         <Link href="/">Sự kiện</Link>
+        {process.env.NODE_ENV !== "production" && auth.state !== "ready" &&
+          <Link href="/dev-login">Đăng nhập thử</Link>}
         {auth.state === "ready" ? <>
-          {roleLinks(auth.session).length > 0 && <Link href={roleLinks(auth.session)[0].href}>Khu vực làm việc</Link>}
+          {apiLinks.map(({ href, name }) => <Link key={href} href={href}>{name}</Link>)}
+          {!apiLinks.length && links.length > 0 && <Link href={links[0].href}>Khu vực làm việc</Link>}
           <Link href="/me">Tài khoản</Link>
         </> : <Suspense fallback={<span>Đăng nhập</span>}><HeaderLogin /></Suspense>}
       </div>
@@ -245,7 +258,8 @@ export function WorkspaceShell({ children, session }: { children: ReactNode; ses
   const [openMenuPath, setOpenMenuPath] = useState("");
   const menu = useRef<HTMLButtonElement>(null);
   const menuOpen = pathname === openMenuPath;
-  const links = [{ href: "/me", name: "Tài khoản" }, ...roleLinks(session)];
+  const { auth } = useUniEvent();
+  const links = [{ href: "/me", name: "Tài khoản" }, ...roleLinks(session, auth.state === "ready" && auth.sample)];
   return <div className="workspace" onKeyDown={(event) => {
     if (event.key === "Escape" && menuOpen) {
       event.preventDefault();

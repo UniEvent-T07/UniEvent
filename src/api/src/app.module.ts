@@ -2,11 +2,21 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { ApprovalsModule } from './approvals/approvals.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { EventsSharedModule } from './events/events-shared.module.js';
 import { PrismaModule } from './prisma.module.js';
+import { ProposalsModule } from './proposals/proposals.module.js';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AuthModule],
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    PrismaModule,
+    EventsSharedModule,
+    AuthModule,
+    ProposalsModule,
+    ApprovalsModule,
+  ],
   controllers: [AppController],
   providers: [AppService],
 })
