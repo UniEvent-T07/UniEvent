@@ -29,6 +29,7 @@ import { PrismaService } from '../prisma.service.js';
 type SessionUser = NonNullable<SessionRequest['sessionUser']>;
 
 const reviewDetailInclude = {
+  reviewSnapshot: true,
   club: { select: { id: true, code: true, name: true, status: true } },
   approvalUnit: { select: { id: true, code: true, name: true, status: true } },
   ticketTypes: {
@@ -56,13 +57,8 @@ type ReviewDetailPayload = Prisma.EventGetPayload<{
   include: typeof reviewDetailInclude;
 }>;
 
-function serializeReviewDetail(
-  event: ReviewDetailPayload,
-  organiserClubIds: string[],
-  now: Date,
-) {
-  const canDecide = !organiserClubIds.includes(event.clubId);
-  const rounds = event.reviewRounds.map((round) => ({
+function serializeRounds(event: ReviewDetailPayload) {
+  return event.reviewRounds.map((round) => ({
     id: round.id,
     roundNumber: round.roundNumber,
     submittedById: round.submittedById,
@@ -78,6 +74,27 @@ function serializeReviewDetail(
         }
       : null,
   }));
+}
+
+function reviewTitle(event: {
+  status: EventStatus;
+  title: string;
+  reviewSnapshot: { title: string } | null;
+}) {
+  return event.status === EventStatus.CHANGES_REQUESTED
+    ? (event.reviewSnapshot?.title ?? '\u2014')
+    : event.title;
+}
+
+function serializeReviewDetail(
+  event: ReviewDetailPayload,
+  organiserClubIds: string[],
+  now: Date,
+) {
+  const canDecide = !organiserClubIds.includes(event.clubId);
+  const rounds = serializeRounds(event);
+  const content = event.status === EventStatus.CHANGES_REQUESTED ? event.reviewSnapshot : event;
+  if (!content) throw new ForbiddenException();
 
   const latestRound = rounds[rounds.length - 1] ?? null;
   const currentPendingRound =
@@ -93,13 +110,13 @@ function serializeReviewDetail(
     approvalUnitId: event.approvalUnitId,
     club: event.club,
     approvalUnit: event.approvalUnit,
-    title: event.title,
-    description: event.description,
-    eventStart: event.eventStart.toISOString(),
-    eventEnd: event.eventEnd.toISOString(),
-    location: event.location,
-    capacity: event.capacity,
-    poster: event.poster,
+    title: content.title,
+    description: content.description,
+    eventStart: content.eventStart.toISOString(),
+    eventEnd: content.eventEnd.toISOString(),
+    location: content.location,
+    capacity: content.capacity,
+    poster: content.poster,
     status: event.status,
     canDecide,
     currentPendingRound,
@@ -228,13 +245,22 @@ export class ApprovalsService {
     }
 
     const trimmedQuery = query?.trim();
+    const titleFilter = { contains: trimmedQuery, mode: 'insensitive' as const };
     const decisions = await this.prisma.reviewDecision.findMany({
       where: {
         reviewRound: {
           event: {
             approvalUnitId: approvalUnitId ? approvalUnitId : { in: unitIds },
             ...(trimmedQuery
-              ? { title: { contains: trimmedQuery, mode: 'insensitive' } }
+              ? {
+                  OR: [
+                    { status: { not: EventStatus.CHANGES_REQUESTED }, title: titleFilter },
+                    {
+                      status: EventStatus.CHANGES_REQUESTED,
+                      reviewSnapshot: { is: { title: titleFilter } },
+                    },
+                  ],
+                }
               : {}),
           },
         },
@@ -247,6 +273,7 @@ export class ApprovalsService {
               select: {
                 id: true,
                 title: true,
+                reviewSnapshot: { select: { title: true } },
                 status: true,
                 club: { select: { id: true, code: true, name: true } },
                 approvalUnit: { select: { id: true, code: true, name: true } },
@@ -268,18 +295,15 @@ export class ApprovalsService {
       submittedAt: entry.reviewRound.submittedAt.toISOString(),
       submittedBy: entry.reviewRound.submittedBy,
       eventId: entry.reviewRound.event.id,
-      eventTitle: entry.reviewRound.event.title,
+      eventTitle: reviewTitle(entry.reviewRound.event),
       eventStatus: entry.reviewRound.event.status,
       club: entry.reviewRound.event.club,
       approvalUnit: entry.reviewRound.event.approvalUnit,
     }));
   }
 
-  async getReviewDetail(user: SessionUser, eventId: string) {
+  private async loadReview(user: SessionUser, eventId: string) {
     const unitIds = this.assertApproverUnits(user);
-    const organiserClubs = this.organiserClubIds(user);
-    const now = this.clock.now();
-
     const event = await this.prisma.event.findUnique({
       where: { id: eventId },
       include: reviewDetailInclude,
@@ -297,18 +321,23 @@ export class ApprovalsService {
       throw new ForbiddenException();
     }
 
-    return serializeReviewDetail(event, organiserClubs, now);
+    return event;
+  }
+
+  async getReviewDetail(user: SessionUser, eventId: string) {
+    const event = await this.loadReview(user, eventId);
+    return serializeReviewDetail(event, this.organiserClubIds(user), this.clock.now());
   }
 
   async getEventReviewHistory(user: SessionUser, eventId: string) {
-    const detail = await this.getReviewDetail(user, eventId);
+    const detail = await this.loadReview(user, eventId);
     return {
       id: detail.id,
-      title: detail.title,
+      title: reviewTitle(detail),
       status: detail.status,
       club: detail.club,
       approvalUnit: detail.approvalUnit,
-      reviewRounds: detail.reviewRounds,
+      reviewRounds: serializeRounds(detail),
     };
   }
 
@@ -479,6 +508,17 @@ export class ApprovalsService {
           decidedAt: now,
         },
       });
+
+      // The event row is still locked and contains exactly what was reviewed.
+      if (decision === ReviewOutcome.CHANGES_REQUESTED) {
+        const { title, description, eventStart, eventEnd, location, capacity, poster } = event;
+        const content = { title, description, eventStart, eventEnd, location, capacity, poster };
+        await tx.reviewSnapshot.upsert({
+          where: { eventId },
+          create: { eventId, ...content },
+          update: content,
+        });
+      }
 
       const updatedEvent = await tx.event.update({
         where: { id: event.id },

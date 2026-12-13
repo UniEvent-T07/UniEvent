@@ -91,6 +91,24 @@ function makeSubmittedEvent(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ApprovalsService', () => {
+  it('hides unsubmitted edits on legacy returned events while preserving history', async () => {
+    const returned = makeSubmittedEvent({
+      status: EventStatus.CHANGES_REQUESTED,
+      title: 'Private edit',
+      reviewSnapshot: null,
+    });
+    const prisma = { event: { findUnique: vi.fn().mockResolvedValue(returned) } };
+    const service = new ApprovalsService(
+      prisma as unknown as PrismaService,
+      { record: vi.fn() } as unknown as AuditService,
+      { now: () => new Date() } as ClockService,
+    );
+    await expect(service.getReviewDetail(approverUnitA, returned.id)).rejects.toThrow(ForbiddenException);
+    const history = await service.getEventReviewHistory(approverUnitA, returned.id);
+    expect(history.title).not.toBe(returned.title);
+    expect(history.reviewRounds).toHaveLength(1);
+  });
+
   it('denies Approver reading unsubmitted Drafts on detail and history, even in same unit or dual-role (P1 #2)', async () => {
     const draft = makeSubmittedEvent({
       id: 'evt_draft',

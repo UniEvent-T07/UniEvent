@@ -2,6 +2,8 @@ Viết cho: Huy, Học, Kiệt và Minh, để rà tiêu chí và bàn giao ph�
 
 # Đối chiếu và bàn giao PA4 của Huy
 
+**Ảnh chụp PA4.2 ngày 01/12:** giữ bảng và bằng chứng lịch sử bên dưới. Kết quả rà PA4.3 hiện tại, bản sửa local và đối chiếu 47 FR nằm trong [báo cáo review #114](PA4-huy-review.md). Không dùng trạng thái Draft/chờ review hoặc số ca trong ảnh chụp này để thay cho trạng thái GitHub hiện hành.
+
 Cập nhật ngày **01/12/2026, GMT+7**. Thứ tự rà: [issue #72](https://github.com/UniEvent-T07/UniEvent/issues/72) và [PR #81](https://github.com/UniEvent-T07/UniEvent/pull/81), rồi [#87](https://github.com/UniEvent-T07/UniEvent/issues/87), [#89](https://github.com/UniEvent-T07/UniEvent/issues/89), [#100](https://github.com/UniEvent-T07/UniEvent/issues/100). Mốc đối chiếu GitHub là commit `97ca263`; bảng này ghi thêm các sửa tài liệu độc lập của đợt rà PA4.2 tiếp theo. Trạng thái commit/review mới nhất được kiểm trên PR.
 
 **Đã rà nội dung** nghĩa là đã đọc ca, dữ liệu và kết quả mong đợi với nguồn yêu cầu. **Còn chờ xác nhận** là điểm nối hoặc nhận xét của chủ phần liên quan chưa được chốt. **Chưa thực thi** nghĩa là chưa có kết quả chạy ứng dụng ở PA5. Các trạng thái này được ghi riêng; số ca và checker không thay cho nghiệm thu nghiệp vụ. Bảng dưới đây hỗ trợ review, không cập nhật checkbox/đóng issue hoặc quyết định merge.

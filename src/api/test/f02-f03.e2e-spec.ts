@@ -718,6 +718,35 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         .expect(200);
       expect(boundaryEdit.body.capacity).toBe(50);
 
+      // FR-F03-02/06/07: only the organiser can see edits until the next submission.
+      const privateTitle = `Private ${randomUUID()}`;
+      await api()
+        .patch(`/api/proposals/${eventId}`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', org1Cookie)
+        .send({ title: privateTitle, description: 'Private revision' })
+        .expect(200);
+      const review = await api().get(`/api/reviews/${eventId}`).set('Cookie', appACookie).expect(200);
+      expect(review.body.title).toBe(uniqueTitle);
+      expect(review.body.description).toBe(detailWithTickets.body.description);
+      expect(review.body.capacity).toBe(detailWithTickets.body.capacity);
+      const prior = await api()
+        .get(`/api/reviews/${eventId}/history`)
+        .set('Cookie', appACookie)
+        .expect(200);
+      expect(prior.body.title).toBe(uniqueTitle);
+      expect(prior.body.reviewRounds).toHaveLength(1);
+      const search = (q: string) => api().get('/api/reviews/history').query({ q }).set('Cookie', appACookie);
+      await search(privateTitle).expect(200, []);
+      const visible = await search(uniqueTitle).expect(200);
+      expect(visible.body).toContainEqual(expect.objectContaining({ eventId, eventTitle: uniqueTitle }));
+      await api()
+        .patch(`/api/proposals/${eventId}`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', org1Cookie)
+        .send({ title: uniqueTitle })
+        .expect(200);
+
       // Resubmit -> round 2, round 1 preserved (TC-F02-10)
       const sub2Res = await api()
         .post(`/api/proposals/${eventId}/submit`)
@@ -726,6 +755,9 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         .expect(200);
       expect(sub2Res.body.status).toBe(EventStatus.SUBMITTED);
       expect(sub2Res.body.reviewRounds).toHaveLength(2);
+      const revised = await api().get(`/api/reviews/${eventId}`).set('Cookie', appACookie).expect(200);
+      expect(revised.body.description).toBe('Private revision');
+      expect(revised.body.capacity).toBe(50);
       const round2Id: string = sub2Res.body.reviewRounds[1].id;
       expect(sub2Res.body.reviewRounds[1].roundNumber).toBe(2);
       expect(sub2Res.body.reviewRounds[0].decision.decision).toBe(
