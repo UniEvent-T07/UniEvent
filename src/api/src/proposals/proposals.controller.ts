@@ -25,7 +25,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 @Controller('proposals')
-@Roles(Role.ORGANISER)
 export class ProposalsController {
   constructor(
     @Inject(ProposalsService) private readonly proposals: ProposalsService,
@@ -33,6 +32,7 @@ export class ProposalsController {
   ) {}
 
   @Get('clubs')
+  @Roles(Role.ORGANISER)
   @Header('Cache-Control', 'no-store')
   listClubs(@Req() request: SessionRequest) {
     if (!request.sessionUser) throw new UnauthorizedException();
@@ -40,6 +40,7 @@ export class ProposalsController {
   }
 
   @Get()
+  @Roles(Role.ORGANISER)
   @Header('Cache-Control', 'no-store')
   listProposals(
     @Req() request: SessionRequest,
@@ -55,6 +56,7 @@ export class ProposalsController {
   }
 
   @Post()
+  @Roles(Role.ORGANISER)
   @Header('Cache-Control', 'no-store')
   createDraft(@Req() request: SessionRequest, @Body() body: unknown) {
     if (!request.sessionUser) throw new UnauthorizedException();
@@ -66,6 +68,7 @@ export class ProposalsController {
   }
 
   @Get(':eventId')
+  @Roles(Role.ORGANISER)
   @Header('Cache-Control', 'no-store')
   getProposal(
     @Req() request: SessionRequest,
@@ -76,6 +79,7 @@ export class ProposalsController {
   }
 
   @Get(':eventId/history')
+  @Roles(Role.ORGANISER)
   @Header('Cache-Control', 'no-store')
   getProposalHistory(
     @Req() request: SessionRequest,
@@ -86,6 +90,7 @@ export class ProposalsController {
   }
 
   @Patch(':eventId')
+  @Roles(Role.ORGANISER)
   @Header('Cache-Control', 'no-store')
   updateDraft(
     @Req() request: SessionRequest,
@@ -101,6 +106,7 @@ export class ProposalsController {
   }
 
   @Post(':eventId/submit')
+  @Roles(Role.ORGANISER)
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   submitProposal(
@@ -113,6 +119,7 @@ export class ProposalsController {
   }
 
   @Post(':eventId/publish')
+  @Roles(Role.ORGANISER)
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   publishProposal(

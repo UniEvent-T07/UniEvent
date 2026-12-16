@@ -378,6 +378,7 @@ describe('F04 Ticket Type Configuration (e2e — TC-F04-01 to TC-F04-09)', () =>
         displayName: 'Temp Club A Organiser',
         email: `${tempCode}@unievent.example`,
         status: UserStatus.ACTIVE,
+        emailVerifiedAt: new Date(),
         roleAssignments: {
           create: [
             { role: 'ORGANISER', scopeType: 'CLUB', scopeId: 'org_club_a' },
@@ -456,6 +457,12 @@ describe('F04 Ticket Type Configuration (e2e — TC-F04-01 to TC-F04-09)', () =>
   });
 
   it('TC-F04-07 & TC-F04-08: shows Published Event Ticket Types with ADR-002 availability and hides unpublished Events', async () => {
+    // Reconstruct seed time so the 15-minute hold does not expire between runs.
+    const fresh = await prisma.reservation.findUniqueOrThrow({
+      where: { id: 'res_holding_fresh' },
+      select: { createdAt: true },
+    });
+    clock.fixedNow = new Date(fresh.createdAt.getTime() + 5 * 60_000);
     const paidRes = await client()
       .get('/api/events/evt_published_paid/ticket-types')
       .expect(200);

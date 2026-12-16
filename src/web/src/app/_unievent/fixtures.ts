@@ -5,7 +5,7 @@ import type { SalesFixtures } from "./sales-fixtures";
 export const fixtureMode = process.env.NODE_ENV === "development" ||
   process.env.NEXT_PUBLIC_UNIEVENT_FIXTURES === "1";
 
-export type Session = { id: string; displayName: string; roles: RoleAssignment[] };
+export type Session = { demo?: boolean; id: string; displayName: string; roles: RoleAssignment[] };
 export type Account = Session & { email: string; locked: boolean; verified: boolean };
 export type Organisation = {
   id: string; name: string; kind: "CLUB" | "APPROVAL_UNIT"; approvalUnitId?: string;
