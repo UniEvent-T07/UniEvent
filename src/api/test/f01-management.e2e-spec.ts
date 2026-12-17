@@ -1,6 +1,7 @@
 import { Controller, Get, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import {
@@ -10,15 +11,18 @@ import {
   PaymentExceptionKind,
   PaymentExceptionStatus,
   ReservationStatus,
+  ReviewOutcome,
   Role,
   ScopeType,
   UserStatus,
 } from '../generated/prisma/client.js';
 import { requireLocalDatabaseUrl } from '../prisma/local-database.js';
 import { AppModule } from '../src/app.module.js';
+import { AuditService } from '../src/audit.service.js';
 import { Authenticated, Roles, Scope } from '../src/auth/authorization.js';
 import { SessionService } from '../src/auth/session.service.js';
 import { configureApp } from '../src/configure-app.js';
+import { TX_HOOK, type TxHook } from '../src/events/tx-hook.js';
 import { PrismaService } from '../src/prisma.service.js';
 
 @Controller('f01-103-probe')
@@ -37,10 +41,19 @@ class F01ManagementProbeController {
   }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let sessions: SessionService;
+  let pauseAfterLock: TxHook['onAfterLock'];
   const origin = 'http://localhost:3000';
   const api = () => request(app.getHttpServer());
 
@@ -189,10 +202,29 @@ describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2
     // These tests install temporary triggers and must never touch a shared database.
     requireLocalDatabaseUrl(process.env.DATABASE_URL);
     vi.stubEnv('WEB_ORIGIN', origin);
+    const audit = new AuditService();
     const module = await Test.createTestingModule({
       imports: [AppModule],
       controllers: [F01ManagementProbeController],
-    }).compile();
+    })
+      .overrideProvider(TX_HOOK)
+      .useValue({
+        async onAfterLock(operation, targetId, tx) {
+          await pauseAfterLock?.(operation, targetId, tx);
+        },
+      } satisfies TxHook)
+      .overrideProvider(AuditService)
+      .useValue({
+        async record(...args: Parameters<AuditService['record']>) {
+          const [tx, entry] = args;
+          const recorded = await audit.record(tx, entry);
+          if (entry.action === 'ORGANISATION_DEACTIVATED') {
+            await pauseAfterLock?.('deactivate', entry.targetId, tx);
+          }
+          return recorded;
+        },
+      })
+      .compile();
     app = module.createNestApplication();
     configureApp(app);
     await app.init();
@@ -314,6 +346,185 @@ describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2
   afterAll(async () => {
     vi.unstubAllEnvs();
     await app?.close();
+  });
+
+  describe.each(['F02', 'Admin'] as const)('%s locks the Club first', (winner) => {
+    it.each([
+      { name: 'submit', initialStatus: EventStatus.DRAFT },
+      { name: 'resubmit', initialStatus: EventStatus.CHANGES_REQUESTED },
+      { name: 'publish', initialStatus: EventStatus.APPROVED },
+    ])('serializes $name and deactivation for the same dual-role user', async ({
+      name,
+      initialStatus,
+    }) => {
+      const unit = await createOrg({ type: OrganisationType.APPROVAL_UNIT });
+      const club = await createOrg({
+        type: OrganisationType.CLUB,
+        approvalUnitId: unit.id,
+      });
+      const actor = await createRegularUser({
+        roles: [
+          { role: Role.ADMINISTRATOR },
+          { role: Role.ORGANISER, scopeType: ScopeType.CLUB, scopeId: club.id },
+        ],
+      });
+      const day = 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      const event = await createEventForOrg({
+        clubId: club.id,
+        approvalUnitId: unit.id,
+        status: initialStatus,
+        eventStart: new Date(now + 2 * day),
+        eventEnd: new Date(now + 3 * day),
+      });
+      const publish = name === 'publish';
+      if (initialStatus !== EventStatus.DRAFT) {
+        const approver = await createRegularUser({
+          roles: [
+            { role: Role.APPROVER, scopeType: ScopeType.APPROVAL_UNIT, scopeId: unit.id },
+          ],
+        });
+        await prisma.reviewRound.create({
+          data: {
+            eventId: event.id,
+            roundNumber: 1,
+            submittedById: actor.id,
+            decision: {
+              create: {
+                approverId: approver.id,
+                decision: publish ? ReviewOutcome.APPROVED : ReviewOutcome.CHANGES_REQUESTED,
+                reason: publish ? null : 'Update the event description.',
+              },
+            },
+          },
+        });
+      }
+      if (publish) {
+        const ticket = await prisma.ticketType.create({
+          data: {
+            eventId: event.id,
+            name: 'General admission',
+            priceVnd: 0,
+            quantity: 10,
+            perAccountLimit: 1,
+            salesStart: new Date(now + day / 2),
+            salesEnd: new Date(now + day),
+          },
+        });
+        createdTicketTypeIds.push(ticket.id);
+      }
+      const readRounds = () => prisma.reviewRound.findMany({
+        where: { eventId: event.id },
+        orderBy: { roundNumber: 'asc' },
+        include: { decision: true },
+      });
+      const previousRounds = await readRounds();
+      const proposalCookie = await cookieForUser(actor.id);
+      const adminCookie = await cookieForUser(actor.id);
+      const operation = publish ? 'publish' : 'submit';
+      const propose = () => api()
+        .post(`/api/proposals/${event.id}/${operation}`)
+        .set('Origin', origin)
+        .set('Cookie', proposalCookie);
+      const deactivate = () => api()
+        .post(`/api/admin/organisations/${club.id}/deactivate`)
+        .set('Origin', origin)
+        .set('Cookie', adminCookie);
+      const proposalWins = winner === 'F02';
+      const acquired = deferred<number>();
+      const release = deferred<void>();
+      pauseAfterLock = async (action, id, tx) => {
+        if (action === (proposalWins ? operation : 'deactivate') &&
+            id === (proposalWins ? event.id : club.id) && tx) {
+          const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid
+          `;
+          acquired.resolve(pid);
+          await release.promise;
+        }
+      };
+      const first = (proposalWins ? propose() : deactivate()).then((response) => response);
+      const pending: Promise<unknown>[] = [first];
+      try {
+        const holder = await Promise.race([
+          acquired.promise,
+          first.then(({ status }) => {
+            throw new Error(`First request ended with HTTP ${status} before reaching its barrier`);
+          }),
+        ]);
+        const second = (proposalWins ? deactivate() : propose()).then((response) => response);
+        pending.push(second);
+        const deadline = Date.now() + 3_000;
+        let isWaiting = false;
+        while (!isWaiting && Date.now() < deadline) {
+          [{ blocked: isWaiting }] = await prisma.$queryRaw<{ blocked: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE datname = current_database()
+                AND wait_event_type = 'Lock'
+                AND ${holder} = ANY(pg_blocking_pids(pid))
+            ) AS blocked
+          `;
+          if (!isWaiting) await delay(20);
+        }
+        expect(isWaiting, 'second request must wait on the first transaction').toBe(true);
+        release.resolve();
+        const [won, lost] = await Promise.all([first, second]);
+
+        expect(won.status).toBe(200);
+        expect(lost.status).toBe(proposalWins ? 409 : 403);
+        if (proposalWins) {
+          expect(lost.body).toMatchObject({
+            code: 'ORGANISATION_DEACTIVATION_BLOCKED',
+            blockers: [{
+              code: publish ? 'FUTURE_PUBLISHED_EVENT' : 'SUBMITTED_PROPOSAL',
+              count: 1,
+            }],
+          });
+        } else {
+          expect(lost.body.message).toBe('Selected Club is disabled.');
+        }
+        expect(await prisma.organisation.findUniqueOrThrow({ where: { id: club.id } }))
+          .toMatchObject({ status: proposalWins ? OrganisationStatus.ACTIVE : OrganisationStatus.DISABLED });
+        const expectedStatus = publish ? EventStatus.PUBLISHED : EventStatus.SUBMITTED;
+        expect(await prisma.event.findUniqueOrThrow({ where: { id: event.id } }))
+          .toMatchObject({ status: proposalWins ? expectedStatus : initialStatus });
+
+        const rounds = await readRounds();
+        expect(rounds.slice(0, previousRounds.length)).toEqual(previousRounds);
+        const submitted = proposalWins && !publish;
+        expect(rounds.slice(previousRounds.length)).toMatchObject(submitted ? [{
+          eventId: event.id,
+          roundNumber: previousRounds.length + 1,
+          submittedById: actor.id,
+          decision: null,
+        }] : []);
+        const entries = await prisma.auditLog.findMany({
+          where: { targetId: { in: [club.id, event.id] } },
+        });
+        expect(entries).toMatchObject(submitted ? [{
+          actorId: actor.id,
+          action: name === 'resubmit' ? 'EVENT_RESUBMITTED' : 'EVENT_SUBMITTED',
+          targetType: 'Event',
+          targetId: event.id,
+          scopeType: ScopeType.CLUB,
+          scopeId: club.id,
+          result: 'SUCCESS',
+        }] : proposalWins ? [] : [{
+          actorId: actor.id,
+          action: 'ORGANISATION_DEACTIVATED',
+          targetType: 'Organisation',
+          targetId: club.id,
+          scopeType: ScopeType.CLUB,
+          scopeId: club.id,
+          result: 'SUCCESS',
+        }]);
+      } finally {
+        release.resolve();
+        await Promise.allSettled(pending);
+        pauseAfterLock = undefined;
+      }
+    });
   });
 
   it('Admin creates, renames, and preserves immutable code/type/route and historical links without BR-11 audit (FR-F01-06/07, TC-F01-18/24)', async () => {

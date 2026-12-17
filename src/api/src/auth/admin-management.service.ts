@@ -163,8 +163,9 @@ export class AdministratorManagementService {
   private async assertActorActiveAdministratorInTx(
     tx: Prisma.TransactionClient,
     actorId: string,
-    targetUserId?: string,
+    options: { targetUserId?: string; allowUserReferences?: boolean } = {},
   ) {
+    const { targetUserId, allowUserReferences } = options;
     const userIds =
       targetUserId && targetUserId !== actorId
         ? [actorId, targetUserId].sort()
@@ -177,7 +178,7 @@ export class AdministratorManagementService {
           >`
             SELECT id, status, demo_slot FROM users
             WHERE id = ${userIds[0]}
-            FOR UPDATE
+            ${allowUserReferences ? Prisma.sql`FOR NO KEY UPDATE` : Prisma.sql`FOR UPDATE`}
           `
         : await tx.$queryRaw<
             { id: string; status: UserStatus; demo_slot: number | null }[]
@@ -647,7 +648,10 @@ export class AdministratorManagementService {
     const id = readNonEmptyString(organisationId, 'organisationId');
 
     return this.prisma.$transaction(async (tx) => {
-      await this.assertActorActiveAdministratorInTx(tx, actor.id);
+      // Keep account writes serialized while allowing ReviewRound and AuditLog FK checks.
+      await this.assertActorActiveAdministratorInTx(tx, actor.id, {
+        allowUserReferences: true,
+      });
 
       const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM organisations WHERE id = ${id} FOR UPDATE
@@ -789,7 +793,9 @@ export class AdministratorManagementService {
     const targetId = readNonEmptyString(userId, 'userId');
 
     return this.prisma.$transaction(async (tx) => {
-      await this.assertActorActiveAdministratorInTx(tx, actor.id, targetId);
+      await this.assertActorActiveAdministratorInTx(tx, actor.id, {
+        targetUserId: targetId,
+      });
 
       const target = await tx.user.findUnique({
         where: { id: targetId },
@@ -895,7 +901,9 @@ export class AdministratorManagementService {
     const targetId = readNonEmptyString(userId, 'userId');
 
     return this.prisma.$transaction(async (tx) => {
-      await this.assertActorActiveAdministratorInTx(tx, actor.id, targetId);
+      await this.assertActorActiveAdministratorInTx(tx, actor.id, {
+        targetUserId: targetId,
+      });
 
       const target = await tx.user.findUnique({
         where: { id: targetId },
