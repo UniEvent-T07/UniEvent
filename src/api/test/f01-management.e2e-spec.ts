@@ -882,7 +882,8 @@ describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2
         status: ReservationStatus.EXPIRED,
         priceVnd: 50_000,
         requestCode: `req_${randomUUID().slice(0, 8)}`,
-        expiresAt: new Date(now - 10 * day),
+        createdAt: new Date(now - 12 * day),
+        expiresAt: new Date(now - 12 * day + 10 * 60_000),
       },
     });
     createdReservationIds.push(resPex.id);
