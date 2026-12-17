@@ -883,7 +883,7 @@ describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2
         priceVnd: 50_000,
         requestCode: `req_${randomUUID().slice(0, 8)}`,
         createdAt: new Date(now - 12 * day),
-        expiresAt: new Date(now - 12 * day + 10 * 60_000),
+        expiresAt: new Date(now - 12 * day + 15 * 60_000),
       },
     });
     createdReservationIds.push(resPex.id);
