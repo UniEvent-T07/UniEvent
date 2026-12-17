@@ -299,9 +299,14 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
 
       <section className="panel stack" aria-labelledby="proposal-tickets-heading">
         <h2 id="proposal-tickets-heading">Cấu hình loại vé</h2>
-        <Link className="button-link" href={`/organiser/events/${encodeURIComponent(proposal.id)}/ticket-types`}>
-          Quản lý loại vé
-        </Link>
+        <div className="button-row">
+          <Link className="button-link" href={`/organiser/events/${encodeURIComponent(proposal.id)}/ticket-types`}>
+            Quản lý loại vé
+          </Link>
+          <Link className="button-link" href={`/organiser/events/${encodeURIComponent(proposal.id)}/checkers`}>
+            Phân công soát vé
+          </Link>
+        </div>
         {proposal.ticketTypes.length === 0 ? (
           <p>Chưa cấu hình loại vé.</p>
         ) : (

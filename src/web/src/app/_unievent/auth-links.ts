@@ -1,4 +1,5 @@
 export function authReturnTarget(next: string | null) {
+  if (next && /^\/organiser\/events\/[A-Za-z0-9_-]+\/checkers$/.test(next)) return next;
   const allowedPaths = /^\/(?:me|events\/[^/?#]+|workspace(?:\/[^/?#]+)*)(?:\?[^#]*)?$/;
   return next && allowedPaths.test(next) && !next.includes("\\") ? next : null;
 }

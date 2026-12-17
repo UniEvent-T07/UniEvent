@@ -2,6 +2,8 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import EventCheckersManager from "../../components/roles/event-checkers-manager";
+import { authReturnTarget } from "./auth-links";
 import { HeaderLogin } from "./shell";
 import { LoginPage, RegisterPage } from "./public";
 
@@ -42,8 +44,32 @@ function followLink(name: string) {
 
 afterEach(() => {
   cleanup();
+  sessionStorage.removeItem("unievent-next");
   replace.mockClear();
   vi.unstubAllGlobals();
+});
+
+it("preserves the checker assignment event through Microsoft login after a 401", async () => {
+  vi.stubGlobal("fetch", vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+    .mockResolvedValueOnce({ ok: false }));
+  render(<EventCheckersManager eventId="evt_published_paid" />);
+  await screen.findByRole("link", { name: "Đăng nhập" });
+  open(followLink("Đăng nhập"), LoginPage);
+  fireEvent.click(screen.getByRole("button", { name: "Đăng nhập bằng Microsoft" }));
+  await screen.findByText(/Không thể mở trang Microsoft/);
+  const saved = sessionStorage.getItem("unievent-next");
+  expect(authReturnTarget(saved)).toBe("/organiser/events/evt_published_paid/checkers");
+});
+
+it.each([
+  "//example.com/organiser/events/evt/checkers",
+  "/organiser/events/../checkers",
+  "/organiser/events/evt%2Fother/checkers",
+  "/organiser/events/evt/checkers/extra",
+  "/organiser/events/evt/edit",
+])("rejects an invalid checker return path (%s)", (path) => {
+  expect(authReturnTarget(path)).toBeNull();
 });
 
 it("restores the selected ticket after visiting account information from login", () => {
