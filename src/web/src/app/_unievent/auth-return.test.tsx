@@ -43,12 +43,13 @@ function followLink(name: string) {
 afterEach(() => {
   cleanup();
   replace.mockClear();
+  vi.unstubAllGlobals();
 });
 
-it("restores the selected ticket after visiting registration from login", () => {
+it("restores the selected ticket after visiting account information from login", () => {
   const next = "/events/evt_published_paid?ticket=tt_locked";
   open("/login?" + new URLSearchParams({ next }), LoginPage);
-  open(followLink("Đăng ký tài khoản"), RegisterPage);
+  open(followLink("Thông tin tài khoản"), RegisterPage);
   const login = followLink("Về đăng nhập");
   expect(new URL(login, window.location.origin).searchParams.get("next")).toBe(next);
 
@@ -65,7 +66,7 @@ it.each(["", "//example.com", "https://example.com"])(
   (next) => {
     const query = next ? "?" + new URLSearchParams({ next }) : "";
     open("/login" + query, LoginPage);
-    expect(followLink("Đăng ký tài khoản")).toBe("/register");
+    expect(followLink("Thông tin tài khoản")).toBe("/register");
     open("/register" + query, RegisterPage);
     expect(followLink("Về đăng nhập")).toBe("/login");
   },
@@ -80,3 +81,15 @@ it.each(["/register", "/login", "/events/evt_published_free"])(
     expect(followLink("Đăng nhập")).toBe("/login?" + new URLSearchParams({ next }));
   },
 );
+
+it("offers Microsoft and pre-provisioned demo login only", async () => {
+  const post = vi.fn().mockResolvedValue({ ok: false });
+  vi.stubGlobal("fetch", post);
+  open("/login", LoginPage);
+  expect(screen.getByRole("button", { name: "Đăng nhập tài khoản demo" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Đăng nhập bằng Microsoft" }));
+  await screen.findByText(/Không thể mở trang Microsoft/);
+  expect(post).toHaveBeenCalledWith("/api/auth/microsoft", expect.objectContaining({ method: "POST" }));
+  open("/register", RegisterPage);
+  expect(screen.queryByRole("textbox")).toBeNull();
+});

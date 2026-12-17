@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Role } from '../../generated/prisma/client.js';
-import { Roles } from '../auth/authorization.js';
+import { Public, Roles } from '../auth/authorization.js';
 import type { SessionRequest } from '../auth/session.service.js';
 import type { TicketTypeInputPayload } from './ticket-type.rules.js';
 import { verifyTicketTypesOrigin } from './ticket-types.clock.js';
@@ -26,6 +26,7 @@ export class PublicTicketTypesController {
     private readonly ticketTypes: TicketTypesService,
   ) {}
 
+  @Public()
   @Get(':eventId/ticket-types')
   @Header('Cache-Control', 'no-store')
   getPublicTicketTypes(@Param('eventId') eventId: string) {

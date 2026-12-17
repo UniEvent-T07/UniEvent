@@ -84,6 +84,16 @@ Mở trang đăng nhập dev, chọn `usr_organiser_club_a`, rồi kiểm tra th
 
 Đăng nhập dev chỉ bật khi `DEV_LOGIN_ENABLED=true` và `NODE_ENV` khác `production`. Giữ `SESSION_SECRET` riêng cho từng môi trường triển khai.
 
+### F01 PA5 · Supabase Auth và phiên UniEvent
+
+1. Trong Entra, giữ ứng dụng Web single tenant VNU-HCMUS. Sao chép Callback URL của provider Azure trên Supabase vào Redirect URI của Entra. Thêm optional claim `xms_edov` cho ID token. Đặt Client ID và **giá trị** Client Secret trong provider Azure trên Supabase. Dùng Azure Tenant URL theo Directory ID của trường. Xem [hướng dẫn Azure](https://supabase.com/docs/guides/auth/social-sign-in/auth-azure).
+2. Trên Supabase E1, đặt Site URL là `https://unievent-t07.vercel.app`. Thêm chính xác `https://unievent-t07.vercel.app/api/auth/callback` vào Redirect URLs. Môi trường local riêng dùng `http://localhost:3000/api/auth/callback`. Tránh wildcard và tắt liên kết danh tính thủ công.
+3. Trên API, đặt `SUPABASE_URL` là URL dự án HTTPS không có dấu / cuối, `SUPABASE_PUBLISHABLE_KEY` và `AZURE_TENANT_ID` là Directory ID dạng UUID chữ thường cho biến cuối. Giữ `SESSION_SECRET` riêng, `WEB_ORIGIN` là origin web và `DEV_LOGIN_ENABLED=false` trên E1. Web chỉ cần `API_ORIGIN` trỏ Render. Không dùng service role, SMTP hoặc khóa Microsoft ở web/API.
+4. Khi được phép, chạy `npx prisma migrate deploy` từ src/api. Trong khi tắt đăng ký công khai, dùng Auth Users tạo trước sáu tài khoản demo email/password đã xác nhận, email ngoài miền trường. Ánh xạ mỗi UUID vào một User riêng trong bảng users bằng supabase_id, email chữ thường khớp, demo_slot duy nhất từ 1 đến 6, ACTIVE và email_verified_at. Không gắn tài khoản thường vào demo. Bàn giao mật khẩu qua kênh riêng.
+5. Cài [hàm SQL](src/api/prisma/f01-before-user-created.sql) và chọn hàm trong [Before User Created](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook). Chỉ mở đăng ký cho lần đầu Microsoft khi hook đã hoạt động. Giữ provider Email cho demo. Hook dựa vào app_metadata do Auth đặt, từ chối mọi nguồn ngoài Azure đúng miền, kể cả tạo thêm demo qua signup. Nếu hook không khả dụng, giữ đăng ký đóng và báo chặn lần đầu Microsoft. Kiểm tra bằng yêu cầu signup mật khẩu trực tiếp trên dự án thử, xác nhận bị từ chối và không có User mới. Kiểm tra RLS và quyền Data API trên các bảng nghiệp vụ trước khi mở Auth.
+6. Mở /login, thử sinh viên thứ hai. POST /api/auth/microsoft yêu cầu scope email, PKCE S256. Callback GET đổi mã ở NestJS và kiểm tra getUser, tenant, miền, danh tính duy nhất và ID. Không tự ghép email. Phiên Supabase chỉ dùng trong request. Demo gọi POST /api/auth/login, mặc định tối đa 5 lần sai trong 900 giây. Mọi POST cần Origin khớp. Tải lại, kiểm tra /api/auth/me và cookie Secure, HttpOnly, SameSite=Lax qua rewrite. Kiểm tra sau logout, 30 phút không hoạt động và 8 giờ tuyệt đối. Không ghi mã callback hoặc thông tin xác thực vào log.
+7. Trong #101, phiên demo dùng được /api/auth/me và /api/auth/logout. Guard chặn các API dữ liệu thường kể cả danh sách công khai. #102 cần gắn tài nguyên và quyền theo vùng dữ liệu demo trước khi mở các API này, sau đó kiểm tra hai chiều và khôi phục hai lượt. Chưa dùng bản này để trình diễn dữ liệu nghiệp vụ.
+
 ### Chạy kiểm tra
 
 Chạy các lệnh sau khi đã khởi động, migrate và seed cơ sở dữ liệu. E2E của API dùng PostgreSQL và dữ liệu từ seed.

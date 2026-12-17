@@ -24,7 +24,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 @Controller('reviews')
-@Roles(Role.APPROVER)
 export class ApprovalsController {
   constructor(
     @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
@@ -32,6 +31,7 @@ export class ApprovalsController {
   ) {}
 
   @Get('units')
+  @Roles(Role.APPROVER)
   @Header('Cache-Control', 'no-store')
   listUnits(@Req() request: SessionRequest) {
     if (!request.sessionUser) throw new UnauthorizedException();
@@ -39,6 +39,7 @@ export class ApprovalsController {
   }
 
   @Get('queue')
+  @Roles(Role.APPROVER)
   @Header('Cache-Control', 'no-store')
   listQueue(
     @Req() request: SessionRequest,
@@ -54,6 +55,7 @@ export class ApprovalsController {
   }
 
   @Get('history')
+  @Roles(Role.APPROVER)
   @Header('Cache-Control', 'no-store')
   searchHistory(
     @Req() request: SessionRequest,
@@ -71,6 +73,7 @@ export class ApprovalsController {
   }
 
   @Get(':eventId')
+  @Roles(Role.APPROVER)
   @Header('Cache-Control', 'no-store')
   getDetail(
     @Req() request: SessionRequest,
@@ -81,6 +84,7 @@ export class ApprovalsController {
   }
 
   @Get(':eventId/history')
+  @Roles(Role.APPROVER)
   @Header('Cache-Control', 'no-store')
   getEventHistory(
     @Req() request: SessionRequest,
@@ -91,6 +95,7 @@ export class ApprovalsController {
   }
 
   @Post(':eventId/decisions')
+  @Roles(Role.APPROVER)
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   recordDecision(

@@ -33,6 +33,7 @@ describe('Setup v0 API (e2e)', () => {
   async function signIn(code: string) {
     const signedIn = await anonymous()
       .post('/api/dev/login')
+      .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
       .send({ userCode: code })
       .expect(204);
     const cookies: unknown = signedIn.headers['set-cookie'];
@@ -104,6 +105,7 @@ describe('Setup v0 API (e2e)', () => {
   it('rejects a locked fixture account', async () => {
     const result = await anonymous()
       .post('/api/dev/login')
+      .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
       .send({ userCode: 'usr_attendee_locked' })
       .expect(401);
     expect(result.get('Set-Cookie')).toBeUndefined();
@@ -118,6 +120,7 @@ describe('Setup v0 API (e2e)', () => {
         displayName: 'Session E2E',
         email: `${code}@unievent.example`,
         status: UserStatus.ACTIVE,
+        emailVerifiedAt: new Date(),
       },
     });
     try {
@@ -153,6 +156,7 @@ describe('Setup v0 API (e2e)', () => {
     await withLockedSession(async (cookie) => {
       const response = await anonymous()
         .post('/api/auth/logout')
+        .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
         .set('Cookie', cookie)
         .expect(204);
       expect(response.get('Set-Cookie')?.[0]).toContain('unievent_session=;');
@@ -164,6 +168,7 @@ describe('Setup v0 API (e2e)', () => {
     await anonymous().get('/api/dev/users').expect(404);
     await anonymous()
       .post('/api/dev/login')
+      .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
       .send({ userCode: organiserA })
       .expect(404);
   });
@@ -173,6 +178,7 @@ describe('Setup v0 API (e2e)', () => {
     await anonymous().get('/api/dev/users').expect(404);
     await anonymous()
       .post('/api/dev/login')
+      .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
       .send({ userCode: organiserA })
       .expect(404);
   });
@@ -181,6 +187,7 @@ describe('Setup v0 API (e2e)', () => {
     const cookie = await signIn(organiserA);
     const response = await anonymous()
       .post('/api/auth/logout')
+      .set('Origin', process.env.WEB_ORIGIN ?? 'http://localhost:3000')
       .set('Cookie', cookie)
       .expect(204);
     expect(response.get('Set-Cookie')?.[0]).toContain('unievent_session=;');

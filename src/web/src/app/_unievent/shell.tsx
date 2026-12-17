@@ -17,7 +17,6 @@ type Auth = { state: "loading" | "guest" | "unavailable" | "expired" } |
 type Update = (current: Fixtures) => void;
 type Context = {
   auth: Auth; fixtures: Fixtures | null; signInSample: (id: string) => Session | undefined;
-  verifySampleAccount: (name: string, email: string) => string;
   signOut: () => Promise<void>; retrySession: () => void;
   update: (action: string | null, target: string, apply: Update) => string;
 };
@@ -130,25 +129,6 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     setApiAuth({ state: "guest" });
   }
 
-  function verifySampleAccount(displayName: string, email: string) {
-    const data = latest.current;
-    if (!fixtureMode || !data) return "Không thể tải dữ liệu cho tài khoản mẫu.";
-    if (data.accounts.some((account) => account.email.toLowerCase() === email.toLowerCase())) {
-      return "Email này đã được dùng trong dữ liệu mẫu.";
-    }
-    const next: Fixtures = {
-      ...data,
-      accounts: [...data.accounts, {
-        id: crypto.randomUUID(), displayName, email, locked: false, verified: true,
-        roles: [{ role: "ATTENDEE", scopeType: null, scopeId: null }],
-      }],
-    };
-    latest.current = next;
-    writeStorage(fixturesKey, next);
-    setFixtures(next);
-    return "";
-  }
-
   function update(action: string | null, target: string, apply: Update) {
     if (!latest.current || auth.state !== "ready") return "Phiên hoặc dữ liệu mẫu không còn khả dụng.";
     try {
@@ -166,7 +146,7 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   }
 
   return <UniEventContext.Provider value={{
-    auth, fixtures, signInSample, verifySampleAccount, signOut, update, retrySession: () => setAttempt((value) => value + 1),
+    auth, fixtures, signInSample, signOut, update, retrySession: () => setAttempt((value) => value + 1),
   }}>{children}</UniEventContext.Provider>;
 }
 
@@ -226,6 +206,7 @@ export function PublicHeader() {
         {process.env.NODE_ENV !== "production" && auth.state !== "ready" &&
           <Link href="/dev-login">Đăng nhập thử</Link>}
         {auth.state === "ready" ? <>
+          {auth.session.demo && <strong>Demo</strong>}
           {apiLinks.map(({ href, name }) => <Link key={href} href={href}>{name}</Link>)}
           {!apiLinks.length && links.length > 0 && <Link href={links[0].href}>Khu vực làm việc</Link>}
           <Link href="/me">Tài khoản</Link>

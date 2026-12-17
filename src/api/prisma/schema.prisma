@@ -44,6 +44,8 @@ model User {
   email                 String           @unique
   status                UserStatus       @default(UNVERIFIED)
   emailVerifiedAt       DateTime?        @map("email_verified_at") @db.Timestamptz(3)
+  supabaseId            String?          @unique @map("supabase_id") @db.Uuid
+  demoSlot              Int?             @unique @map("demo_slot")
   roleAssignments       RoleAssignment[]
   sessions              Session[]
   auditLogs             AuditLog[]
@@ -54,6 +56,15 @@ model User {
   createdEvents         Event[]          @relation("CreatedEvents")
 
   @@map("users")
+}
+
+model LoginAttempt {
+  key       String   @id
+  attempts  Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("login_attempts")
 }
 
 model Organisation {
