@@ -20,6 +20,7 @@ const lifetimeMs = 8 * 60 * 60 * 1_000;
 type SessionUser = {
   id: string;
   displayName: string;
+  demo?: boolean;
   roles: Pick<RoleAssignment, 'role' | 'scopeType' | 'scopeId'>[];
 };
 
@@ -101,9 +102,25 @@ export class SessionService {
     });
     if (user?.status !== UserStatus.ACTIVE) throw new UnauthorizedException();
 
+    return this.createSession(user.id, previousToken);
+  }
+
+  async createSession(
+    userId: string,
+    previousToken?: string,
+    subject?: string,
+  ) {
     const token = randomBytes(32).toString('base64url');
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      // Serialize session issuance with account locks, including during upstream verification.
+      const [account] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users
+        WHERE id = ${userId} AND status = 'ACTIVE' AND email_verified_at IS NOT NULL
+        AND supabase_id IS NOT DISTINCT FROM ${subject ?? null}::uuid
+        FOR SHARE
+      `;
+      if (!account) throw new UnauthorizedException();
       if (previousToken) {
         await tx.session.updateMany({
           where: { tokenHash: this.hash(previousToken), revokedAt: null },
@@ -112,7 +129,8 @@ export class SessionService {
       }
       await tx.session.create({
         data: {
-          userId: user.id,
+          userId,
+          createdAt: now,
           tokenHash: this.hash(token),
           expiresAt: new Date(now.getTime() + lifetimeMs),
           lastActivityAt: now,
@@ -135,6 +153,7 @@ export class SessionService {
           select: {
             id: true,
             displayName: true,
+            demoSlot: true,
             status: true,
             roleAssignments: activeRoles,
           },
@@ -173,6 +192,7 @@ export class SessionService {
       id: session.user.id,
       displayName: session.user.displayName,
       roles: session.user.roleAssignments,
+      ...(session.user.demoSlot ? { demo: true } : {}),
     };
   }
 
