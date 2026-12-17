@@ -2537,7 +2537,41 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         .expect(403);
     }
 
-    // 3. Legacy seeded receipt R3 conflict detection (no `immutableFields` in seed JSON, falls back to DB columns)
+    // 3. Server-to-server SePay IPN without Cookie or Origin header under PR #141 SessionGuard (ADR-004):
+    // missing/wrong X-Secret-Key returns 401 with zero mutations; valid X-Secret-Key confirms & issues Ticket.
+    const webhookSc = await createIsolatedScenario({ priceVnd: 50_000 });
+    const webhookRef = `f06-e2e-webhook-${randomUUID().slice(0, 8)}`;
+    const webhookPayload = makeIpnPayload({
+      invoiceCode: webhookSc.invoiceCode,
+      providerRef: webhookRef,
+      amount: 50_000,
+    });
+    await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .send(webhookPayload)
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', 'wrong-webhook-secret')
+      .send(webhookPayload)
+      .expect(401);
+    const untouchedAfterBadSecret = await prisma.reservation.findUniqueOrThrow({
+      where: { id: webhookSc.reservation.id },
+      include: { ticket: true, receipts: true },
+    });
+    expect(untouchedAfterBadSecret.status).toBe(ReservationStatus.HOLDING);
+    expect(untouchedAfterBadSecret.ticket).toBeNull();
+    expect(untouchedAfterBadSecret.receipts).toHaveLength(0);
+
+    const validWebhook = await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(webhookPayload)
+      .expect(200);
+    expect(validWebhook.body.outcome).toBe('CONFIRMED_AND_ISSUED');
+    expect(validWebhook.body.ticketId).toBeTruthy();
+
+    // 4. Legacy seeded receipt R3 conflict detection (no `immutableFields` in seed JSON, falls back to DB columns)
     const seededConflict = await request(app.getHttpServer())
       .post('/api/payments/sepay/ipn')
       .set('X-Secret-Key', IPN_SECRET)
