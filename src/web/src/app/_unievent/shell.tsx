@@ -172,7 +172,7 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
 
 export function roleLinks(session: Session, sample: boolean) {
   return [
-    { href: "/workspace/my-tickets", name: "Vé của tôi", visible: hasRole(session, "ATTENDEE") },
+    { href: sample ? "/workspace/my-tickets" : "/my-tickets", name: "Vé của tôi", visible: hasRole(session, "ATTENDEE") },
     { href: sample ? "/workspace/proposals" : "/proposals", name: "Đề xuất và sự kiện", visible: hasRole(session, "ORGANISER") },
     { href: "/workspace/reports", name: "Báo cáo sự kiện", visible: hasRole(session, "ORGANISER") },
     { href: sample ? "/workspace/reviews" : "/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
@@ -181,7 +181,7 @@ export function roleLinks(session: Session, sample: boolean) {
     { href: "/workspace/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
     { href: "/workspace/accounts", name: "Tài khoản quản trị", visible: hasRole(session, "ADMINISTRATOR") },
     { href: "/workspace/audit", name: "Nhật ký thao tác", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: "/workspace/payment-exceptions", name: "Ngoại lệ thanh toán", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/payment-exceptions" : "/payment-exceptions", name: "Ngoại lệ thanh toán", visible: hasRole(session, "ADMINISTRATOR") },
   ].filter((link) => link.visible);
 }
 
@@ -212,7 +212,12 @@ export function PublicEventSource({ sample, children }: { sample: ReactNode; chi
 export function PublicHeader() {
   const { auth } = useUniEvent();
   const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
-  const apiLinks = links.filter(({ href }) => href === "/proposals" || href === "/reviews");
+  const apiLinks = links.filter(({ href }) =>
+    href === "/proposals" ||
+    href === "/reviews" ||
+    href === "/my-tickets" ||
+    href === "/payment-exceptions"
+  );
   return <header className="site-header">
     <nav aria-label="Điều hướng chính" className="site-nav">
       <Link className="site-name" href="/"><span className="brand-mark" aria-hidden="true">U</span>UniEvent</Link>
