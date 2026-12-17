@@ -76,6 +76,48 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
+type Br20CommitProof =
+  | 'PROVEN_BEFORE_EXPIRY'
+  | 'OBSERVED_BEFORE_EXPIRY'
+  | 'UNPROVEN_COMMIT_TIME';
+
+function classifyBr20CommitProof(
+  evidence: Prisma.JsonValue | null | undefined,
+  expiresAt: Date | null,
+  now: Date,
+): Br20CommitProof {
+  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) {
+    return 'PROVEN_BEFORE_EXPIRY';
+  }
+  const evObj = evidence as Record<string, unknown>;
+  const rule = typeof evObj.rule === 'string' ? evObj.rule : null;
+  const br20Obj =
+    evObj.br20Evidence &&
+    typeof evObj.br20Evidence === 'object' &&
+    !Array.isArray(evObj.br20Evidence)
+      ? (evObj.br20Evidence as Record<string, unknown>)
+      : null;
+  const verdict = typeof br20Obj?.verdict === 'string' ? br20Obj.verdict : null;
+
+  if (
+    rule === 'R11_PENDING_COMMIT_TIME_EVIDENCE' ||
+    verdict === 'PENDING_COMMIT_TIME_EVIDENCE' ||
+    verdict === 'LATE'
+  ) {
+    return 'UNPROVEN_COMMIT_TIME';
+  }
+  if (verdict === 'BEFORE_EXPIRY') {
+    return 'PROVEN_BEFORE_EXPIRY';
+  }
+  if (rule === 'R11_CONFIRMING') {
+    if (expiresAt !== null && now.getTime() < expiresAt.getTime()) {
+      return 'OBSERVED_BEFORE_EXPIRY';
+    }
+    return 'UNPROVEN_COMMIT_TIME';
+  }
+  return 'PROVEN_BEFORE_EXPIRY';
+}
+
 export interface PaymentExceptionSummaryDto {
   id: string;
   kind: PaymentExceptionKind;
@@ -259,12 +301,226 @@ export class PaymentExceptionsService {
     };
   }
 
+  /**
+   * App-level recovery for TC-F06-19 (FR-F06-05, FR-F06-07, BR-20, D1):
+   * Discovers paid CONFIRMED Reservations that still retain their Allocation, have no Ticket,
+   * no ExternalRefund, and no OPEN ISSUANCE_FAILURE exception yet (e.g. process stopped after
+   * a durable TX-A commit before TX-B ran).
+   *
+   * - If timely TX-A commit before `expires_at` is proven (`BEFORE_EXPIRY` or observed strictly
+   *   before `expires_at`), creates one idempotent OPEN `ISSUANCE_FAILURE` exception so an
+   *   Administrator can retry TX-B under UC-19.
+   * - If timely commit before `expires_at` is NOT proven under BR-20, withholds issuance,
+   *   clears the unverified confirming link / CONFIRMED status so Gross Confirmed Revenue stays 0,
+   *   and retains the receipt under an OPEN `LATE_PAYMENT` (Pending commit-time evidence) exception.
+   */
+  async reconcileUnissuedConfirmedReservations(): Promise<{
+    recoveredIssuanceFailureIds: string[];
+    pendingCommitEvidenceIds: string[];
+  }> {
+    const candidates = await this.prisma.reservation.findMany({
+      where: {
+        status: ReservationStatus.CONFIRMED,
+        priceVnd: { gt: 0 },
+        confirmingPaymentReceiptId: { not: null },
+        allocation: { isNot: null },
+        ticket: { is: null },
+        confirmingPaymentReceipt: {
+          externalRefund: { is: null },
+        },
+        paymentExceptions: {
+          none: {
+            kind: PaymentExceptionKind.ISSUANCE_FAILURE,
+            status: PaymentExceptionStatus.OPEN,
+          },
+        },
+      },
+      select: { id: true },
+    });
+
+    const recoveredIssuanceFailureIds: string[] = [];
+    const pendingCommitEvidenceIds: string[] = [];
+
+    for (const candidate of candidates) {
+      const outcome = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM reservations WHERE id = ${candidate.id} FOR UPDATE
+        `;
+
+        const reservation = await tx.reservation.findUnique({
+          where: { id: candidate.id },
+          include: {
+            allocation: { select: { id: true } },
+            ticket: { select: { id: true } },
+            confirmingPaymentReceipt: {
+              include: {
+                externalRefund: { select: { id: true } },
+              },
+            },
+            paymentExceptions: {
+              where: {
+                kind: PaymentExceptionKind.ISSUANCE_FAILURE,
+                status: PaymentExceptionStatus.OPEN,
+              },
+              select: { id: true },
+            },
+          },
+        });
+
+        if (
+          !reservation ||
+          reservation.status !== ReservationStatus.CONFIRMED ||
+          reservation.priceVnd <= 0 ||
+          !reservation.allocation ||
+          reservation.ticket ||
+          !reservation.confirmingPaymentReceipt ||
+          reservation.confirmingPaymentReceipt.externalRefund ||
+          reservation.paymentExceptions.length > 0
+        ) {
+          return null;
+        }
+
+        const now = this.clock.now();
+        const receipt = reservation.confirmingPaymentReceipt;
+        const proof = classifyBr20CommitProof(
+          receipt.evidence,
+          reservation.expiresAt,
+          now,
+        );
+
+        if (proof === 'UNPROVEN_COMMIT_TIME') {
+          const existingEv =
+            receipt.evidence &&
+            typeof receipt.evidence === 'object' &&
+            !Array.isArray(receipt.evidence)
+              ? (receipt.evidence as Record<string, unknown>)
+              : {};
+          await tx.paymentReceipt.update({
+            where: { id: receipt.id },
+            data: {
+              evidence: {
+                ...existingEv,
+                rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+                br20Evidence: {
+                  ...(existingEv.br20Evidence &&
+                  typeof existingEv.br20Evidence === 'object' &&
+                  !Array.isArray(existingEv.br20Evidence)
+                    ? (existingEv.br20Evidence as Record<string, unknown>)
+                    : {}),
+                  originalExpiresAt: reservation.expiresAt?.toISOString() ?? null,
+                  commitUpperBoundAt: now.toISOString(),
+                  verdict: 'PENDING_COMMIT_TIME_EVIDENCE',
+                  rolledBack: false,
+                },
+              } as unknown as Prisma.InputJsonValue,
+            },
+          });
+
+          const pendingDedupKey = `br20-pending:${receipt.providerReference}`;
+          const existingPending = await tx.paymentException.findUnique({
+            where: { dedupKey: pendingDedupKey },
+            select: { id: true },
+          });
+          if (existingPending) {
+            return { kind: 'PENDING' as const, id: existingPending.id };
+          }
+          const createdPending = await tx.paymentException.create({
+            data: {
+              reservationId: reservation.id,
+              paymentReceiptId: receipt.id,
+              kind: PaymentExceptionKind.LATE_PAYMENT,
+              status: PaymentExceptionStatus.OPEN,
+              dedupKey: pendingDedupKey,
+              reason:
+                'Pending commit-time evidence: TX-A commit before original expires_at could not be proven during recovery; gross revenue recognition and Ticket issuance withheld pending reconciliation.',
+              evidence: {
+                rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+                stage: 'POST_TX_A_RECOVERY',
+                reconciledAt: now.toISOString(),
+                originalExpiresAt: reservation.expiresAt?.toISOString() ?? null,
+              },
+            },
+            select: { id: true },
+          });
+          return { kind: 'PENDING' as const, id: createdPending.id };
+        }
+
+        if (proof === 'OBSERVED_BEFORE_EXPIRY' && reservation.expiresAt) {
+          const existingEv =
+            receipt.evidence &&
+            typeof receipt.evidence === 'object' &&
+            !Array.isArray(receipt.evidence)
+              ? (receipt.evidence as Record<string, unknown>)
+              : {};
+          await tx.paymentReceipt.update({
+            where: { id: receipt.id },
+            data: {
+              evidence: {
+                ...existingEv,
+                rule: 'R11_CONFIRMING',
+                br20Evidence: {
+                  originalExpiresAt: reservation.expiresAt.toISOString(),
+                  commitUpperBoundAt: now.toISOString(),
+                  verdict: 'BEFORE_EXPIRY',
+                  rolledBack: false,
+                  observedDuringRecovery: true,
+                },
+              } as unknown as Prisma.InputJsonValue,
+            },
+          });
+        }
+
+        const dedupKey = `issuance-failure:${reservation.id}`;
+        const existingByKey = await tx.paymentException.findUnique({
+          where: { dedupKey },
+          select: { id: true },
+        });
+        if (existingByKey) {
+          return { kind: 'RECOVERED' as const, id: existingByKey.id };
+        }
+
+        const created = await tx.paymentException.create({
+          data: {
+            reservationId: reservation.id,
+            paymentReceiptId: receipt.id,
+            kind: PaymentExceptionKind.ISSUANCE_FAILURE,
+            status: PaymentExceptionStatus.OPEN,
+            dedupKey,
+            reason:
+              'Confirmed paid Reservation has no issued Ticket after durable timely TX-A commit; queued for Administrator issuance retry (UC-19).',
+            evidence: {
+              stage: 'POST_TX_A_RECOVERY',
+              recoveredAt: now.toISOString(),
+              br20Proof: proof,
+            },
+          },
+          select: { id: true },
+        });
+        return { kind: 'RECOVERED' as const, id: created.id };
+      });
+
+      if (outcome?.kind === 'RECOVERED') {
+        recoveredIssuanceFailureIds.push(outcome.id);
+      } else if (outcome?.kind === 'PENDING') {
+        pendingCommitEvidenceIds.push(outcome.id);
+      }
+    }
+
+    return {
+      recoveredIssuanceFailureIds,
+      pendingCommitEvidenceIds,
+    };
+  }
+
   async listExceptions(query: {
     status?: string;
     kind?: string;
     providerReference?: string;
     invoiceCode?: string;
   }) {
+    // Ensure any confirmed-unissued Reservations whose process stopped after TX-A are surfaced for UC-19 retry.
+    await this.reconcileUnissuedConfirmedReservations();
+
     const where: Prisma.PaymentExceptionWhereInput = {};
     if (query.status === 'OPEN' || query.status === 'RESOLVED') {
       where.status = query.status;
@@ -1053,6 +1309,7 @@ export class PaymentExceptionsService {
       });
     }
 
+    const now = this.clock.now();
     const reservations = await this.prisma.reservation.findMany({
       where: {
         ticketType: { eventId },
@@ -1060,7 +1317,7 @@ export class PaymentExceptionsService {
       },
       include: {
         confirmingPaymentReceipt: {
-          select: { id: true, amountVnd: true },
+          select: { id: true, amountVnd: true, evidence: true },
         },
         ticket: {
           select: {
@@ -1077,7 +1334,15 @@ export class PaymentExceptionsService {
     let everCheckedInCount = 0;
 
     for (const res of reservations) {
-      if (res.priceVnd > 0 && res.confirmingPaymentReceipt) {
+      if (
+        res.priceVnd > 0 &&
+        res.confirmingPaymentReceipt &&
+        classifyBr20CommitProof(
+          res.confirmingPaymentReceipt.evidence,
+          res.expiresAt,
+          now,
+        ) !== 'UNPROVEN_COMMIT_TIME'
+      ) {
         grossConfirmedRevenueVnd += res.confirmingPaymentReceipt.amountVnd ?? 0;
         confirmingReceiptCount += 1;
       }

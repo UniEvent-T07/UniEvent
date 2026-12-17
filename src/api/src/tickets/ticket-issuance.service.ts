@@ -163,6 +163,7 @@ export class TicketIssuanceService {
             confirmingPaymentReceipt: {
               select: {
                 id: true,
+                evidence: true,
                 externalRefund: { select: { id: true } },
               },
             },
@@ -218,6 +219,30 @@ export class TicketIssuanceService {
             message:
               'Biên nhận xác nhận đã được ghi nhận hoàn tiền ngoài hệ thống nên không thể phát vé.',
           };
+        }
+
+        // BR-20 defense-in-depth: never issue a Ticket when commit-before-expiry is unproven.
+        const receiptEv = reservation.confirmingPaymentReceipt.evidence;
+        if (receiptEv && typeof receiptEv === 'object' && !Array.isArray(receiptEv)) {
+          const evObj = receiptEv as Record<string, unknown>;
+          const br20Obj =
+            evObj.br20Evidence &&
+            typeof evObj.br20Evidence === 'object' &&
+            !Array.isArray(evObj.br20Evidence)
+              ? (evObj.br20Evidence as Record<string, unknown>)
+              : null;
+          const verdict = typeof br20Obj?.verdict === 'string' ? br20Obj.verdict : null;
+          if (
+            evObj.rule === 'R11_PENDING_COMMIT_TIME_EVIDENCE' ||
+            (verdict !== null && verdict !== 'BEFORE_EXPIRY')
+          ) {
+            return {
+              ineligible: true as const,
+              errorCode: 'PENDING_COMMIT_TIME_EVIDENCE',
+              message:
+                'Chưa có bằng chứng xác minh mốc commit trước hạn theo BR-20 nên chưa thể phát vé.',
+            };
+          }
         }
 
         if (!reservation.allocation) {
@@ -531,21 +556,37 @@ export class TicketIssuanceService {
         ? `Ticket issuance failed before commit: ${error.message}`
         : 'Ticket issuance failed before commit.';
 
-    const created = await this.prisma.paymentException.create({
-      data: {
-        reservationId: reservation.id,
-        paymentReceiptId: reservation.confirmingPaymentReceiptId,
-        kind: PaymentExceptionKind.ISSUANCE_FAILURE,
-        status: PaymentExceptionStatus.OPEN,
-        reason: reason.slice(0, 500),
-        evidence: {
-          stage: 'TX_B',
-          recordedAt: this.clock.now().toISOString(),
-          errorMessage: reason.slice(0, 500),
+    const dedupKey = `issuance-failure:${reservation.id}`;
+    try {
+      const created = await this.prisma.paymentException.create({
+        data: {
+          reservationId: reservation.id,
+          paymentReceiptId: reservation.confirmingPaymentReceiptId,
+          kind: PaymentExceptionKind.ISSUANCE_FAILURE,
+          status: PaymentExceptionStatus.OPEN,
+          dedupKey,
+          reason: reason.slice(0, 500),
+          evidence: {
+            stage: 'TX_B',
+            recordedAt: this.clock.now().toISOString(),
+            errorMessage: reason.slice(0, 500),
+          },
         },
-      },
-      select: { id: true },
-    });
-    return created.id;
+        select: { id: true },
+      });
+      return created.id;
+    } catch (createError) {
+      if (
+        createError instanceof Prisma.PrismaClientKnownRequestError &&
+        createError.code === 'P2002'
+      ) {
+        const raced = await this.prisma.paymentException.findUnique({
+          where: { dedupKey },
+          select: { id: true },
+        });
+        return raced?.id;
+      }
+      throw createError;
+    }
   }
 }

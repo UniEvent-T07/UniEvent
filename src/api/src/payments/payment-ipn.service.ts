@@ -47,6 +47,23 @@ class Br20DeadlineCrossedRollbackError extends Error {
   }
 }
 
+class Br20PendingCommitEvidenceRollbackError extends Error {
+  constructor(
+    public readonly details: {
+      reservationId: string;
+      originalExpiresAt: string;
+      lastEligibilityCheckAt: string;
+      commitLowerBoundAt: string;
+      commitUpperBoundAt: string;
+      dbClockAtPreCommit: string;
+    },
+  ) {
+    super(
+      'BR-20 pre-commit probe straddled original expires_at; rolling back TX-A before write-once confirmation.',
+    );
+  }
+}
+
 function isUniqueConstraintError(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -143,7 +160,7 @@ export interface SePayIpnProcessResult {
   outcome:
     | 'CONFIRMED_AND_ISSUED'
     | 'CONFIRMED_ISSUANCE_FAILED'
-    | 'CONFIRMED_PENDING_COMMIT_EVIDENCE'
+    | 'PENDING_COMMIT_TIME_EVIDENCE'
     | 'IDEMPOTENT_REPLAY'
     | 'CONFLICT_EVIDENCE_RETAINED'
     | 'MISSING_IDENTITY_EVIDENCE_RETAINED'
@@ -706,6 +723,12 @@ export class PaymentIpnService {
         const preCommitDbRows = await tx.$queryRaw<{ db_now: Date }[]>`
           SELECT clock_timestamp() AS db_now
         `;
+        await this.txHook?.onAfterLock?.(
+          'txADuringPreCommitCheck',
+          reservation.id,
+          tx,
+        );
+        const preCommitProbeEndAt = this.clock.now();
         const dbClockAtPreCommit =
           preCommitDbRows[0]?.db_now?.toISOString() ??
           commitLowerBoundAt.toISOString();
@@ -716,6 +739,27 @@ export class PaymentIpnService {
             originalExpiresAt: originalExpiresAt.toISOString(),
             lastEligibilityCheckAt: lastEligibilityCheckAt.toISOString(),
             preCommitCheckAt: commitLowerBoundAt.toISOString(),
+            dbClockAtPreCommit,
+          });
+        }
+
+        // BR-20 commit-window safety: if the pre-commit probe straddles `expires_at` (or remaining
+        // headroom cannot cover the measured probe latency), roll back BEFORE committing CONFIRMED
+        // and write-once `confirming_payment_receipt_id` so neither link nor gross is recorded without proof.
+        const measuredProbeMs = Math.max(
+          0,
+          preCommitProbeEndAt.getTime() - commitLowerBoundAt.getTime(),
+        );
+        if (
+          preCommitProbeEndAt.getTime() + measuredProbeMs >=
+          originalExpiresAt.getTime()
+        ) {
+          throw new Br20PendingCommitEvidenceRollbackError({
+            reservationId: reservation.id,
+            originalExpiresAt: originalExpiresAt.toISOString(),
+            lastEligibilityCheckAt: lastEligibilityCheckAt.toISOString(),
+            commitLowerBoundAt: commitLowerBoundAt.toISOString(),
+            commitUpperBoundAt: preCommitProbeEndAt.toISOString(),
             dbClockAtPreCommit,
           });
         }
@@ -829,7 +873,63 @@ export class PaymentIpnService {
         rolledBack: false,
       };
 
-      // Persist commit-bound evidence on receipt for reconciliation auditability.
+      // BR-20 safety fallback: if an unexpected post-commit stall straddled `expires_at` AFTER
+      // TX-A committed (where Setup v0's write-once trigger prevents clearing confirmingPaymentReceiptId),
+      // mark the receipt as Pending commit-time evidence, withhold Ticket issuance, exclude from
+      // confirmed gross revenue, and record an OPEN LATE_PAYMENT exception for reconciliation.
+      if (verdict !== 'BEFORE_EXPIRY') {
+        const pendingException = await this.prisma.$transaction(async (tx) => {
+          await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM reservations WHERE id = ${txA.reservationId} FOR UPDATE
+          `;
+
+          await tx.paymentReceipt.update({
+            where: { id: txA.receiptId },
+            data: {
+              evidence: {
+                rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+                traceId,
+                authMode: auth.mode,
+                immutableFields: normalized.immutable,
+                br20Evidence,
+              } as unknown as Prisma.InputJsonValue,
+            },
+          });
+
+          return tx.paymentException.create({
+            data: {
+              reservationId: txA.reservationId,
+              paymentReceiptId: txA.receiptId,
+              kind: PaymentExceptionKind.LATE_PAYMENT,
+              status: PaymentExceptionStatus.OPEN,
+              dedupKey: `br20-pending:${providerReference}`,
+              reason:
+                'Pending commit-time evidence: TX-A commit acknowledgement interval straddled original expires_at; gross revenue recognition and automatic Ticket issuance withheld pending reconciliation.',
+              evidence: {
+                rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+                traceId,
+                br20Evidence,
+              },
+            },
+            select: { id: true },
+          });
+        });
+
+        return {
+          received: true,
+          traceId,
+          rule: 'R11',
+          outcome: 'PENDING_COMMIT_TIME_EVIDENCE',
+          receiptId: txA.receiptId,
+          reservationId: txA.reservationId,
+          exceptionId: pendingException.id,
+          anomalyEvidenceId: null,
+          ticketId: null,
+          br20Evidence,
+        };
+      }
+
+      // Persist verified BEFORE_EXPIRY commit-bound evidence on receipt for reconciliation & recovery.
       await this.prisma.paymentReceipt.update({
         where: { id: txA.receiptId },
         data: {
@@ -843,41 +943,8 @@ export class PaymentIpnService {
         },
       });
 
-      // Hook allows simulating lost processing response AFTER a durable TX-A commit (TC-F06-19).
+      // Hook allows simulating lost processing response AFTER a durable timely TX-A commit (TC-F06-19).
       await this.txHook?.onAfterLock?.('txAAfterCommit', txA.reservationId);
-
-      // BR-20 safety: if commit interval straddles `expires_at`, DO NOT auto-issue Ticket!
-      if (verdict !== 'BEFORE_EXPIRY') {
-        const pendingException = await this.prisma.paymentException.create({
-          data: {
-            reservationId: txA.reservationId,
-            paymentReceiptId: txA.receiptId,
-            kind: PaymentExceptionKind.LATE_PAYMENT,
-            status: PaymentExceptionStatus.OPEN,
-            dedupKey: `br20-pending:${providerReference}`,
-            reason:
-              'Pending commit-time evidence: TX-A commit interval straddled original expires_at; automatic Ticket issuance withheld pending reconciliation.',
-            evidence: {
-              rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
-              traceId,
-              br20Evidence,
-            },
-          },
-          select: { id: true },
-        });
-        return {
-          received: true,
-          traceId,
-          rule: 'R11',
-          outcome: 'CONFIRMED_PENDING_COMMIT_EVIDENCE',
-          receiptId: txA.receiptId,
-          reservationId: txA.reservationId,
-          exceptionId: pendingException.id,
-          anomalyEvidenceId: null,
-          ticketId: null,
-          br20Evidence,
-        };
-      }
 
       // TX-A strictly proven before expiry -> invoke TX-B for Ticket issuance & post-commit email.
       const issuance = await this.ticketIssuance.issuePaidTicket(
@@ -914,6 +981,44 @@ export class PaymentIpnService {
         issuance,
       };
     } catch (error) {
+      if (error instanceof Br20PendingCommitEvidenceRollbackError) {
+        const pending = await this.recordPendingCommitEvidenceAfterTxARollback({
+          reservationId: error.details.reservationId,
+          providerReference,
+          invoiceCode,
+          normalized,
+          ipnReceivedAt,
+          txAStartAt,
+          traceId,
+          authMode: auth.mode,
+          details: error.details,
+        });
+        return {
+          received: true,
+          traceId,
+          rule: 'R11',
+          outcome: 'PENDING_COMMIT_TIME_EVIDENCE',
+          receiptId: pending.receiptId,
+          reservationId: error.details.reservationId,
+          exceptionId: pending.exceptionId,
+          anomalyEvidenceId: null,
+          ticketId: null,
+          br20Evidence: {
+            ipnReceivedAt: ipnReceivedAt.toISOString(),
+            txAStartAt: txAStartAt.toISOString(),
+            lastEligibilityCheckAt: error.details.lastEligibilityCheckAt,
+            commitLowerBoundAt: error.details.commitLowerBoundAt,
+            commitUpperBoundAt: error.details.commitUpperBoundAt,
+            originalExpiresAt: error.details.originalExpiresAt,
+            dbClockAtCheck: error.details.dbClockAtPreCommit,
+            clockSource: 'ClockService+PostgreSQL clock_timestamp()',
+            clockPrecisionMs: 1,
+            verdict: 'PENDING_COMMIT_TIME_EVIDENCE',
+            rolledBack: true,
+          },
+        };
+      }
+
       if (error instanceof Br20DeadlineCrossedRollbackError) {
         // TX-A rolled back cleanly before commit -> durably record separate late PaymentReceipt & PaymentException.
         const late = await this.recordLateAfterTxARollback({
@@ -1081,6 +1186,101 @@ export class PaymentIpnService {
       normalized,
       existing,
     );
+  }
+
+  private async recordPendingCommitEvidenceAfterTxARollback(input: {
+    reservationId: string;
+    providerReference: string;
+    invoiceCode: string | null;
+    normalized: NormalizedSePayIpn;
+    ipnReceivedAt: Date;
+    txAStartAt: Date;
+    traceId: string;
+    authMode: 'LIVE' | 'MOCK';
+    details: {
+      reservationId: string;
+      originalExpiresAt: string;
+      lastEligibilityCheckAt: string;
+      commitLowerBoundAt: string;
+      commitUpperBoundAt: string;
+      dbClockAtPreCommit: string;
+    };
+  }): Promise<{ receiptId: string; exceptionId: string }> {
+    const br20Evidence = {
+      ipnReceivedAt: input.ipnReceivedAt.toISOString(),
+      txAStartAt: input.txAStartAt.toISOString(),
+      lastEligibilityCheckAt: input.details.lastEligibilityCheckAt,
+      commitLowerBoundAt: input.details.commitLowerBoundAt,
+      commitUpperBoundAt: input.details.commitUpperBoundAt,
+      originalExpiresAt: input.details.originalExpiresAt,
+      dbClockAtCheck: input.details.dbClockAtPreCommit,
+      clockSource: 'ClockService+PostgreSQL clock_timestamp()',
+      clockPrecisionMs: 1,
+      verdict: 'PENDING_COMMIT_TIME_EVIDENCE' as const,
+      rolledBack: true,
+    };
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const receipt = await tx.paymentReceipt.create({
+          data: {
+            reservationId: input.reservationId,
+            providerReference: input.providerReference,
+            invoiceCode: input.invoiceCode,
+            amountVnd: this.bestPositiveAmount(input.normalized),
+            currency: 'VND',
+            reconciliationStatus: PaymentReconciliationStatus.MATCHED,
+            receivedAt: input.ipnReceivedAt,
+            evidence: {
+              rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+              traceId: input.traceId,
+              authMode: input.authMode,
+              br20Evidence,
+              immutableFields: input.normalized.immutable,
+            } as unknown as Prisma.InputJsonValue,
+          },
+          select: { id: true },
+        });
+
+        const exception = await tx.paymentException.create({
+          data: {
+            reservationId: input.reservationId,
+            paymentReceiptId: receipt.id,
+            kind: PaymentExceptionKind.LATE_PAYMENT,
+            status: PaymentExceptionStatus.OPEN,
+            dedupKey: `br20-pending:${input.providerReference}`,
+            reason:
+              'Pending commit-time evidence: TX-A rolled back before write-once confirmation because commit window straddled original expires_at (BR-20); receipt retained for reconciliation without confirming link, gross revenue, or Ticket.',
+            evidence: {
+              rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+              traceId: input.traceId,
+              br20Evidence,
+            },
+          },
+          select: { id: true },
+        });
+
+        return { receiptId: receipt.id, exceptionId: exception.id };
+      });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        const existing = await this.prisma.paymentReceipt.findUniqueOrThrow({
+          where: { providerReference: input.providerReference },
+          include: {
+            paymentExceptions: {
+              orderBy: { createdAt: 'asc' },
+              take: 1,
+              select: { id: true },
+            },
+          },
+        });
+        return {
+          receiptId: existing.id,
+          exceptionId: existing.paymentExceptions[0]?.id ?? '',
+        };
+      }
+      throw error;
+    }
   }
 
   private async recordLateAfterTxARollback(input: {

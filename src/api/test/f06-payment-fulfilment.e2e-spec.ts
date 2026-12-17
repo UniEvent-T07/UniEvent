@@ -18,6 +18,7 @@ import { configureApp } from '../src/configure-app.js';
 import { ClockService } from '../src/events/clock.service.js';
 import { TX_HOOK, type TxHook } from '../src/events/tx-hook.js';
 import { PrismaService } from '../src/prisma.service.js';
+import { ReservationsService } from '../src/reservations/reservations.service.js';
 import { LocalMailAdapter } from '../src/tickets/mail-adapter.port.js';
 import { TicketIssuanceService } from '../src/tickets/ticket-issuance.service.js';
 import { TicketQrService } from '../src/tickets/ticket-qr.service.js';
@@ -165,6 +166,7 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
   let clock: ControllableClockService;
   let txHook: ControllableTxHook;
   let mail: LocalMailAdapter;
+  let reservationsService: ReservationsService;
   let ticketIssuance: TicketIssuanceService;
   let qrService: TicketQrService;
   const createdEventIds: string[] = [];
@@ -193,6 +195,7 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
 
     prisma = app.get(PrismaService);
     mail = app.get(LocalMailAdapter);
+    reservationsService = app.get(ReservationsService);
     ticketIssuance = app.get(TicketIssuanceService);
     qrService = app.get(TicketQrService);
   });
@@ -282,7 +285,9 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         priceVnd,
         requestCode: `req-f06-${suffix}`,
         invoiceCode,
-        createdAt: new Date(now.getTime() - 5 * 60_000),
+        createdAt: expiresAt
+          ? new Date(expiresAt.getTime() - 15 * 60_000)
+          : new Date(now.getTime() - 5 * 60_000),
         expiresAt,
       },
     });
@@ -1095,9 +1100,97 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
     expect(resAfter.body.br20Evidence.rolledBack).toBe(true);
     expect(await computeEventGross(afterExpiry.event.id)).toBe(0);
 
-    // Straddling commit interval [t - 1ms, t + 1ms] -> Pending commit-time evidence, automatic issuance withheld!
+    // Straddling commit window [t - 1ms, t + 1ms] during pre-commit check -> TX-A rolls back BEFORE
+    // committing write-once confirmingPaymentReceiptId! Receipt & exception retained for reconciliation,
+    // stored status stays HOLDING, confirmingPaymentReceiptId stays null, ticketId is null, and gross is 0!
+    const adminCookie = await signInAs('usr_admin');
     clock.setNow(new Date(expiry.getTime() - 1));
     const straddle = await createIsolatedScenario({
+      priceVnd: 50_000,
+      expiresAt: expiry,
+    });
+    const straddleRef = `f06-e2e-straddle-${randomUUID().slice(0, 8)}`;
+    const straddlePayload = makeIpnPayload({
+      invoiceCode: straddle.invoiceCode,
+      providerRef: straddleRef,
+    });
+    txHook.setHandler(async (op) => {
+      if (op === 'txADuringPreCommitCheck') {
+        clock.setNow(new Date(expiry.getTime() + 1));
+      }
+    });
+    const resStraddle = await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(straddlePayload)
+      .expect(200);
+    expect(resStraddle.body.outcome).toBe('PENDING_COMMIT_TIME_EVIDENCE');
+    expect(resStraddle.body.br20Evidence.verdict).toBe(
+      'PENDING_COMMIT_TIME_EVIDENCE',
+    );
+    expect(resStraddle.body.br20Evidence.rolledBack).toBe(true);
+    expect(resStraddle.body.ticketId).toBeNull();
+    expect(resStraddle.body.receiptId).toBeTruthy();
+    expect(resStraddle.body.exceptionId).toBeTruthy();
+
+    const straddleResRow = await prisma.reservation.findUniqueOrThrow({
+      where: { id: straddle.reservation.id },
+      include: { ticket: true, receipts: true, paymentExceptions: true },
+    });
+    expect(straddleResRow.status).toBe(ReservationStatus.HOLDING);
+    expect(straddleResRow.confirmingPaymentReceiptId).toBeNull();
+    expect(straddleResRow.ticket).toBeNull();
+    expect(straddleResRow.receipts).toHaveLength(1);
+    expect(straddleResRow.receipts[0].providerReference).toBe(straddleRef);
+    expect(straddleResRow.paymentExceptions).toHaveLength(1);
+    expect(straddleResRow.paymentExceptions[0].kind).toBe(
+      PaymentExceptionKind.LATE_PAYMENT,
+    );
+
+    const straddleRevenue = await request(app.getHttpServer())
+      .get(`/api/payment-exceptions/revenue/${straddle.event.id}`)
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(straddleRevenue.body.grossConfirmedRevenueVnd).toBe(0);
+    expect(straddleRevenue.body.confirmingReceiptCount).toBe(0);
+    expect(straddleRevenue.body.issuedTicketCount).toBe(0);
+    expect(await computeEventGross(straddle.event.id)).toBe(0);
+
+    // Replay straddled IPN -> R2 idempotent, still 0 tickets, 0 gross, 1 receipt, 1 exception
+    txHook.setHandler(null);
+    const straddleReplay = await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(straddlePayload)
+      .expect(200);
+    expect(straddleReplay.body.rule).toBe('R2');
+    expect(straddleReplay.body.outcome).toBe('IDEMPOTENT_REPLAY');
+    expect(straddleReplay.body.ticketId).toBeNull();
+    expect(await computeEventGross(straddle.event.id)).toBe(0);
+
+    // Admin list shows only the LATE_PAYMENT pending-evidence exception (canRetryIssuance: false, no ISSUANCE_FAILURE)
+    const straddleAdminList = await request(app.getHttpServer())
+      .get(
+        `/api/payment-exceptions?invoiceCode=${encodeURIComponent(straddle.invoiceCode)}`,
+      )
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(straddleAdminList.body.exceptions).toHaveLength(1);
+    expect(straddleAdminList.body.exceptions[0].kind).toBe(
+      PaymentExceptionKind.LATE_PAYMENT,
+    );
+    expect(straddleAdminList.body.exceptions[0].canRetryIssuance).toBe(false);
+    expect(
+      await prisma.ticket.count({
+        where: { reservationId: straddle.reservation.id },
+      }),
+    ).toBe(0);
+
+    // Post-commit acknowledgement stall straddling expires_at -> respects Setup v0 write-once trigger,
+    // withholds Ticket issuance (ticketId: null), excludes unproven receipt from revenue API (gross = 0),
+    // and never creates an ISSUANCE_FAILURE exception.
+    clock.setNow(new Date(expiry.getTime() - 1));
+    const postStall = await createIsolatedScenario({
       priceVnd: 50_000,
       expiresAt: expiry,
     });
@@ -1106,62 +1199,37 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         clock.setNow(new Date(expiry.getTime() + 1));
       }
     });
-    const resStraddle = await request(app.getHttpServer())
+    const resPostStall = await request(app.getHttpServer())
       .post('/api/payments/sepay/ipn')
       .set('X-Secret-Key', IPN_SECRET)
       .send(
         makeIpnPayload({
-          invoiceCode: straddle.invoiceCode,
-          providerRef: `f06-e2e-straddle-${randomUUID().slice(0, 8)}`,
+          invoiceCode: postStall.invoiceCode,
+          providerRef: `f06-e2e-poststall-${randomUUID().slice(0, 8)}`,
         }),
       )
       .expect(200);
-    expect(resStraddle.body.outcome).toBe('CONFIRMED_PENDING_COMMIT_EVIDENCE');
-    expect(resStraddle.body.br20Evidence.verdict).toBe(
-      'PENDING_COMMIT_TIME_EVIDENCE',
-    );
-    expect(resStraddle.body.ticketId).toBeNull();
+    txHook.setHandler(null);
+    expect(resPostStall.body.outcome).toBe('PENDING_COMMIT_TIME_EVIDENCE');
+    expect(resPostStall.body.ticketId).toBeNull();
+    const postStallRev = await request(app.getHttpServer())
+      .get(`/api/payment-exceptions/revenue/${postStall.event.id}`)
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(postStallRev.body.grossConfirmedRevenueVnd).toBe(0);
+    expect(postStallRev.body.confirmingReceiptCount).toBe(0);
+    expect(postStallRev.body.issuedTicketCount).toBe(0);
     expect(
       await prisma.ticket.count({
-        where: { reservationId: straddle.reservation.id },
+        where: { reservationId: postStall.reservation.id },
       }),
     ).toBe(0);
   });
 
-  it('TC-F06-08: serializes TX-A and expiry worker on Reservation FOR UPDATE in both commit orders', async () => {
+  it('TC-F06-08: serializes TX-A and real F05 expiry worker on Reservation FOR UPDATE in both commit orders', async () => {
     const expiry = new Date('2026-12-17T03:15:00.000Z');
 
-    async function runExpiryWorker(reservationId: string) {
-      return prisma.$transaction(async (tx) => {
-        await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM reservations WHERE id = ${reservationId} FOR UPDATE
-        `;
-        await txHook.onAfterLock('expireReservation', reservationId, tx);
-        const now = clock.now();
-        const cur = await tx.reservation.findUniqueOrThrow({
-          where: { id: reservationId },
-          select: { id: true, status: true, expiresAt: true },
-        });
-        if (
-          cur.status !== ReservationStatus.HOLDING ||
-          !cur.expiresAt ||
-          cur.expiresAt.getTime() > now.getTime()
-        ) {
-          return { expired: false, released: 0 };
-        }
-        await tx.reservation.update({
-          where: { id: cur.id },
-          data: { status: ReservationStatus.EXPIRED },
-        });
-        const rel = await tx.allocation.updateMany({
-          where: { reservationId: cur.id },
-          data: { reservationId: null },
-        });
-        return { expired: true, released: rel.count };
-      });
-    }
-
-    // Order 1: TX-A acquires Reservation lock first and commits before t; waiting expiry leaves CONFIRMED/ISSUED intact
+    // Order 1: TX-A acquires Reservation lock first and commits before t; waiting real F05 expiry leaves CONFIRMED/ISSUED intact
     clock.setNow(new Date(expiry.getTime() - 100));
     const txAWins = await createIsolatedScenario({
       priceVnd: 50_000,
@@ -1187,16 +1255,22 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         ),
     );
     await txALocked.promise;
-    const expiryPromise1 = runExpiryWorker(txAWins.reservation.id);
+    const expiryPromise1 = reservationsService.expireSingleReservation(
+      txAWins.reservation.id,
+    );
     await new Promise((r) => setTimeout(r, 60));
     releaseTxA.resolve();
 
     const [ipnRes1, expRes1] = await Promise.all([ipnPromise1, expiryPromise1]);
     expect(ipnRes1.body.outcome).toBe('CONFIRMED_AND_ISSUED');
-    expect(expRes1).toEqual({ expired: false, released: 0 });
+    expect(expRes1).toEqual({
+      reservationId: txAWins.reservation.id,
+      expired: false,
+      releasedAllocationCount: 0,
+    });
     expect(await computeEventGross(txAWins.event.id)).toBe(50_000);
 
-    // Order 2: Expiry worker acquires Reservation lock first at expiry and commits release; waiting TX-A records LATE_PAYMENT
+    // Order 2: Real F05 expiry worker acquires Reservation lock first at expiry and commits release; waiting TX-A records LATE_PAYMENT
     clock.setNow(expiry);
     const expiryWins = await createIsolatedScenario({
       priceVnd: 50_000,
@@ -1210,7 +1284,9 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         await releaseExp.promise;
       }
     });
-    const expiryPromise2 = runExpiryWorker(expiryWins.reservation.id);
+    const expiryPromise2 = reservationsService.expireSingleReservation(
+      expiryWins.reservation.id,
+    );
     await expLocked.promise;
     const ipnPromise2 = startRequest(
       request(app.getHttpServer())
@@ -1227,7 +1303,11 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
     releaseExp.resolve();
 
     const [expRes2, ipnRes2] = await Promise.all([expiryPromise2, ipnPromise2]);
-    expect(expRes2).toEqual({ expired: true, released: 1 });
+    expect(expRes2).toEqual({
+      reservationId: expiryWins.reservation.id,
+      expired: true,
+      releasedAllocationCount: 1,
+    });
     expect(ipnRes2.body.outcome).toBe('LATE_PAYMENT_RECORDED');
     expect(await computeEventGross(expiryWins.event.id)).toBe(0);
     expect(
@@ -1849,6 +1929,7 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         priceVnd: 50_000,
         requestCode: `req-tc17-2-${randomUUID().slice(0, 6)}`,
         invoiceCode: `inv-f06-tc17-2-${randomUUID().slice(0, 6)}`,
+        createdAt: new Date(baseTime.getTime() - 300_000),
         expiresAt: new Date(baseTime.getTime() + 600_000),
       },
     });
@@ -1879,6 +1960,7 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         priceVnd: 50_000,
         requestCode: `req-tc17-3-${randomUUID().slice(0, 6)}`,
         invoiceCode: `inv-f06-tc17-3-${randomUUID().slice(0, 6)}`,
+        createdAt: new Date(baseTime.getTime() - 300_000),
         expiresAt: new Date(baseTime.getTime() + 600_000),
       },
     });
@@ -1935,6 +2017,7 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
         priceVnd: 50_000,
         requestCode: `req-tc17-exp-${randomUUID().slice(0, 6)}`,
         invoiceCode: `inv-f06-tc17-exp-${randomUUID().slice(0, 6)}`,
+        createdAt: new Date(baseTime.getTime() - 960_000),
         expiresAt: new Date(baseTime.getTime() - 60_000),
       },
     });
@@ -2038,7 +2121,10 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
       .expect(200);
     expect(retry1.body.outcome).toBe('CONFIRMED_AND_ISSUED');
 
-    // Variant 2 (D1): TX-A commits durably, then response/process fails before TX-B -> IPN redelivery MUST NOT start TX-B!
+    // Variant 2 (D1 + App-level recovery, zero manual Prisma exception insert):
+    // TX-A commits durably before expiry, then process stops before TX-B runs ->
+    // IPN redelivery MUST NOT start TX-B (D1), and Admin discovers the recovered ISSUANCE_FAILURE
+    // via application recovery and retries to issue exactly 1 Ticket (with idempotent post-commit retry & replay).
     const sc2 = await createIsolatedScenario({
       priceVnd: 50_000,
       expiresAt: new Date(baseTime.getTime() + 60_000),
@@ -2059,26 +2145,20 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
       .send(payload2)
       .expect(500);
 
-    // Authoritative DB shows CONFIRMED + retained Allocation + 0 Ticket
+    // Authoritative DB shows CONFIRMED + retained Allocation + 0 Ticket + 0 PaymentException
     const afterCommit = await prisma.reservation.findUniqueOrThrow({
       where: { id: sc2.reservation.id },
-      include: { allocation: true, ticket: true },
+      include: { allocation: true, ticket: true, paymentExceptions: true },
     });
     expect(afterCommit.status).toBe(ReservationStatus.CONFIRMED);
+    expect(afterCommit.confirmingPaymentReceiptId).toBeTruthy();
     expect(afterCommit.allocation).not.toBeNull();
     expect(afterCommit.ticket).toBeNull();
+    expect(afterCommit.paymentExceptions).toHaveLength(0);
+    expect(await computeEventGross(sc2.event.id)).toBe(50_000);
 
-    // Create Open ISSUANCE_FAILURE (simulating reconciliation / TX-B failure state) and replay IPN -> D1 forbids starting TX-B!
-    const pexD1 = await prisma.paymentException.create({
-      data: {
-        reservationId: sc2.reservation.id,
-        paymentReceiptId: afterCommit.confirmingPaymentReceiptId,
-        kind: PaymentExceptionKind.ISSUANCE_FAILURE,
-        status: PaymentExceptionStatus.OPEN,
-      },
-    });
+    // Replay IPN before Admin recovery -> D1 forbids starting TX-B and mutating counts
     txHook.setHandler(null);
-
     const d1Replay = await request(app.getHttpServer())
       .post('/api/payments/sepay/ipn')
       .set('X-Secret-Key', IPN_SECRET)
@@ -2091,18 +2171,148 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
       await prisma.ticket.count({ where: { reservationId: sc2.reservation.id } }),
     ).toBe(0);
     expect(
-      (await prisma.paymentException.findUniqueOrThrow({ where: { id: pexD1.id } }))
-        .status,
+      await prisma.paymentReceipt.count({
+        where: { reservationId: sc2.reservation.id },
+      }),
+    ).toBe(1);
+    expect(await computeEventGross(sc2.event.id)).toBe(50_000);
+
+    // Admin queries Payment Exceptions via application API -> app recovery automatically surfaces OPEN ISSUANCE_FAILURE!
+    const adminList = await request(app.getHttpServer())
+      .get(
+        `/api/payment-exceptions?invoiceCode=${encodeURIComponent(sc2.invoiceCode)}`,
+      )
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(adminList.body.exceptions).toHaveLength(1);
+    const recoveredEx = adminList.body.exceptions[0] as {
+      id: string;
+      kind: string;
+      status: string;
+      reservationId: string;
+      canRetryIssuance: boolean;
+    };
+    expect(recoveredEx.kind).toBe(PaymentExceptionKind.ISSUANCE_FAILURE);
+    expect(recoveredEx.status).toBe(PaymentExceptionStatus.OPEN);
+    expect(recoveredEx.reservationId).toBe(sc2.reservation.id);
+    expect(recoveredEx.canRetryIssuance).toBe(true);
+
+    // IPN replay while recovered ISSUANCE_FAILURE is OPEN -> still D1 no-op (0 tickets, OPEN exception unchanged)
+    const d1ReplayAfterRecovery = await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(payload2)
+      .expect(200);
+    expect(d1ReplayAfterRecovery.body.rule).toBe('R2');
+    expect(d1ReplayAfterRecovery.body.outcome).toBe('IDEMPOTENT_REPLAY');
+    expect(d1ReplayAfterRecovery.body.ticketId).toBeNull();
+    expect(
+      await prisma.ticket.count({ where: { reservationId: sc2.reservation.id } }),
+    ).toBe(0);
+    expect(
+      (
+        await prisma.paymentException.findUniqueOrThrow({
+          where: { id: recoveredEx.id },
+        })
+      ).status,
     ).toBe(PaymentExceptionStatus.OPEN);
 
-    // Only Administrator retry under UC-19 issues the Ticket!
+    // Only Administrator retry under UC-19 issues exactly 1 Ticket!
     const adminIssued = await request(app.getHttpServer())
-      .post(`/api/payment-exceptions/${pexD1.id}/retry-issuance`)
+      .post(`/api/payment-exceptions/${recoveredEx.id}/retry-issuance`)
       .set('Cookie', adminCookie)
       .set('Origin', WEB_ORIGIN)
       .expect(200);
     expect(adminIssued.body.status).toBe('ISSUED');
-    expect(adminIssued.body.ticket.id).toBeTruthy();
+    const issuedTicketId = adminIssued.body.ticket.id as string;
+    expect(issuedTicketId).toBeTruthy();
+
+    // Second Administrator retry returns the exact same Ticket ID without duplicate issuance
+    const adminSecondRetry = await request(app.getHttpServer())
+      .post(`/api/payment-exceptions/${recoveredEx.id}/retry-issuance`)
+      .set('Cookie', adminCookie)
+      .set('Origin', WEB_ORIGIN)
+      .expect(200);
+    expect(adminSecondRetry.body.status).toBe('ALREADY_ISSUED');
+    expect(adminSecondRetry.body.ticket.id).toBe(issuedTicketId);
+
+    // Subsequent IPN replay preserves the exact single receipt, single Ticket, and unchanged gross (D1)
+    const d1PostIssueReplay = await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(payload2)
+      .expect(200);
+    expect(d1PostIssueReplay.body.rule).toBe('R2');
+    expect(d1PostIssueReplay.body.outcome).toBe('IDEMPOTENT_REPLAY');
+    expect(d1PostIssueReplay.body.ticketId).toBe(issuedTicketId);
+    expect(
+      await prisma.paymentReceipt.count({
+        where: { reservationId: sc2.reservation.id },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.ticket.count({ where: { reservationId: sc2.reservation.id } }),
+    ).toBe(1);
+    expect(await computeEventGross(sc2.event.id)).toBe(50_000);
+
+    // Variant 3 (BR-20 safeguard on post-commit crash without timely commit proof):
+    // TX-A commits, process crashes BEFORE recording commitUpperBoundAt, and clock passes expires_at.
+    // Recovery MUST NOT create ISSUANCE_FAILURE; instead preserves BR-20 Pending commit-time evidence,
+    // clears confirming link / CONFIRMED status, retains receipt, issues 0 tickets, and reports 0 gross!
+    const expiry3 = new Date(baseTime.getTime() + 1_000);
+    clock.setNow(new Date(expiry3.getTime() - 50));
+    const sc3 = await createIsolatedScenario({
+      priceVnd: 50_000,
+      expiresAt: expiry3,
+    });
+    const ref3 = `f06-e2e-tc19-br20-${randomUUID().slice(0, 8)}`;
+    txHook.setHandler(async (op) => {
+      if (op === 'txAAfterCommitBeforeUpperBound') {
+        clock.setNow(new Date(expiry3.getTime() + 50));
+        throw new Error('SIMULATED_CRASH_BEFORE_UPPER_BOUND_CHECK');
+      }
+    });
+    await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(makeIpnPayload({ invoiceCode: sc3.invoiceCode, providerRef: ref3 }))
+      .expect(500);
+    txHook.setHandler(null);
+
+    // Even before Admin recovery runs, revenue API must NOT count unproven commit in gross
+    const revBeforeRecovery = await request(app.getHttpServer())
+      .get(`/api/payment-exceptions/revenue/${sc3.event.id}`)
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(revBeforeRecovery.body.grossConfirmedRevenueVnd).toBe(0);
+    expect(revBeforeRecovery.body.confirmingReceiptCount).toBe(0);
+
+    // Admin list triggers recovery -> downgrades unproven confirmation under BR-20 (no ISSUANCE_FAILURE)
+    const adminListSc3 = await request(app.getHttpServer())
+      .get(
+        `/api/payment-exceptions?invoiceCode=${encodeURIComponent(sc3.invoiceCode)}`,
+      )
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(adminListSc3.body.exceptions).toHaveLength(1);
+    expect(adminListSc3.body.exceptions[0].kind).toBe(
+      PaymentExceptionKind.LATE_PAYMENT,
+    );
+    expect(adminListSc3.body.exceptions[0].canRetryIssuance).toBe(false);
+
+    const sc3Row = await prisma.reservation.findUniqueOrThrow({
+      where: { id: sc3.reservation.id },
+      include: { ticket: true, receipts: true },
+    });
+    expect(sc3Row.ticket).toBeNull();
+    expect(sc3Row.receipts).toHaveLength(1);
+    const revAfterRecovery = await request(app.getHttpServer())
+      .get(`/api/payment-exceptions/revenue/${sc3.event.id}`)
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(revAfterRecovery.body.grossConfirmedRevenueVnd).toBe(0);
+    expect(revAfterRecovery.body.confirmingReceiptCount).toBe(0);
+    expect(revAfterRecovery.body.issuedTicketCount).toBe(0);
   });
 
   it('TC-F06-20: full External Refund of an extra receipt on the same confirmed-unissued Reservation releases 0 Allocations, preserves main entitlement, rolls back on audit failure (R10), and allows subsequent TX-B issuance', async () => {

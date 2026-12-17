@@ -46,6 +46,15 @@ export class PaymentExceptionsController {
     });
   }
 
+  @Post('reconcile-issuance')
+  @Roles(Role.ADMINISTRATOR)
+  @HttpCode(HttpStatus.OK)
+  reconcileUnissuedConfirmed(@Req() request: SessionRequest) {
+    verifyRequestOrigin(request, this.config);
+    if (!request.sessionUser) throw new UnauthorizedException();
+    return this.exceptions.reconcileUnissuedConfirmedReservations();
+  }
+
   @Get('revenue/:eventId')
   @Roles(Role.ADMINISTRATOR)
   @Header('Cache-Control', 'no-store')
