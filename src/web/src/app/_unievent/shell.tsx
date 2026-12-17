@@ -157,7 +157,7 @@ export function roleLinks(session: Session, sample: boolean) {
     { href: "/workspace/reports", name: "Báo cáo sự kiện", visible: hasRole(session, "ORGANISER") },
     { href: sample ? "/workspace/reviews" : "/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
     { href: "/workspace/checker", name: "Soát vé", visible: hasRole(session, "CHECKER") },
-    { href: "/workspace/roles", name: "Cấp quyền", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/roles" : "/admin/roles", name: "Cấp quyền", visible: hasRole(session, "ADMINISTRATOR") },
     { href: "/workspace/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
     { href: "/workspace/accounts", name: "Tài khoản quản trị", visible: hasRole(session, "ADMINISTRATOR") },
     { href: "/workspace/audit", name: "Nhật ký thao tác", visible: hasRole(session, "ADMINISTRATOR") },
@@ -192,7 +192,7 @@ export function PublicEventSource({ sample, children }: { sample: ReactNode; chi
 export function PublicHeader() {
   const { auth } = useUniEvent();
   const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
-  const apiLinks = links.filter(({ href }) => href === "/proposals" || href === "/reviews");
+  const apiLinks = links.filter(({ href }) => href === "/proposals" || href === "/reviews" || href === "/admin/roles");
   return <header className="site-header">
     <nav aria-label="Điều hướng chính" className="site-nav">
       <Link className="site-name" href="/"><span className="brand-mark" aria-hidden="true">U</span>UniEvent</Link>
@@ -278,6 +278,7 @@ function AccountDetails({ session }: { session: Session }) {
     <h1>Tài khoản</h1>
     <section className="panel stack">
       <h2>{session.displayName}</h2>
+      {auth.state === "ready" && !auth.sample && !session.demo && <p>Mã tài khoản · <code>{session.id}</code></p>}
       {auth.state === "ready" && auth.sample && <Feedback>Đang dùng phiên mẫu trong trình duyệt.</Feedback>}
       <h3>Quyền được cấp</h3>
       {session.roles.length === 0 ? <p>Tài khoản này chưa được cấp quyền.</p> : <ul className="role-list">
