@@ -244,9 +244,11 @@ export default function OrderCheckoutView({
     order.remainingSeconds - elapsedSeconds,
   );
   const displayStatus =
-    order.status === "HOLDING" && liveRemainingSeconds === 0
-      ? "EXPIRED"
-      : order.status;
+    order.isPendingCommitEvidence || order.status === "PENDING_COMMIT_EVIDENCE"
+      ? "PENDING_COMMIT_EVIDENCE"
+      : order.status === "HOLDING" && liveRemainingSeconds === 0
+        ? "EXPIRED"
+        : order.status;
 
   return (
     <div className="ticket-stack" data-screen="SC-F05-02">
@@ -344,6 +346,14 @@ export default function OrderCheckoutView({
                 {isRefreshing ? "Đang kiểm tra…" : "Kiểm tra trạng thái từ máy chủ"}
               </button>
             </div>
+          </div>
+        )}
+
+        {displayStatus === "PENDING_COMMIT_EVIDENCE" && (
+          <div className="lock-banner lock-banner-locked" role="status">
+            Hệ thống đã lưu biên nhận thanh toán nhưng chưa xác minh được mốc
+            xác nhận trước hạn theo BR-20. Đơn đang chờ quản trị viên đối soát;
+            vé chưa được phát hành tự động và chưa ghi nhận thanh toán hợp lệ.
           </div>
         )}
 

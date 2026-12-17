@@ -282,6 +282,8 @@ export default function MyTicketsList() {
                       <span className="cell-label" aria-hidden="true">Hỗ trợ đối soát</span>
                       {order.hasReportedPayment ? (
                         <span className="badge neutral">Đã báo đối soát</span>
+                      ) : order.effectiveStatus === "PENDING_COMMIT_EVIDENCE" ? (
+                        <span>Chờ quản trị viên đối soát (BR-20)</span>
                       ) : order.priceVnd > 0 &&
                         order.effectiveStatus !== "CONFIRMED" ? (
                         <button

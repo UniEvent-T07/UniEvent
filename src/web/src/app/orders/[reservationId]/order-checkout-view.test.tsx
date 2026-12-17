@@ -150,3 +150,41 @@ it("TC-F05-11: shows forbidden alert when another attendee requests the order", 
     screen.getByText("Bạn không có quyền xem đơn đặt vé này."),
   ).toBeTruthy();
 });
+
+it("BR-20 post-commit stall: shows pending reconciliation state instead of confirmed payment or upcoming QR ticket", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(
+      Response.json({
+        ...holdingOrder,
+        id: "res_pending_br20",
+        status: "PENDING_COMMIT_EVIDENCE",
+        persistedStatus: "CONFIRMED",
+        remainingSeconds: 0,
+        canCheckout: false,
+        isPendingCommitEvidence: true,
+        hasOpenPaymentException: true,
+        hasAllocation: true,
+        ticket: null,
+      }),
+    ),
+  );
+
+  render(
+    <OrderCheckoutView reservationId="res_pending_br20" returnHint={null} />,
+  );
+
+  expect(
+    await screen.findByText("Chờ đối soát thanh toán (BR-20)"),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /chưa xác minh được mốc xác nhận trước hạn theo BR-20/i,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Đã xác nhận thanh toán")).toBeNull();
+  expect(
+    screen.queryByText(/Máy chủ đã xác nhận thanh toán hợp lệ/),
+  ).toBeNull();
+  expect(screen.queryByText(/Vé QR sẽ hiển thị/)).toBeNull();
+});

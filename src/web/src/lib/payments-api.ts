@@ -2,6 +2,9 @@ import { fetchApiJson } from "./events-api";
 
 export type AttendanceState = "NOT_CHECKED_IN" | "CHECKED_IN" | "CHECKED_OUT";
 export type ReservationStatus = "HOLDING" | "CONFIRMED" | "ISSUED" | "EXPIRED";
+export type ReservationEffectiveStatus =
+  | ReservationStatus
+  | "PENDING_COMMIT_EVIDENCE";
 export type PaymentExceptionKind =
   | "LATE_PAYMENT"
   | "MISMATCH"
@@ -47,7 +50,8 @@ export type MyTicketDetail = MyTicketSummary & {
 export type MyPendingReservation = {
   id: string;
   status: ReservationStatus;
-  effectiveStatus: ReservationStatus;
+  effectiveStatus: ReservationEffectiveStatus;
+  isPendingCommitEvidence?: boolean;
   priceVnd: number;
   invoiceCode: string | null;
   createdAt: string;
@@ -234,11 +238,15 @@ export const EXCEPTION_STATUS_LABELS: Record<PaymentExceptionStatus, string> = {
   RESOLVED: "Đã xử lý",
 };
 
-export const RESERVATION_STATUS_LABELS: Record<ReservationStatus, string> = {
+export const RESERVATION_STATUS_LABELS: Record<
+  ReservationEffectiveStatus,
+  string
+> = {
   HOLDING: "Đang giữ suất",
   CONFIRMED: "Đã xác nhận, chờ phát vé",
   ISSUED: "Đã phát vé",
   EXPIRED: "Đã hết hạn",
+  PENDING_COMMIT_EVIDENCE: "Chờ đối soát thanh toán (BR-20)",
 };
 
 export const ATTENDANCE_LABELS: Record<AttendanceState, string> = {

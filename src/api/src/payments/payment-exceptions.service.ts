@@ -24,6 +24,10 @@ import {
   type PaidIssuanceOutcome,
   type ResendEmailOutcome,
 } from '../tickets/ticket-issuance.service.js';
+import {
+  classifyConfirmingReceiptCommitEvidence,
+  computeConfirmedGrossRevenue,
+} from './br20-commit-evidence.policy.js';
 import { validateExternalRefundInput } from './sepay-ipn.rules.js';
 
 type SessionUser = NonNullable<SessionRequest['sessionUser']>;
@@ -74,48 +78,6 @@ function isUniqueConstraintError(error: unknown): boolean {
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === 'P2002'
   );
-}
-
-type Br20CommitProof =
-  | 'PROVEN_BEFORE_EXPIRY'
-  | 'OBSERVED_BEFORE_EXPIRY'
-  | 'UNPROVEN_COMMIT_TIME';
-
-function classifyBr20CommitProof(
-  evidence: Prisma.JsonValue | null | undefined,
-  expiresAt: Date | null,
-  now: Date,
-): Br20CommitProof {
-  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) {
-    return 'PROVEN_BEFORE_EXPIRY';
-  }
-  const evObj = evidence as Record<string, unknown>;
-  const rule = typeof evObj.rule === 'string' ? evObj.rule : null;
-  const br20Obj =
-    evObj.br20Evidence &&
-    typeof evObj.br20Evidence === 'object' &&
-    !Array.isArray(evObj.br20Evidence)
-      ? (evObj.br20Evidence as Record<string, unknown>)
-      : null;
-  const verdict = typeof br20Obj?.verdict === 'string' ? br20Obj.verdict : null;
-
-  if (
-    rule === 'R11_PENDING_COMMIT_TIME_EVIDENCE' ||
-    verdict === 'PENDING_COMMIT_TIME_EVIDENCE' ||
-    verdict === 'LATE'
-  ) {
-    return 'UNPROVEN_COMMIT_TIME';
-  }
-  if (verdict === 'BEFORE_EXPIRY') {
-    return 'PROVEN_BEFORE_EXPIRY';
-  }
-  if (rule === 'R11_CONFIRMING') {
-    if (expiresAt !== null && now.getTime() < expiresAt.getTime()) {
-      return 'OBSERVED_BEFORE_EXPIRY';
-    }
-    return 'UNPROVEN_COMMIT_TIME';
-  }
-  return 'PROVEN_BEFORE_EXPIRY';
 }
 
 export interface PaymentExceptionSummaryDto {
@@ -380,15 +342,23 @@ export class PaymentExceptionsService {
           return null;
         }
 
-        const now = this.clock.now();
+        // Sample clock strictly AFTER reading the locked committed row so `row_commit_time <= observedAt`.
+        const observedAt = this.clock.now();
         const receipt = reservation.confirmingPaymentReceipt;
-        const proof = classifyBr20CommitProof(
+        const receiptState = classifyConfirmingReceiptCommitEvidence(
           receipt.evidence,
-          reservation.expiresAt,
-          now,
         );
 
-        if (proof === 'UNPROVEN_COMMIT_TIME') {
+        const observedStrictlyBeforeExpiry =
+          receiptState === 'IN_FLIGHT_UNVERIFIED' &&
+          reservation.expiresAt !== null &&
+          observedAt.getTime() < reservation.expiresAt.getTime();
+
+        if (
+          receiptState === 'PENDING_COMMIT_TIME_EVIDENCE' ||
+          (receiptState === 'IN_FLIGHT_UNVERIFIED' &&
+            !observedStrictlyBeforeExpiry)
+        ) {
           const existingEv =
             receipt.evidence &&
             typeof receipt.evidence === 'object' &&
@@ -408,7 +378,7 @@ export class PaymentExceptionsService {
                     ? (existingEv.br20Evidence as Record<string, unknown>)
                     : {}),
                   originalExpiresAt: reservation.expiresAt?.toISOString() ?? null,
-                  commitUpperBoundAt: now.toISOString(),
+                  commitUpperBoundAt: observedAt.toISOString(),
                   verdict: 'PENDING_COMMIT_TIME_EVIDENCE',
                   rolledBack: false,
                 },
@@ -436,7 +406,7 @@ export class PaymentExceptionsService {
               evidence: {
                 rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
                 stage: 'POST_TX_A_RECOVERY',
-                reconciledAt: now.toISOString(),
+                reconciledAt: observedAt.toISOString(),
                 originalExpiresAt: reservation.expiresAt?.toISOString() ?? null,
               },
             },
@@ -445,7 +415,7 @@ export class PaymentExceptionsService {
           return { kind: 'PENDING' as const, id: createdPending.id };
         }
 
-        if (proof === 'OBSERVED_BEFORE_EXPIRY' && reservation.expiresAt) {
+        if (observedStrictlyBeforeExpiry && reservation.expiresAt) {
           const existingEv =
             receipt.evidence &&
             typeof receipt.evidence === 'object' &&
@@ -460,7 +430,7 @@ export class PaymentExceptionsService {
                 rule: 'R11_CONFIRMING',
                 br20Evidence: {
                   originalExpiresAt: reservation.expiresAt.toISOString(),
-                  commitUpperBoundAt: now.toISOString(),
+                  commitUpperBoundAt: observedAt.toISOString(),
                   verdict: 'BEFORE_EXPIRY',
                   rolledBack: false,
                   observedDuringRecovery: true,
@@ -490,8 +460,10 @@ export class PaymentExceptionsService {
               'Confirmed paid Reservation has no issued Ticket after durable timely TX-A commit; queued for Administrator issuance retry (UC-19).',
             evidence: {
               stage: 'POST_TX_A_RECOVERY',
-              recoveredAt: now.toISOString(),
-              br20Proof: proof,
+              recoveredAt: observedAt.toISOString(),
+              br20Proof: observedStrictlyBeforeExpiry
+                ? 'OBSERVED_AFTER_LOCK_BEFORE_EXPIRY'
+                : receiptState,
             },
           },
           select: { id: true },
@@ -1309,7 +1281,6 @@ export class PaymentExceptionsService {
       });
     }
 
-    const now = this.clock.now();
     const reservations = await this.prisma.reservation.findMany({
       where: {
         ticketType: { eventId },
@@ -1328,24 +1299,14 @@ export class PaymentExceptionsService {
       },
     });
 
-    let grossConfirmedRevenueVnd = 0;
-    let confirmingReceiptCount = 0;
+    // Shared F06 / F08 BR-20 + BR-22 criterion: strictly requires persisted BEFORE_EXPIRY proof
+    // (or explicit legacy/seed pre-established fixture), never relying on a pre-query clock read.
+    const { grossConfirmedRevenueVnd, confirmingReceiptCount } =
+      computeConfirmedGrossRevenue(reservations);
     let issuedTicketCount = 0;
     let everCheckedInCount = 0;
 
     for (const res of reservations) {
-      if (
-        res.priceVnd > 0 &&
-        res.confirmingPaymentReceipt &&
-        classifyBr20CommitProof(
-          res.confirmingPaymentReceipt.evidence,
-          res.expiresAt,
-          now,
-        ) !== 'UNPROVEN_COMMIT_TIME'
-      ) {
-        grossConfirmedRevenueVnd += res.confirmingPaymentReceipt.amountVnd ?? 0;
-        confirmingReceiptCount += 1;
-      }
       if (res.status === ReservationStatus.ISSUED && res.ticket) {
         issuedTicketCount += 1;
         if (res.ticket.attendance?.checkedInAt) {

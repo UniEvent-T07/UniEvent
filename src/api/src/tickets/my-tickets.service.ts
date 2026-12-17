@@ -15,6 +15,7 @@ import {
 import type { SessionRequest } from '../auth/session.service.js';
 import { ClockService } from '../events/clock.service.js';
 import { PrismaService } from '../prisma.service.js';
+import { isReservationPendingCommitEvidence } from '../payments/br20-commit-evidence.policy.js';
 import { TicketQrService } from './ticket-qr.service.js';
 
 type SessionUser = NonNullable<SessionRequest['sessionUser']>;
@@ -56,7 +57,8 @@ export interface MyTicketDetailDto extends MyTicketSummaryDto {
 export interface MyPendingReservationDto {
   id: string;
   status: ReservationStatus;
-  effectiveStatus: ReservationStatus;
+  effectiveStatus: ReservationStatus | 'PENDING_COMMIT_EVIDENCE';
+  isPendingCommitEvidence: boolean;
   priceVnd: number;
   invoiceCode: string | null;
   createdAt: string;
@@ -103,6 +105,7 @@ export class MyTicketsService {
       orderBy: { createdAt: 'desc' },
       include: {
         allocation: { select: { id: true } },
+        confirmingPaymentReceipt: { select: { evidence: true } },
         paymentExceptions: {
           where: { status: PaymentExceptionStatus.OPEN },
           select: { id: true, kind: true },
@@ -176,6 +179,7 @@ export class MyTicketsService {
             : null,
         });
       } else {
+        const isPendingCommitEvidence = isReservationPendingCommitEvidence(res);
         const isExpiredNow =
           res.status === ReservationStatus.HOLDING &&
           res.expiresAt !== null &&
@@ -183,9 +187,12 @@ export class MyTicketsService {
         pendingReservations.push({
           id: res.id,
           status: res.status,
-          effectiveStatus: isExpiredNow
-            ? ReservationStatus.EXPIRED
-            : res.status,
+          effectiveStatus: isPendingCommitEvidence
+            ? 'PENDING_COMMIT_EVIDENCE'
+            : isExpiredNow
+              ? ReservationStatus.EXPIRED
+              : res.status,
+          isPendingCommitEvidence,
           priceVnd: res.priceVnd,
           invoiceCode: res.invoiceCode,
           createdAt: res.createdAt.toISOString(),

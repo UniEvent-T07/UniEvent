@@ -16,6 +16,7 @@ import { AuditService } from '../audit.service.js';
 import { ClockService } from '../events/clock.service.js';
 import { TX_HOOK, type TxHook } from '../events/tx-hook.js';
 import { PrismaService } from '../prisma.service.js';
+import { isReceiptEligibleForConfirmedGross } from '../payments/br20-commit-evidence.policy.js';
 import { MAIL_ADAPTER_PORT, type MailAdapterPort } from './mail-adapter.port.js';
 import { TicketQrService } from './ticket-qr.service.js';
 
@@ -221,28 +222,18 @@ export class TicketIssuanceService {
           };
         }
 
-        // BR-20 defense-in-depth: never issue a Ticket when commit-before-expiry is unproven.
-        const receiptEv = reservation.confirmingPaymentReceipt.evidence;
-        if (receiptEv && typeof receiptEv === 'object' && !Array.isArray(receiptEv)) {
-          const evObj = receiptEv as Record<string, unknown>;
-          const br20Obj =
-            evObj.br20Evidence &&
-            typeof evObj.br20Evidence === 'object' &&
-            !Array.isArray(evObj.br20Evidence)
-              ? (evObj.br20Evidence as Record<string, unknown>)
-              : null;
-          const verdict = typeof br20Obj?.verdict === 'string' ? br20Obj.verdict : null;
-          if (
-            evObj.rule === 'R11_PENDING_COMMIT_TIME_EVIDENCE' ||
-            (verdict !== null && verdict !== 'BEFORE_EXPIRY')
-          ) {
-            return {
-              ineligible: true as const,
-              errorCode: 'PENDING_COMMIT_TIME_EVIDENCE',
-              message:
-                'Chưa có bằng chứng xác minh mốc commit trước hạn theo BR-20 nên chưa thể phát vé.',
-            };
-          }
+        // BR-20 defense-in-depth: never issue a Ticket when commit-before-expiry is unproven or in-flight.
+        if (
+          !isReceiptEligibleForConfirmedGross(
+            reservation.confirmingPaymentReceipt.evidence,
+          )
+        ) {
+          return {
+            ineligible: true as const,
+            errorCode: 'PENDING_COMMIT_TIME_EVIDENCE',
+            message:
+              'Chưa có bằng chứng xác minh mốc commit trước hạn theo BR-20 nên chưa thể phát vé.',
+          };
         }
 
         if (!reservation.allocation) {

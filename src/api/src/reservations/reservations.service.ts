@@ -19,6 +19,7 @@ import type { SessionRequest } from '../auth/session.service.js';
 import { ClockService } from '../events/clock.service.js';
 import { TX_HOOK, type TxHook } from '../events/tx-hook.js';
 import { PrismaService } from '../prisma.service.js';
+import { isReservationPendingCommitEvidence } from '../payments/br20-commit-evidence.policy.js';
 import {
   PAYMENT_PROVIDER_PORT,
   type PaymentProviderPort,
@@ -42,6 +43,7 @@ type SessionUser = NonNullable<SessionRequest['sessionUser']>;
 
 const reservationDetailInclude = {
   allocation: { select: { id: true } },
+  confirmingPaymentReceipt: { select: { id: true, evidence: true } },
   ticket: { select: { id: true, issuedAt: true } },
   paymentExceptions: {
     where: { status: PaymentExceptionStatus.OPEN },
@@ -73,12 +75,16 @@ type ReservationDetailRecord = Prisma.ReservationGetPayload<{
   include: typeof reservationDetailInclude;
 }>;
 
+export type ReservationEffectiveStatus =
+  | ReservationStatus
+  | 'PENDING_COMMIT_EVIDENCE';
+
 export interface ReservationResponseDto {
   id: string;
   attendeeId: string;
   ticketTypeId: string;
   requestCode: string;
-  status: ReservationStatus;
+  status: ReservationEffectiveStatus;
   persistedStatus: ReservationStatus;
   priceVnd: number;
   invoiceCode: string | null;
@@ -88,6 +94,7 @@ export interface ReservationResponseDto {
   remainingSeconds: number;
   canCheckout: boolean;
   isRefundReleased: boolean;
+  isPendingCommitEvidence: boolean;
   hasAllocation: boolean;
   hasOpenPaymentException: boolean;
   event: {
@@ -150,6 +157,7 @@ export class ReservationsService {
 
   private toDto(record: ReservationDetailRecord, now: Date): ReservationResponseDto {
     const hasAllocation = record.allocation !== null;
+    const isPendingCommitEvidence = isReservationPendingCommitEvidence(record);
     const view = computeAuthoritativeReservationView(
       {
         status: record.status,
@@ -161,7 +169,9 @@ export class ReservationsService {
     );
     const event = record.ticketType.event;
     const ticket =
-      record.ticket && view.effectiveStatus === ReservationStatus.ISSUED
+      !isPendingCommitEvidence &&
+      record.ticket &&
+      view.effectiveStatus === ReservationStatus.ISSUED
         ? {
             id: record.ticket.id,
             issuedAt: record.ticket.issuedAt.toISOString(),
@@ -177,16 +187,19 @@ export class ReservationsService {
       attendeeId: record.attendeeId,
       ticketTypeId: record.ticketTypeId,
       requestCode: record.requestCode,
-      status: view.effectiveStatus,
+      status: isPendingCommitEvidence
+        ? 'PENDING_COMMIT_EVIDENCE'
+        : view.effectiveStatus,
       persistedStatus: record.status,
       priceVnd: record.priceVnd,
       invoiceCode: record.invoiceCode,
       createdAt: record.createdAt.toISOString(),
       expiresAt: record.expiresAt ? record.expiresAt.toISOString() : null,
       serverNow: now.toISOString(),
-      remainingSeconds: view.remainingSeconds,
-      canCheckout: view.canCheckout,
+      remainingSeconds: isPendingCommitEvidence ? 0 : view.remainingSeconds,
+      canCheckout: isPendingCommitEvidence ? false : view.canCheckout,
       isRefundReleased: view.isRefundReleased,
+      isPendingCommitEvidence,
       hasAllocation,
       hasOpenPaymentException: record.paymentExceptions.length > 0,
       event: {

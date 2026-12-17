@@ -18,6 +18,7 @@ import { configureApp } from '../src/configure-app.js';
 import { ClockService } from '../src/events/clock.service.js';
 import { TX_HOOK, type TxHook } from '../src/events/tx-hook.js';
 import { PrismaService } from '../src/prisma.service.js';
+import { computeConfirmedGrossRevenue } from '../src/payments/br20-commit-evidence.policy.js';
 import { ReservationsService } from '../src/reservations/reservations.service.js';
 import { LocalMailAdapter } from '../src/tickets/mail-adapter.port.js';
 import { TicketIssuanceService } from '../src/tickets/ticket-issuance.service.js';
@@ -1187,8 +1188,11 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
     ).toBe(0);
 
     // Post-commit acknowledgement stall straddling expires_at -> respects Setup v0 write-once trigger,
-    // withholds Ticket issuance (ticketId: null), excludes unproven receipt from revenue API (gross = 0),
-    // and never creates an ISSUANCE_FAILURE exception.
+    // withholds Ticket issuance (ticketId: null), surfaces PENDING_COMMIT_EVIDENCE on F05 order API &
+    // My Tickets API (never claiming confirmed payment), excludes unproven receipt from both revenue API
+    // and F08 shared source-data gross, retains Allocation while awaiting reconciliation, and releases it
+    // cleanly when Admin resolves the OPEN exception with a full External Refund.
+    const attendeeCookie = await signInAs('usr_attendee');
     clock.setNow(new Date(expiry.getTime() - 1));
     const postStall = await createIsolatedScenario({
       priceVnd: 50_000,
@@ -1212,6 +1216,39 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
     txHook.setHandler(null);
     expect(resPostStall.body.outcome).toBe('PENDING_COMMIT_TIME_EVIDENCE');
     expect(resPostStall.body.ticketId).toBeNull();
+    expect(resPostStall.body.exceptionId).toBeTruthy();
+
+    // F05 Order API must report PENDING_COMMIT_EVIDENCE (never CONFIRMED) with 0 tickets and retained Allocation
+    const postStallOrderApi = await request(app.getHttpServer())
+      .get(`/api/reservations/${postStall.reservation.id}`)
+      .set('Cookie', attendeeCookie)
+      .expect(200);
+    expect(postStallOrderApi.body.status).toBe('PENDING_COMMIT_EVIDENCE');
+    expect(postStallOrderApi.body.persistedStatus).toBe(
+      ReservationStatus.CONFIRMED,
+    );
+    expect(postStallOrderApi.body.isPendingCommitEvidence).toBe(true);
+    expect(postStallOrderApi.body.canCheckout).toBe(false);
+    expect(postStallOrderApi.body.hasOpenPaymentException).toBe(true);
+    expect(postStallOrderApi.body.hasAllocation).toBe(true);
+    expect(postStallOrderApi.body.ticket).toBeNull();
+
+    // My Tickets API also surfaces PENDING_COMMIT_EVIDENCE with 0 issued Tickets
+    const myTicketsPostStall = await request(app.getHttpServer())
+      .get('/api/my-tickets')
+      .set('Cookie', attendeeCookie)
+      .expect(200);
+    const pendingEntry = (
+      myTicketsPostStall.body.pendingReservations as Array<{
+        id: string;
+        effectiveStatus: string;
+        isPendingCommitEvidence: boolean;
+      }>
+    ).find((item) => item.id === postStall.reservation.id);
+    expect(pendingEntry?.effectiveStatus).toBe('PENDING_COMMIT_EVIDENCE');
+    expect(pendingEntry?.isPendingCommitEvidence).toBe(true);
+
+    // Revenue API and F08 shared source-data gross criterion both report 0 VND & 0 confirming receipts
     const postStallRev = await request(app.getHttpServer())
       .get(`/api/payment-exceptions/revenue/${postStall.event.id}`)
       .set('Cookie', adminCookie)
@@ -1219,11 +1256,69 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
     expect(postStallRev.body.grossConfirmedRevenueVnd).toBe(0);
     expect(postStallRev.body.confirmingReceiptCount).toBe(0);
     expect(postStallRev.body.issuedTicketCount).toBe(0);
+
+    const f08SourceRows = await prisma.reservation.findMany({
+      where: {
+        ticketType: { eventId: postStall.event.id },
+        status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.ISSUED] },
+      },
+      include: {
+        confirmingPaymentReceipt: {
+          select: { id: true, amountVnd: true, evidence: true },
+        },
+      },
+    });
+    expect(computeConfirmedGrossRevenue(f08SourceRows)).toEqual({
+      grossConfirmedRevenueVnd: 0,
+      confirmingReceiptCount: 0,
+    });
     expect(
       await prisma.ticket.count({
         where: { reservationId: postStall.reservation.id },
       }),
     ).toBe(0);
+
+    // Allocation lifecycle: F05 expiry worker preserves the held seat while reconciliation is pending
+    // (no premature double-sell); Admin full External Refund resolves the exception and releases it cleanly.
+    const expiryDuringPending = await reservationsService.expireSingleReservation(
+      postStall.reservation.id,
+    );
+    expect(expiryDuringPending).toEqual({
+      reservationId: postStall.reservation.id,
+      expired: false,
+      releasedAllocationCount: 0,
+    });
+
+    clock.setNow(new Date(expiry.getTime() + 120_000));
+    const postStallRefund = await request(app.getHttpServer())
+      .post(
+        `/api/payment-exceptions/${resPostStall.body.exceptionId as string}/refund`,
+      )
+      .set('Cookie', adminCookie)
+      .set('Origin', WEB_ORIGIN)
+      .send({
+        amountVnd: 50_000,
+        transferReference: `REF-BR20-STALL-${randomUUID().slice(0, 8)}`,
+        refundedAt: new Date(expiry.getTime() + 60_000).toISOString(),
+        reason: 'BR-20 unproven commit-time reconciliation refund',
+        transferEvidence: `bank-slip-br20-${randomUUID().slice(0, 8)}`,
+        payerNotificationEvidence: 'notified-payer-br20-reconciliation',
+      })
+      .expect(200);
+    expect(postStallRefund.body.allocationReleased).toBe(true);
+
+    const postStallOrderAfterRefund = await request(app.getHttpServer())
+      .get(`/api/reservations/${postStall.reservation.id}`)
+      .set('Cookie', attendeeCookie)
+      .expect(200);
+    expect(postStallOrderAfterRefund.body.hasAllocation).toBe(false);
+    expect(postStallOrderAfterRefund.body.ticket).toBeNull();
+    const postStallRevAfterRefund = await request(app.getHttpServer())
+      .get(`/api/payment-exceptions/revenue/${postStall.event.id}`)
+      .set('Cookie', adminCookie)
+      .expect(200);
+    expect(postStallRevAfterRefund.body.grossConfirmedRevenueVnd).toBe(0);
+    expect(postStallRevAfterRefund.body.confirmingReceiptCount).toBe(0);
   });
 
   it('TC-F06-08: serializes TX-A and real F05 expiry worker on Reservation FOR UPDATE in both commit orders', async () => {
