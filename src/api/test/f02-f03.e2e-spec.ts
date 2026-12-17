@@ -1785,6 +1785,12 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
           .set('Cookie', firstCookie)
           .then((res) => res);
         await pubBarrier.waitUntilAcquired();
+        // Both organisations must stay locked through the publish transaction.
+        const available = await prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM organisations
+          WHERE id IN (${pubEvent.clubId}, ${pubEvent.approvalUnitId})
+          FOR UPDATE SKIP LOCKED
+        `;
         const holderPid = pubBarrier.getHolderPid();
         expect(holderPid).toBeTypeOf('number');
 
@@ -1798,6 +1804,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
 
         pubBarrier.releaseLock();
         const [pubResA, pubResB] = await Promise.all([pubReqA, pubReqB]);
+        expect(available).toEqual([]);
         expect(pubResA.status).toBe(200);
         expect(pubResB.status).toBe(200);
         expect(pubResA.body.transitionCommitted).toBe(true);

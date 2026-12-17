@@ -1,0 +1,565 @@
+"use client";
+
+import AdministratorNav from "./administrator-nav";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import {
+  createAdministratorOrganisation,
+  deactivateAdministratorOrganisation,
+  fetchAdministratorOrganisations,
+  renameAdministratorOrganisation,
+  type AdministratorOrganisationItem,
+  type AdministratorOrganisationsResponse,
+  type OrganisationType,
+} from "../../lib/admin-api";
+import { ApiError } from "../../lib/events-api";
+import ConfirmModal from "../confirm-modal";
+
+type ViewState =
+  | { status: "loading" }
+  | { status: "unauthenticated" }
+  | { status: "forbidden" }
+  | { status: "error"; message: string }
+  | { status: "ready"; data: AdministratorOrganisationsResponse };
+
+export default function AdministratorOrganisationsManager() {
+  const [view, setView] = useState<ViewState>({ status: "loading" });
+  const [reloadCount, setReloadCount] = useState(0);
+  const [createCode, setCreateCode] = useState("");
+  const [createName, setCreateName] = useState("");
+  const [createType, setCreateType] = useState<OrganisationType>("CLUB");
+  const [createApprovalUnitId, setCreateApprovalUnitId] = useState("");
+  const [renamingOrg, setRenamingOrg] =
+    useState<AdministratorOrganisationItem | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [pendingDeactivate, setPendingDeactivate] =
+    useState<AdministratorOrganisationItem | null>(null);
+  const [isMutating, setIsMutating] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const statusBannerRef = useRef<HTMLParagraphElement | null>(null);
+  const deactivateButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleCloseModal = useCallback(() => {
+    setPendingDeactivate(null);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function load() {
+      try {
+        const data = await fetchAdministratorOrganisations(controller.signal);
+        setView({ status: "ready", data });
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError) {
+          if (error.status === 401) {
+            setView({ status: "unauthenticated" });
+            return;
+          }
+          if (error.status === 403) {
+            setView({ status: "forbidden" });
+            return;
+          }
+          if (error.status < 500) {
+            setView({ status: "error", message: error.message });
+            return;
+          }
+        }
+        setView({
+          status: "error",
+          message: "Không thể tải danh sách tổ chức. Vui lòng thử lại.",
+        });
+      }
+    }
+
+    void load();
+    return () => controller.abort();
+  }, [reloadCount]);
+
+  function handleRetry() {
+    setView({ status: "loading" });
+    setReloadCount((n) => n + 1);
+  }
+
+  async function refreshAfterMutation(successMessage: string) {
+    try {
+      const refreshed = await fetchAdministratorOrganisations();
+      setView({ status: "ready", data: refreshed });
+      setActionMessage(successMessage);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setView({ status: "unauthenticated" });
+        return;
+      }
+      setView({
+        status: "error",
+        message: `${successMessage} Chưa tải lại được danh sách. Thử lại chỉ tải danh sách.`,
+      });
+    }
+  }
+
+  async function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isMutating) return;
+    setIsMutating(true);
+    setActionError("");
+    setActionMessage("");
+    try {
+      const created = await createAdministratorOrganisation({
+        code: createCode.trim(),
+        name: createName.trim(),
+        type: createType,
+        ...(createType === "CLUB"
+          ? { approvalUnitId: createApprovalUnitId }
+          : {}),
+      });
+      setCreateCode("");
+      setCreateName("");
+      setCreateApprovalUnitId("");
+      await refreshAfterMutation(
+        `Đã tạo tổ chức ${created.name} (${created.code}).`,
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setView({ status: "unauthenticated" });
+        return;
+      }
+      if (error instanceof ApiError && error.status === 403) {
+        setView({ status: "forbidden" });
+        return;
+      }
+      setActionError(
+        error instanceof ApiError
+          ? error.message
+          : "Không thể tạo tổ chức. Vui lòng thử lại.",
+      );
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function handleRenameSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!renamingOrg || isMutating) return;
+    setIsMutating(true);
+    setActionError("");
+    setActionMessage("");
+    try {
+      const updated = await renameAdministratorOrganisation(
+        renamingOrg.id,
+        renameValue.trim(),
+      );
+      setRenamingOrg(null);
+      setRenameValue("");
+      await refreshAfterMutation(
+        `Đã đổi tên tổ chức ${updated.code} thành ${updated.name}.`,
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setView({ status: "unauthenticated" });
+        return;
+      }
+      if (error instanceof ApiError && error.status === 403) {
+        setView({ status: "forbidden" });
+        return;
+      }
+      setActionError(
+        error instanceof ApiError
+          ? error.message
+          : "Không thể đổi tên tổ chức. Vui lòng thử lại.",
+      );
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  async function handleConfirmDeactivate() {
+    if (!pendingDeactivate || isMutating) return;
+    setIsMutating(true);
+    setActionError("");
+    setActionMessage("");
+    const target = pendingDeactivate;
+    try {
+      const updated = await deactivateAdministratorOrganisation(target.id);
+      setPendingDeactivate(null);
+      await refreshAfterMutation(
+        `Đã vô hiệu hóa tổ chức ${updated.name} (${updated.code}).`,
+      );
+    } catch (error) {
+      setPendingDeactivate(null);
+      if (error instanceof ApiError && error.status === 401) {
+        setView({ status: "unauthenticated" });
+        return;
+      }
+      if (error instanceof ApiError && error.status === 403) {
+        setView({ status: "forbidden" });
+        return;
+      }
+      setActionError(
+        error instanceof ApiError
+          ? error.message
+          : "Không thể vô hiệu hóa tổ chức. Vui lòng thử lại.",
+      );
+    } finally {
+      setIsMutating(false);
+    }
+  }
+
+  if (view.status === "loading") {
+    return (
+      <div className="panel">
+        <p role="status">Đang tải danh sách tổ chức…</p>
+      </div>
+    );
+  }
+
+  if (view.status === "unauthenticated") {
+    return (
+      <div className="panel stack">
+        <p className="error-message" role="alert">
+          Bạn cần đăng nhập để quản lý tổ chức.
+        </p>
+        <Link href="/login?next=/admin/organisations">Đăng nhập</Link>
+      </div>
+    );
+  }
+
+  if (view.status === "forbidden") {
+    return (
+      <div className="panel stack">
+        <p className="error-message" role="alert">
+          Bạn không có quyền quản trị để mở trang quản lý tổ chức.
+        </p>
+        <Link href="/me">Về trang Tài khoản</Link>
+      </div>
+    );
+  }
+
+  if (view.status === "error") {
+    return (
+      <div className="panel stack">
+        <p className="error-message" role="alert">
+          {view.message}
+        </p>
+        <div>
+          <button type="button" onClick={handleRetry}>
+            Thử lại
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const { organisations, activeApprovalUnits } = view.data;
+
+  return (
+    <>
+      <section className="stack" data-screen="SC-F01-05">
+        <AdministratorNav current="organisations" />
+
+        <h1 ref={headingRef} tabIndex={-1}>
+          Quản lý tổ chức
+        </h1>
+
+        <form className="panel stack" onSubmit={handleCreateSubmit}>
+          <h2>Tạo tổ chức mới</h2>
+          <p className="muted-meta">
+            Mã, loại và tuyến duyệt của tổ chức được giữ cố định sau khi tạo.
+          </p>
+
+          <div className="form-grid">
+            <div className="stack compact">
+              <label htmlFor="org-create-code">Mã tổ chức</label>
+              <input
+                id="org-create-code"
+                type="text"
+                value={createCode}
+                maxLength={64}
+                onChange={(event) => {
+                  setCreateCode(event.target.value);
+                  setActionError("");
+                }}
+                placeholder="Ví dụ: clb_cntt"
+                required
+              />
+            </div>
+
+            <div className="stack compact">
+              <label htmlFor="org-create-name">Tên tổ chức</label>
+              <input
+                id="org-create-name"
+                type="text"
+                value={createName}
+                maxLength={150}
+                onChange={(event) => {
+                  setCreateName(event.target.value);
+                  setActionError("");
+                }}
+                placeholder="Ví dụ: CLB Công nghệ Thông tin"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="form-grid">
+            <div className="stack compact">
+              <label htmlFor="org-create-type">Loại tổ chức</label>
+              <select
+                id="org-create-type"
+                value={createType}
+                onChange={(event) => {
+                  const nextType = event.target.value as OrganisationType;
+                  setCreateType(nextType);
+                  if (nextType !== "CLUB") {
+                    setCreateApprovalUnitId("");
+                  }
+                  setActionError("");
+                }}
+              >
+                <option value="CLUB">CLB</option>
+                <option value="APPROVAL_UNIT">Đơn vị duyệt</option>
+              </select>
+            </div>
+
+            {createType === "CLUB" && (
+              <div className="stack compact">
+                <label htmlFor="org-create-approval-unit">
+                  Đơn vị duyệt đang hoạt động
+                </label>
+                <select
+                  id="org-create-approval-unit"
+                  value={createApprovalUnitId}
+                  onChange={(event) => {
+                    setCreateApprovalUnitId(event.target.value);
+                    setActionError("");
+                  }}
+                  required
+                >
+                  <option value="">Chọn đơn vị duyệt</option>
+                  {activeApprovalUnits.map((unit) => (
+                    <option key={unit.id} value={unit.id}>
+                      {unit.name} ({unit.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <button
+              type="submit"
+              disabled={
+                isMutating ||
+                !createCode.trim() ||
+                !createName.trim() ||
+                (createType === "CLUB" && !createApprovalUnitId)
+              }
+            >
+              Tạo tổ chức
+            </button>
+          </div>
+        </form>
+
+        {renamingOrg && (
+          <form className="panel stack" onSubmit={handleRenameSubmit}>
+            <h2>Đổi tên tổ chức</h2>
+            <p className="muted-meta">
+              Mã <code>{renamingOrg.code}</code> ·{" "}
+              {renamingOrg.type === "CLUB"
+                ? `CLB · Tuyến duyệt: ${renamingOrg.approvalUnit?.name ?? renamingOrg.approvalUnitId ?? "—"}`
+                : "Đơn vị duyệt"}{" "}
+              (mã, loại và tuyến duyệt giữ nguyên).
+            </p>
+            <div className="stack compact">
+              <label htmlFor="org-rename-name">Tên tổ chức mới</label>
+              <input
+                id="org-rename-name"
+                type="text"
+                value={renameValue}
+                maxLength={150}
+                onChange={(event) => {
+                  setRenameValue(event.target.value);
+                  setActionError("");
+                }}
+                required
+              />
+            </div>
+            <div className="actions">
+              <button
+                type="submit"
+                disabled={isMutating || !renameValue.trim()}
+              >
+                Lưu tên mới
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                disabled={isMutating}
+                onClick={() => {
+                  setRenamingOrg(null);
+                  setRenameValue("");
+                }}
+              >
+                Hủy
+              </button>
+            </div>
+          </form>
+        )}
+
+        {actionMessage && (
+          <p
+            ref={statusBannerRef}
+            tabIndex={-1}
+            className="success-message"
+            role="status"
+          >
+            {actionMessage}
+          </p>
+        )}
+        {actionError && (
+          <p className="error-message" role="alert">
+            {actionError}
+          </p>
+        )}
+
+        <section
+          className="panel stack"
+          aria-labelledby="admin-organisations-list-heading"
+        >
+          <h2 id="admin-organisations-list-heading">Danh sách tổ chức</h2>
+          {organisations.length === 0 ? (
+            <p>Chưa có tổ chức nào trong hệ thống.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Tổ chức</th>
+                    <th>Loại và tuyến duyệt</th>
+                    <th>Trạng thái</th>
+                    <th>Điều kiện vô hiệu hóa (BR-10)</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {organisations.map((org) => {
+                    const hasBlockers = org.deactivationBlockers.length > 0;
+                    return (
+                      <tr key={org.id}>
+                        <td>
+                          <strong>{org.name}</strong>
+                          <br />
+                          <span className="muted-meta">
+                            <code>{org.code}</code>
+                          </span>
+                        </td>
+                        <td>
+                          {org.type === "CLUB"
+                            ? `CLB · ${org.approvalUnit?.name ?? org.approvalUnitId ?? "—"}`
+                            : "Đơn vị duyệt"}
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              org.status === "ACTIVE"
+                                ? "badge success"
+                                : "badge neutral"
+                            }
+                          >
+                            {org.status === "ACTIVE"
+                              ? "Đang hoạt động"
+                              : "Đã vô hiệu hóa"}
+                          </span>
+                        </td>
+                        <td>
+                          {org.status === "DISABLED" ? (
+                            <span className="muted-meta">Đã vô hiệu hóa</span>
+                          ) : hasBlockers ? (
+                            <ul className="stack compact">
+                              {org.deactivationBlockers.map((blocker) => (
+                                <li key={blocker.code}>{blocker.message}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="muted-meta">
+                              Không có ràng buộc chặn
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="actions">
+                            <button
+                              type="button"
+                              className="secondary"
+                              disabled={isMutating}
+                              aria-label={`Đổi tên ${org.name}`}
+                              onClick={() => {
+                                setActionError("");
+                                setRenamingOrg(org);
+                                setRenameValue(org.name);
+                              }}
+                            >
+                              Đổi tên
+                            </button>
+                            {org.status === "ACTIVE" && (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={isMutating || hasBlockers}
+                                aria-label={`Vô hiệu hóa ${org.name}`}
+                                onClick={(event) => {
+                                  deactivateButtonRef.current =
+                                    event.currentTarget;
+                                  setActionError("");
+                                  setPendingDeactivate(org);
+                                }}
+                              >
+                                Vô hiệu hóa
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </section>
+
+      <ConfirmModal
+        open={pendingDeactivate !== null}
+        titleId="confirm-org-deactivate-title"
+        descId="confirm-org-deactivate-desc"
+        title="Xác nhận vô hiệu hóa tổ chức"
+        description={
+          pendingDeactivate ? (
+            <>
+              Vô hiệu hóa tổ chức <strong>{pendingDeactivate.name}</strong> (
+              <code>{pendingDeactivate.code}</code>)? Mã, loại, tuyến duyệt và
+              lịch sử sự kiện vẫn được lưu giữ; thao tác sẽ được ghi vào nhật ký
+              bất biến.
+            </>
+          ) : null
+        }
+        confirmLabel="Xác nhận vô hiệu hóa"
+        busyLabel="Đang lưu…"
+        isBusy={isMutating}
+        onConfirm={() => void handleConfirmDeactivate()}
+        onCancel={handleCloseModal}
+        returnFocusRef={deactivateButtonRef}
+        fallbackFocusRef={statusBannerRef}
+        secondaryFallbackFocusRef={headingRef}
+      />
+    </>
+  );
+}

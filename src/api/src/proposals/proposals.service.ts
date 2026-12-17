@@ -32,6 +32,17 @@ import { PrismaService } from '../prisma.service.js';
 
 type SessionUser = NonNullable<SessionRequest['sessionUser']>;
 
+// Hold both organisations through submit/publish so BR-10 sees the committed
+// event state, or the transition sees a deactivation that committed first.
+async function lockProposalRoute(tx: Prisma.TransactionClient, eventId: string) {
+  await tx.$queryRaw`
+    SELECT o.id FROM organisations o
+    JOIN events e ON o.id IN (e.club_id, e.approval_unit_id)
+    WHERE e.id = ${eventId}
+    ORDER BY o.id FOR SHARE OF o
+  `;
+}
+
 const eventDetailInclude = {
   club: { select: { id: true, code: true, name: true, status: true } },
   approvalUnit: { select: { id: true, code: true, name: true, status: true } },
@@ -474,6 +485,7 @@ export class ProposalsService {
         throw new NotFoundException('Proposal not found.');
       }
 
+      await lockProposalRoute(tx, eventId);
       if (this.txHook?.onAfterLock) {
         await this.txHook.onAfterLock('submit', eventId, tx);
       }
@@ -605,6 +617,7 @@ export class ProposalsService {
         throw new NotFoundException('Proposal not found.');
       }
 
+      await lockProposalRoute(tx, eventId);
       if (this.txHook?.onAfterLock) {
         await this.txHook.onAfterLock('publish', eventId, tx);
       }

@@ -1,4 +1,10 @@
 import { AccountService } from './account.service.js';
+import {
+  AdministratorAccountsController,
+  AdministratorAuditLogsController,
+  AdministratorOrganisationsController,
+} from './admin-management.controller.js';
+import { AdministratorManagementService } from './admin-management.service.js';
 import { SupabaseService } from './supabase.service.js';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
@@ -16,9 +22,13 @@ import { SessionService } from './session.service.js';
     AuthController,
     AdministratorRoleAssignmentsController,
     OrganiserEventCheckersController,
+    AdministratorOrganisationsController,
+    AdministratorAccountsController,
+    AdministratorAuditLogsController,
   ],
   providers: [
     AccountService,
+    AdministratorManagementService,
     SupabaseService,
     SessionService,
     RoleAssignmentsService,
@@ -26,6 +36,6 @@ import { SessionService } from './session.service.js';
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: ScopeGuard },
   ],
-  exports: [RoleAssignmentsService],
+  exports: [RoleAssignmentsService, AdministratorManagementService],
 })
 export class AuthModule {}

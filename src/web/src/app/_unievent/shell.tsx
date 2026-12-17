@@ -158,9 +158,9 @@ export function roleLinks(session: Session, sample: boolean) {
     { href: sample ? "/workspace/reviews" : "/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
     { href: "/workspace/checker", name: "Soát vé", visible: hasRole(session, "CHECKER") },
     { href: sample ? "/workspace/roles" : "/admin/roles", name: "Cấp quyền", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: "/workspace/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: "/workspace/accounts", name: "Tài khoản quản trị", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: "/workspace/audit", name: "Nhật ký thao tác", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/organisations" : "/admin/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/accounts" : "/admin/accounts", name: "Quản lý tài khoản", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/audit" : "/admin/audit", name: "Nhật ký thao tác", visible: hasRole(session, "ADMINISTRATOR") },
     { href: "/workspace/payment-exceptions", name: "Ngoại lệ thanh toán", visible: hasRole(session, "ADMINISTRATOR") },
   ].filter((link) => link.visible);
 }
@@ -192,7 +192,7 @@ export function PublicEventSource({ sample, children }: { sample: ReactNode; chi
 export function PublicHeader() {
   const { auth } = useUniEvent();
   const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
-  const apiLinks = links.filter(({ href }) => href === "/proposals" || href === "/reviews" || href === "/admin/roles");
+  const apiLinks = links.filter(({ href }) => href === "/proposals" || href === "/reviews" || href.startsWith("/admin/"));
   return <header className="site-header">
     <nav aria-label="Điều hướng chính" className="site-nav">
       <Link className="site-name" href="/"><span className="brand-mark" aria-hidden="true">U</span>UniEvent</Link>
