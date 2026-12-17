@@ -20,7 +20,6 @@ import { verifyRequestOrigin } from '../events/origin-check.js';
 import { ReservationsService } from './reservations.service.js';
 
 @Controller('reservations')
-@Roles(Role.ATTENDEE)
 export class ReservationsController {
   constructor(
     @Inject(ReservationsService)
@@ -30,6 +29,7 @@ export class ReservationsController {
   ) {}
 
   @Post()
+  @Roles(Role.ATTENDEE)
   async createReservation(
     @Req() request: SessionRequest,
     @Res({ passthrough: true }) response: Response,
@@ -46,12 +46,14 @@ export class ReservationsController {
   }
 
   @Get()
+  @Roles(Role.ATTENDEE)
   listMyReservations(@Req() request: SessionRequest) {
     if (!request.sessionUser) throw new UnauthorizedException();
     return this.reservations.listMyReservations(request.sessionUser);
   }
 
   @Get(':reservationId')
+  @Roles(Role.ATTENDEE)
   getReservation(
     @Req() request: SessionRequest,
     @Param('reservationId') reservationId: string,
@@ -61,6 +63,7 @@ export class ReservationsController {
   }
 
   @Post(':reservationId/checkout')
+  @Roles(Role.ATTENDEE)
   @HttpCode(HttpStatus.OK)
   prepareCheckout(
     @Req() request: SessionRequest,

@@ -248,7 +248,6 @@ export class ReservationsService {
       });
     }
     const { ticketTypeId, requestCode } = parsed.value;
-    const now = this.clock.now();
 
     // Fast-path idempotency check before acquiring TicketType lock (handles conflicting ticketTypeId too).
     const preExisting = await this.findExistingByRequestCode(
@@ -256,7 +255,7 @@ export class ReservationsService {
       user.id,
       requestCode,
       ticketTypeId,
-      now,
+      this.clock.now(),
     );
     if (preExisting) return preExisting;
 
@@ -273,6 +272,9 @@ export class ReservationsService {
           });
         }
         await this.txHook?.onAfterLock?.('createReservation', ticketTypeId, tx);
+
+        // Read authoritative server time AFTER acquiring the TicketType row lock.
+        const now = this.clock.now();
 
         // Re-check idempotency after acquiring lock for concurrent identical request_code retries.
         const existingInTx = await this.findExistingByRequestCode(
@@ -445,7 +447,7 @@ export class ReservationsService {
           user.id,
           requestCode,
           ticketTypeId,
-          now,
+          this.clock.now(),
         );
         if (raced) return raced;
       }
@@ -522,10 +524,27 @@ export class ReservationsService {
     }
 
     if (isUnpaidHoldExpired(record.status, record.expiresAt, now)) {
-      await this.expireSingleReservation(record.id);
+      const expiry = await this.expireSingleReservation(record.id);
+      if (expiry.expired) {
+        throw new ConflictException({
+          code: 'RESERVATION_EXPIRED',
+          message: 'Đơn giữ chỗ đã hết hạn thanh toán (15 phút).',
+        });
+      }
+      // Re-read committed status in case TX-A won the Reservation lock and moved it to CONFIRMED/ISSUED.
+      const latest = await this.prisma.reservation.findUnique({
+        where: { id: record.id },
+        select: { status: true },
+      });
+      if (!latest || latest.status === ReservationStatus.EXPIRED) {
+        throw new ConflictException({
+          code: 'RESERVATION_EXPIRED',
+          message: 'Đơn giữ chỗ đã hết hạn thanh toán (15 phút).',
+        });
+      }
       throw new ConflictException({
-        code: 'RESERVATION_EXPIRED',
-        message: 'Đơn giữ chỗ đã hết hạn thanh toán (15 phút).',
+        code: 'RESERVATION_NOT_PAYABLE',
+        message: 'Đơn đặt vé này đã được cập nhật và không còn chờ thanh toán.',
       });
     }
 

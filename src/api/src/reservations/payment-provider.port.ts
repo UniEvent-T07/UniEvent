@@ -1,8 +1,30 @@
 import { createHmac } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 export const PAYMENT_PROVIDER_PORT = Symbol('UNIEVENT_PAYMENT_PROVIDER_PORT');
+
+/**
+ * SePay Payment Gateway `/v1/checkout/init` allowed signed fields in exact submission order.
+ * Empty values and "0" are skipped before joining `key=value` pairs with `,` (comma).
+ */
+export const SEPAY_SIGNED_FIELD_ORDER = [
+  'order_amount',
+  'merchant',
+  'currency',
+  'operation',
+  'order_description',
+  'order_invoice_number',
+  'customer_id',
+  'payment_method',
+  'success_url',
+  'error_url',
+  'cancel_url',
+] as const;
 
 export interface PrepareCheckoutInput {
   reservationId: string;
@@ -49,18 +71,52 @@ function buildReturnUrls(returnBaseUrl: string, reservationId: string) {
 }
 
 /**
- * Computes canonical HMAC-SHA256 signature for SePay BANK_TRANSFER checkout fields.
+ * Computes HMAC-SHA256 Base64 signature per SePay Payment Gateway `/v1/checkout/init`:
+ * - Uses fields in exact submitted form order (matching SEPAY_SIGNED_FIELD_ORDER).
+ * - Excludes empty strings and `"0"` values.
+ * - Joins `key=value` pairs with commas (`,`), never `&`.
  * Never returns or logs the secret key (NFR-09).
  */
-function signCheckoutFields(
+export function buildSePaySigningString(
+  fields: Record<string, string>,
+): string {
+  const allowedSet = new Set<string>(SEPAY_SIGNED_FIELD_ORDER);
+  const parts: string[] = [];
+  for (const [key, rawValue] of Object.entries(fields)) {
+    if (!allowedSet.has(key)) continue;
+    if (!rawValue || rawValue === '0') continue;
+    parts.push(`${key}=${rawValue}`);
+  }
+  return parts.join(',');
+}
+
+export function signSePayCheckoutFields(
   fields: Record<string, string>,
   secretKey: string,
 ): string {
-  const canonical = Object.keys(fields)
-    .sort((a, b) => a.localeCompare(b))
-    .map((key) => `${key}=${fields[key]}`)
-    .join('&');
-  return createHmac('sha256', secretKey).update(canonical).digest('base64');
+  const signingString = buildSePaySigningString(fields);
+  return createHmac('sha256', secretKey)
+    .update(signingString)
+    .digest('base64');
+}
+
+function buildOrderedCheckoutFields(
+  merchant: string,
+  input: PrepareCheckoutInput,
+  returnUrls: { success: string; cancel: string; error: string },
+): Record<string, string> {
+  return {
+    order_amount: String(input.amountVnd),
+    merchant,
+    currency: 'VND',
+    operation: 'PURCHASE',
+    order_description: `UniEvent ${input.invoiceCode}`,
+    order_invoice_number: input.invoiceCode,
+    payment_method: 'BANK_TRANSFER',
+    success_url: returnUrls.success,
+    error_url: returnUrls.error,
+    cancel_url: returnUrls.cancel,
+  };
 }
 
 @Injectable()
@@ -78,29 +134,26 @@ export class MockPaymentAdapter implements PaymentProviderPort {
   }
 
   prepareCheckout(input: PrepareCheckoutInput): PreparedCheckoutPayload {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ServiceUnavailableException(
+        'Mock payment adapter is not allowed in production.',
+      );
+    }
     this.invocationCount += 1;
     const returnUrls = buildReturnUrls(input.returnBaseUrl, input.reservationId);
-    const secret = this.config.get<string>(
-      'SEPAY_SECRET_KEY',
-      this.config.get<string>('SESSION_SECRET', 'local-mock-sepay-key'),
-    );
-    const merchant = this.config.get<string>(
-      'SEPAY_MERCHANT_ID',
-      'UNIEVENT_MOCK_MERCHANT',
-    );
-    const unsignedFields: Record<string, string> = {
+    const secret =
+      this.config.get<string>('SEPAY_SECRET_KEY')?.trim() ||
+      this.config.get<string>('SESSION_SECRET')?.trim() ||
+      'local-mock-sepay-key';
+    const merchant =
+      this.config.get<string>('SEPAY_MERCHANT_ID')?.trim() ||
+      'UNIEVENT_MOCK_MERCHANT';
+    const unsignedFields = buildOrderedCheckoutFields(
       merchant,
-      operation: 'PURCHASE',
-      payment_method: 'BANK_TRANSFER',
-      order_amount: String(input.amountVnd),
-      currency: 'VND',
-      order_invoice_number: input.invoiceCode,
-      order_description: `UniEvent ${input.invoiceCode}`,
-      success_url: returnUrls.success,
-      cancel_url: returnUrls.cancel,
-      error_url: returnUrls.error,
-    };
-    const signature = signCheckoutFields(unsignedFields, secret);
+      input,
+      returnUrls,
+    );
+    const signature = signSePayCheckoutFields(unsignedFields, secret);
 
     return {
       provider: 'SEPAY',
@@ -132,27 +185,25 @@ export class SePayGatewayAdapter implements PaymentProviderPort {
   ) {}
 
   prepareCheckout(input: PrepareCheckoutInput): PreparedCheckoutPayload {
-    const merchant = this.config.getOrThrow<string>('SEPAY_MERCHANT_ID');
-    const secretKey = this.config.getOrThrow<string>('SEPAY_SECRET_KEY');
+    const merchant = this.config.get<string>('SEPAY_MERCHANT_ID')?.trim();
+    const secretKey = this.config.get<string>('SEPAY_SECRET_KEY')?.trim();
+    if (!merchant || !secretKey) {
+      throw new ServiceUnavailableException(
+        'SePay checkout credentials are not configured.',
+      );
+    }
     const checkoutUrl = this.config.get<string>(
       'SEPAY_CHECKOUT_URL',
       'https://pay-sandbox.sepay.vn/v1/checkout/init',
     );
     const returnUrls = buildReturnUrls(input.returnBaseUrl, input.reservationId);
 
-    const unsignedFields: Record<string, string> = {
+    const unsignedFields = buildOrderedCheckoutFields(
       merchant,
-      operation: 'PURCHASE',
-      payment_method: 'BANK_TRANSFER',
-      order_amount: String(input.amountVnd),
-      currency: 'VND',
-      order_invoice_number: input.invoiceCode,
-      order_description: `UniEvent ${input.invoiceCode}`,
-      success_url: returnUrls.success,
-      cancel_url: returnUrls.cancel,
-      error_url: returnUrls.error,
-    };
-    const signature = signCheckoutFields(unsignedFields, secretKey);
+      input,
+      returnUrls,
+    );
+    const signature = signSePayCheckoutFields(unsignedFields, secretKey);
 
     return {
       provider: 'SEPAY',
@@ -185,16 +236,32 @@ export class ConfiguredPaymentProvider implements PaymentProviderPort {
     @Inject(SePayGatewayAdapter) private readonly live: SePayGatewayAdapter,
   ) {}
 
-  private isLiveConfigured(): boolean {
-    const mode = this.config.get<string>('PAYMENT_PROVIDER_MODE', '').toLowerCase();
-    if (mode === 'mock') return false;
+  prepareCheckout(input: PrepareCheckoutInput): PreparedCheckoutPayload {
+    const mode = this.config
+      .get<string>('PAYMENT_PROVIDER_MODE', '')
+      .trim()
+      .toLowerCase();
     const merchant = this.config.get<string>('SEPAY_MERCHANT_ID', '').trim();
     const secret = this.config.get<string>('SEPAY_SECRET_KEY', '').trim();
-    return Boolean(merchant && secret);
-  }
 
-  prepareCheckout(input: PrepareCheckoutInput): PreparedCheckoutPayload {
-    return this.isLiveConfigured()
+    if (process.env.NODE_ENV === 'production') {
+      if (mode === 'mock') {
+        throw new ServiceUnavailableException(
+          'Mock payment provider mode is disabled in production.',
+        );
+      }
+      if (!merchant || !secret) {
+        throw new ServiceUnavailableException(
+          'SePay checkout credentials are required in production.',
+        );
+      }
+      return this.live.prepareCheckout(input);
+    }
+
+    if (mode === 'mock') {
+      return this.mock.prepareCheckout(input);
+    }
+    return merchant && secret
       ? this.live.prepareCheckout(input)
       : this.mock.prepareCheckout(input);
   }

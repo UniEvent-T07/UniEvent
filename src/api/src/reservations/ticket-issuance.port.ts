@@ -1,4 +1,8 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { signTicketQrToken } from './reservation.rules.js';
@@ -22,6 +26,10 @@ export interface IssuedTicketSummary {
  * F05 -> F06 seam for single-transaction 0 VND free ticket issuance (FR-F05-03, TC-F05-03, TC-F06-10).
  * Must execute inside the caller's Prisma transaction so any failure rolls back Reservation,
  * Allocation and Ticket atomically.
+ *
+ * Uses the same `UE1.<ticketId>.<eventId>.<sig>` signing convention and production fail-closed
+ * `TICKET_QR_SECRET` policy as F06 `TicketsModule` (`TicketQrService`) so F05/F06/F07 stay
+ * binary-compatible and can switch to importing `TicketsModule` once PR #142 merges.
  */
 export interface TicketIssuancePort {
   issueFreeTicketInTransaction(
@@ -39,10 +47,22 @@ export class DefaultFreeTicketIssuanceService implements TicketIssuancePort {
   ) {}
 
   private signingSecret(): string {
-    return (
-      this.config.get<string>('TICKET_QR_SECRET')?.trim() ||
-      this.config.getOrThrow<string>('SESSION_SECRET')
-    );
+    const dedicated = this.config.get<string>('TICKET_QR_SECRET')?.trim();
+    if (dedicated) {
+      return dedicated;
+    }
+    if (process.env.NODE_ENV === 'production') {
+      throw new ServiceUnavailableException(
+        'Ticket QR signing secret is not configured for production.',
+      );
+    }
+    const fallback = this.config.get<string>('SESSION_SECRET')?.trim();
+    if (!fallback) {
+      throw new ServiceUnavailableException(
+        'Ticket QR signing secret is not configured.',
+      );
+    }
+    return fallback;
   }
 
   buildSignedQrToken(ticketId: string, eventId: string): string {
