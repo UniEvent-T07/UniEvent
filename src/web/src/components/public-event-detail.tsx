@@ -118,7 +118,14 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
       </div>
 
       <section className="panel stack" aria-labelledby="public-tickets-heading">
-        <h2 id="public-tickets-heading">Loại vé</h2>
+        <div className="ticket-header-row">
+          <h2 id="public-tickets-heading">Loại vé</h2>
+          {event.ticketTypes.length > 0 && (
+            <Link href={`/events/${encodeURIComponent(event.id)}/tickets`}>
+              Chọn &amp; giữ vé →
+            </Link>
+          )}
+        </div>
         {event.ticketTypes.length === 0 ? (
           <p>Sự kiện chưa có loại vé khả dụng.</p>
         ) : (
