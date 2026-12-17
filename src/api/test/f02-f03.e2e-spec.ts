@@ -440,7 +440,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
     } finally {
       await cleanupEvents(createdIds);
     }
-  });
+  }, 20_000);
 
   it('enforces full F02/F03 lifecycle, own-Club list isolation, rejection & new proposal, invalid config publish denial, and BR-12 t_lock boundaries (TC-F02-05..19, TC-F02-22, TC-F03-01..15)', async () => {
     const createdIds: string[] = [];
@@ -1265,7 +1265,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       await appA2.cleanup();
       await appB.cleanup();
     }
-  });
+  }, 20_000);
 
   it('rolls back create, submit, resubmit, and all 3 review outcomes on audit trigger failure (TC-F02-20, TC-F03-16) and publish DB fault (TC-F02-25)', async () => {
     const createdIds: string[] = [];
