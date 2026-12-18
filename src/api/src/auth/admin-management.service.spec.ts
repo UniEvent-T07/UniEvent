@@ -384,6 +384,34 @@ describe('AdministratorManagementService', () => {
     },
   );
 
+  it('checks BR-10 dependencies on a single transaction connection without overlapping queries', async () => {
+    const { tx, prisma, audit, clock } = makeMocks();
+    const service = new AdministratorManagementService(prisma, audit, clock);
+    tx.organisation.findUnique.mockResolvedValue({
+      id: 'org_unit_a',
+      type: OrganisationType.APPROVAL_UNIT,
+      status: OrganisationStatus.ACTIVE,
+    });
+    let busy = false;
+    const count = async (value: number) => {
+      if (busy) throw new Error('Transaction connection is busy');
+      busy = true;
+      await Promise.resolve();
+      busy = false;
+      return value;
+    };
+    tx.organisation.count.mockImplementation(() => count(0));
+    tx.event.count.mockImplementation(() => count(0));
+    tx.allocation.count.mockImplementation(() => count(0));
+    tx.paymentException.count.mockImplementation(() => count(1));
+
+    await expect(service.deactivateOrganisation(adminActor, 'org_unit_a'))
+      .rejects.toMatchObject({
+        response: { blockers: [expect.objectContaining({ code: 'UNRESOLVED_PAYMENT_EXCEPTION' })] },
+      });
+    expect(tx.organisation.update).not.toHaveBeenCalled();
+  });
+
   it('deactivates dependency-free organisation with audit and propagates audit failure', async () => {
     const { tx, prisma, audit, clock, auditRecord } = makeMocks();
     const service = new AdministratorManagementService(prisma, audit, clock);

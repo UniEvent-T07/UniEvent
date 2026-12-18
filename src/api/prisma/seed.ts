@@ -108,6 +108,15 @@ async function seed(tx: Prisma.TransactionClient) {
       poster: '/fixtures/event-poster.png',
     };
     await tx.event.upsert({ where: { id }, create: data, update: data });
+    if (event.status === 'CHANGES_REQUESTED') {
+      const { title, description, eventStart, eventEnd, location, capacity, poster } = data;
+      const content = { title, description, eventStart, eventEnd, location, capacity, poster };
+      await tx.reviewSnapshot.upsert({
+        where: { eventId: id },
+        create: { eventId: id, ...content },
+        update: content,
+      });
+    }
   }
 
   const assignments: (Prisma.RoleAssignmentCreateManyInput & { id: string })[] = [

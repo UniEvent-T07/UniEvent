@@ -223,6 +223,16 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
 
   afterAll(async () => app?.close());
 
+  it('shows the seeded Changes Requested snapshot in review detail and history', async () => {
+    const cookie = await signIn('usr_approver_unit_a');
+    const eventId = 'evt_changes_requested';
+    const title = 'Event Awaiting Changes';
+    const detail = await api().get(`/api/reviews/${eventId}`).set('Cookie', cookie).expect(200);
+    expect(detail.body.title).toBe(title);
+    const history = await api().get('/api/reviews/history').query({ q: title }).set('Cookie', cookie).expect(200);
+    expect(history.body).toContainEqual(expect.objectContaining({ eventId, eventTitle: title }));
+  });
+
   it('enforces exact WEB_ORIGIN (missing & wrong Origin -> 403) across all 5 write endpoints without mutating data (P1 #1)', async () => {
     const createdIds: string[] = [];
     try {

@@ -231,76 +231,69 @@ export class AdministratorManagementService {
             ],
           };
 
-    const [
-      activeDependentClubs,
-      submittedProposals,
-      futurePublishedEvents,
-      ongoingPublishedEvents,
-      unreleasedAllocations,
-      unresolvedPaymentExceptions,
-    ] = await Promise.all([
+    // Interactive transactions share one PostgreSQL connection.
+    const activeDependentClubs =
       organisationType === OrganisationType.APPROVAL_UNIT
-        ? client.organisation.count({
+        ? await client.organisation.count({
             where: {
               approvalUnitId: organisationId,
               type: OrganisationType.CLUB,
               status: OrganisationStatus.ACTIVE,
             },
           })
-        : Promise.resolve(0),
-      client.event.count({
-        where: {
-          ...orgEventFilter,
-          status: EventStatus.SUBMITTED,
+        : 0;
+    const submittedProposals = await client.event.count({
+      where: {
+        ...orgEventFilter,
+        status: EventStatus.SUBMITTED,
+      },
+    });
+    const futurePublishedEvents = await client.event.count({
+      where: {
+        ...orgEventFilter,
+        status: EventStatus.PUBLISHED,
+        eventStart: { gt: now },
+      },
+    });
+    const ongoingPublishedEvents = await client.event.count({
+      where: {
+        ...orgEventFilter,
+        status: EventStatus.PUBLISHED,
+        eventStart: { lte: now },
+        eventEnd: { gt: now },
+      },
+    });
+    const unreleasedAllocations = await client.allocation.count({
+      where: {
+        reservationId: { not: null },
+        ticketType: {
+          event: orgEventFilter,
         },
-      }),
-      client.event.count({
-        where: {
-          ...orgEventFilter,
-          status: EventStatus.PUBLISHED,
-          eventStart: { gt: now },
-        },
-      }),
-      client.event.count({
-        where: {
-          ...orgEventFilter,
-          status: EventStatus.PUBLISHED,
-          eventStart: { lte: now },
-          eventEnd: { gt: now },
-        },
-      }),
-      client.allocation.count({
-        where: {
-          reservationId: { not: null },
-          ticketType: {
-            event: orgEventFilter,
+      },
+    });
+    const unresolvedPaymentExceptions = await client.paymentException.count({
+      where: {
+        status: PaymentExceptionStatus.OPEN,
+        OR: [
+          {
+            reservation: {
+              ticketType: {
+                event: orgEventFilter,
+              },
+            },
           },
-        },
-      }),
-      client.paymentException.count({
-        where: {
-          status: PaymentExceptionStatus.OPEN,
-          OR: [
-            {
+          {
+            paymentReceipt: {
               reservation: {
                 ticketType: {
                   event: orgEventFilter,
                 },
               },
             },
-            {
-              paymentReceipt: {
-                reservation: {
-                  ticketType: {
-                    event: orgEventFilter,
-                  },
-                },
-              },
-            },
-          ],
-        },
-      }),
-    ]);
+          },
+        ],
+      },
+    });
 
     const blockers: OrganisationDeactivationBlocker[] = [];
     if (activeDependentClubs > 0) {
