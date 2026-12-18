@@ -2306,4 +2306,200 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       await prisma.organisation.deleteMany({ where: { id: disabledUnitId } });
     }
   });
+
+  it('locks Club and Approval Unit FOR SHARE during Draft creation and editing so concurrent deactivation cannot commit stale writes (BR-05, BR-10)', async () => {
+    const unitId = `org_unit_lock_${randomUUID().slice(0, 8)}`;
+    const clubId = `org_club_lock_${randomUUID().slice(0, 8)}`;
+    const createdIds: string[] = [];
+    let tempOrg: Awaited<ReturnType<typeof createIsolatedUser>> | null = null;
+
+    const nowBase = Date.now();
+    clock.setNow(new Date(nowBase));
+    const eventStart = new Date(nowBase + 72 * 3_600_000);
+    const eventEnd = new Date(nowBase + 74 * 3_600_000);
+
+    try {
+      await prisma.organisation.create({
+        data: {
+          id: unitId,
+          code: unitId,
+          name: 'Draft Lock Unit',
+          type: OrganisationType.APPROVAL_UNIT,
+          status: OrganisationStatus.ACTIVE,
+        },
+      });
+      await prisma.organisation.create({
+        data: {
+          id: clubId,
+          code: clubId,
+          name: 'Draft Lock Club',
+          type: OrganisationType.CLUB,
+          approvalUnitId: unitId,
+          status: OrganisationStatus.ACTIVE,
+        },
+      });
+
+      tempOrg = await createIsolatedUser([
+        { role: Role.ORGANISER, scopeType: ScopeType.CLUB, scopeId: clubId },
+      ]);
+      const orgCookie = await signIn(tempOrg.code);
+
+      // 1. Deactivation commits after pre-check / poster decode and before createDraft transaction:
+      // createDraft must re-verify under FOR SHARE lock and reject 403 with 0 Drafts and 0 EVENT_CREATED audits.
+      const preTxBarrier = txHook.arm('beforeCreateTx', clubId);
+      const staleCreateTitle = `Stale Disabled Club Draft ${randomUUID()}`;
+      const staleCreateReq = api()
+        .post('/api/proposals')
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgCookie)
+        .send({
+          clubId,
+          title: staleCreateTitle,
+          description: 'Must not persist if Club is disabled before transaction lock',
+          eventStart: eventStart.toISOString(),
+          eventEnd: eventEnd.toISOString(),
+          location: 'Hall L1',
+          capacity: 40,
+          poster: validSmallPng,
+        })
+        .then((res) => res);
+
+      await preTxBarrier.waitUntilAcquired();
+      await prisma.organisation.update({
+        where: { id: clubId },
+        data: { status: OrganisationStatus.DISABLED },
+      });
+      preTxBarrier.releaseLock();
+
+      const staleCreateRes = await staleCreateReq;
+      if (staleCreateRes.body?.id) {
+        createdIds.push(staleCreateRes.body.id);
+      }
+      expect(staleCreateRes.status).toBe(403);
+      expect(await prisma.event.count({ where: { clubId, title: staleCreateTitle } })).toBe(0);
+      expect(
+        await prisma.auditLog.count({
+          where: { action: 'EVENT_CREATED', scopeType: ScopeType.CLUB, scopeId: clubId },
+        }),
+      ).toBe(0);
+
+      // Re-enable Club and verify both route organisations are held FOR SHARE during createDraft transaction.
+      await prisma.organisation.update({
+        where: { id: clubId },
+        data: { status: OrganisationStatus.ACTIVE },
+      });
+
+      const createLockBarrier = txHook.arm('create', clubId);
+      const lockedCreateReq = api()
+        .post('/api/proposals')
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgCookie)
+        .send({
+          clubId,
+          title: `Locked Create Draft ${randomUUID()}`,
+          description: 'Holds FOR SHARE on Club and Approval Unit',
+          eventStart: eventStart.toISOString(),
+          eventEnd: eventEnd.toISOString(),
+          location: 'Hall L2',
+          capacity: 40,
+          poster: validSmallPng,
+        })
+        .then((res) => res);
+
+      await createLockBarrier.waitUntilAcquired();
+      const unlockedDuringCreate = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM organisations
+        WHERE id IN (${clubId}, ${unitId})
+        FOR UPDATE SKIP LOCKED
+      `;
+      createLockBarrier.releaseLock();
+
+      const lockedCreateRes = await lockedCreateReq;
+      expect(lockedCreateRes.status).toBe(201);
+      createdIds.push(lockedCreateRes.body.id);
+      expect(unlockedDuringCreate).toEqual([]);
+
+      // 2. updateDraft holds FOR SHARE on both route organisations and rejects 403 if deactivation commits first.
+      const draftId = lockedCreateRes.body.id as string;
+      const updateLockBarrier = txHook.arm('update', draftId);
+      const lockedUpdateReq = api()
+        .patch(`/api/proposals/${draftId}`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgCookie)
+        .send({ location: 'Hall L2 Updated' })
+        .then((res) => res);
+
+      await updateLockBarrier.waitUntilAcquired();
+      const unlockedDuringUpdate = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT id FROM organisations
+        WHERE id IN (${clubId}, ${unitId})
+        FOR UPDATE SKIP LOCKED
+      `;
+      updateLockBarrier.releaseLock();
+
+      const lockedUpdateRes = await lockedUpdateReq;
+      expect(lockedUpdateRes.status).toBe(200);
+      expect(lockedUpdateRes.body.location).toBe('Hall L2 Updated');
+      expect(unlockedDuringUpdate).toEqual([]);
+
+      // Hold FOR UPDATE on the Club, start updateDraft so it blocks on FOR SHARE, commit DISABLED, then verify 403.
+      const holdAcquired = deferred();
+      const releaseHold = deferred();
+      const deactivateTx = prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM organisations WHERE id = ${clubId} FOR UPDATE
+        `;
+        const pidRows = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid
+        `;
+        holdAcquired.resolve();
+        await releaseHold.promise;
+        await tx.organisation.update({
+          where: { id: clubId },
+          data: { status: OrganisationStatus.DISABLED },
+        });
+        return pidRows[0]?.pid ?? null;
+      });
+
+      await holdAcquired.promise;
+      const blockedPatchReq = api()
+        .patch(`/api/proposals/${draftId}`)
+        .set('Origin', WEB_ORIGIN)
+        .set('Cookie', orgCookie)
+        .send({ location: 'Should Be Rejected After Deactivation' })
+        .then((res) => res);
+
+      // Wait until the PATCH backend session genuinely blocks on the Club FOR UPDATE lock.
+      let sawBlockingWait = false;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const waiters = await prisma.$queryRaw<{ waiting_pid: number }[]>`
+          SELECT pid AS waiting_pid
+          FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND cardinality(pg_blocking_pids(pid)) > 0
+        `;
+        if (waiters.length > 0) {
+          sawBlockingWait = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      releaseHold.resolve();
+
+      const [, deniedPatchRes] = await Promise.all([deactivateTx, blockedPatchReq]);
+      expect(sawBlockingWait).toBe(true);
+      expect(deniedPatchRes.status).toBe(403);
+
+      const persistedAfterDeniedPatch = await prisma.event.findUniqueOrThrow({
+        where: { id: draftId },
+      });
+      expect(persistedAfterDeniedPatch.location).toBe('Hall L2 Updated');
+    } finally {
+      txHook.reset();
+      await cleanupEvents(createdIds);
+      if (tempOrg) await tempOrg.cleanup();
+      await prisma.organisation.deleteMany({ where: { id: clubId } });
+      await prisma.organisation.deleteMany({ where: { id: unitId } });
+    }
+  });
 });
