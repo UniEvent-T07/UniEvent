@@ -10,7 +10,12 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Role, ScopeType, UserStatus } from '../../generated/prisma/client.js';
+import {
+  ReservationStatus,
+  Role,
+  ScopeType,
+  UserStatus,
+} from '../../generated/prisma/client.js';
 import type { SessionRequest } from '../auth/session.service.js';
 import { ClockService } from '../events/clock.service.js';
 import { TX_HOOK, type TxHook } from '../events/tx-hook.js';
@@ -162,9 +167,15 @@ export class AttendanceService {
     }
   }
 
-  private async buildEventSummary(eventId: string): Promise<ScannerEventSummary> {
-    const event = await this.prisma.event.findUnique({
-      where: { id: eventId },
+  private async buildEventSummaries(
+    eventIds: string[],
+  ): Promise<ScannerEventSummary[]> {
+    if (eventIds.length === 0) {
+      return [];
+    }
+
+    const events = await this.prisma.event.findMany({
+      where: { id: { in: eventIds } },
       select: {
         id: true,
         title: true,
@@ -174,30 +185,47 @@ export class AttendanceService {
         status: true,
         club: { select: { name: true } },
       },
+      orderBy: { eventStart: 'asc' },
     });
-    if (!event) {
-      throw new NotFoundException({
-        code: 'EVENT_NOT_FOUND',
-        message: 'Không tìm thấy sự kiện.',
-      });
+    if (events.length === 0) {
+      return [];
     }
 
-    const tickets = await this.prisma.ticket.findMany({
-      where: { reservation: { ticketType: { eventId } } },
-      select: {
-        id: true,
-        attendance: { select: { checkedInAt: true, checkedOutAt: true } },
-      },
-    });
+    const foundIds = events.map((ev) => ev.id);
+    const countRows = await this.prisma.$queryRaw<
+      {
+        event_id: string;
+        issued_tickets: number;
+        checked_in_tickets: number;
+        checked_out_tickets: number;
+      }[]
+    >`
+      SELECT
+        tt.event_id,
+        COUNT(*)::int AS issued_tickets,
+        COUNT(ar.checked_in_at)::int AS checked_in_tickets,
+        COUNT(ar.checked_out_at)::int AS checked_out_tickets
+      FROM tickets t
+      JOIN reservations r ON r.id = t.reservation_id
+      JOIN ticket_types tt ON tt.id = r.ticket_type_id
+      LEFT JOIN attendance_records ar ON ar.ticket_id = t.id
+      WHERE r.status = 'ISSUED'
+        AND tt.event_id = ANY(${foundIds}::text[])
+      GROUP BY tt.event_id
+    `;
 
-    let checkedInTickets = 0;
-    let checkedOutTickets = 0;
-    for (const ticket of tickets) {
-      if (ticket.attendance?.checkedInAt) checkedInTickets += 1;
-      if (ticket.attendance?.checkedOutAt) checkedOutTickets += 1;
-    }
+    const countsByEvent = new Map(
+      countRows.map((row) => [
+        row.event_id,
+        {
+          issuedTickets: Number(row.issued_tickets),
+          checkedInTickets: Number(row.checked_in_tickets),
+          checkedOutTickets: Number(row.checked_out_tickets),
+        },
+      ]),
+    );
 
-    return {
+    return events.map((event) => ({
       id: event.id,
       title: event.title,
       eventStart: event.eventStart.toISOString(),
@@ -205,12 +233,23 @@ export class AttendanceService {
       location: event.location,
       clubName: event.club.name,
       status: event.status,
-      counts: {
-        issuedTickets: tickets.length,
-        checkedInTickets,
-        checkedOutTickets,
+      counts: countsByEvent.get(event.id) ?? {
+        issuedTickets: 0,
+        checkedInTickets: 0,
+        checkedOutTickets: 0,
       },
-    };
+    }));
+  }
+
+  private async buildEventSummary(eventId: string): Promise<ScannerEventSummary> {
+    const [summary] = await this.buildEventSummaries([eventId]);
+    if (!summary) {
+      throw new NotFoundException({
+        code: 'EVENT_NOT_FOUND',
+        message: 'Không tìm thấy sự kiện.',
+      });
+    }
+    return summary;
   }
 
   async listAssignedEvents(user: SessionUser): Promise<{
@@ -242,18 +281,7 @@ export class AttendanceService {
       ),
     ];
 
-    const events: ScannerEventSummary[] = [];
-    for (const eventId of eventIds) {
-      const exists = await this.prisma.event.findUnique({
-        where: { id: eventId },
-        select: { id: true },
-      });
-      if (exists) {
-        events.push(await this.buildEventSummary(eventId));
-      }
-    }
-
-    events.sort((a, b) => a.eventStart.localeCompare(b.eventStart));
+    const events = await this.buildEventSummaries(eventIds);
 
     return {
       serverNow: now.toISOString(),
@@ -356,6 +384,7 @@ export class AttendanceService {
           id: true,
           reservation: {
             select: {
+              status: true,
               ticketType: { select: { eventId: true } },
             },
           },
@@ -369,7 +398,7 @@ export class AttendanceService {
         },
       });
 
-      if (!ticket) {
+      if (!ticket || ticket.reservation.status !== ReservationStatus.ISSUED) {
         return {
           scanId,
           serverTraceId,
@@ -510,6 +539,7 @@ export class AttendanceService {
         id: true,
         reservation: {
           select: {
+            status: true,
             ticketType: { select: { eventId: true } },
           },
         },
@@ -520,6 +550,7 @@ export class AttendanceService {
     });
     if (
       !ticket ||
+      ticket.reservation.status !== ReservationStatus.ISSUED ||
       ticket.reservation.ticketType.eventId !== eventId ||
       claims.eventId !== eventId
     ) {

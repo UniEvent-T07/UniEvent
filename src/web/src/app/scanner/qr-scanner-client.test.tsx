@@ -2,7 +2,12 @@
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import jsQR from "jsqr";
 import QrScannerClient from "./qr-scanner-client";
+
+vi.mock("jsqr", () => ({
+  default: vi.fn(),
+}));
 
 const sampleEvent = {
   id: "evt_published_paid",
@@ -26,7 +31,7 @@ afterEach(() => {
 });
 
 describe("QrScannerClient (SC-F07-01)", () => {
-  it("TC-F07-01 & TC-F07-14: records valid check-in, refreshes counters, and displays correlation marker & latency", async () => {
+  it("TC-F07-01 & TC-F07-14: records valid check-in, refreshes counters, and displays correlation marker & raw t0/t1 latency", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -77,6 +82,9 @@ describe("QrScannerClient (SC-F07-01)", () => {
     const banner = await screen.findByTestId("scan-result-banner");
     expect(banner.getAttribute("data-outcome")).toBe("VALID");
     expect(banner.getAttribute("data-operation")).toBe("CHECK_IN");
+    expect(banner.getAttribute("data-recorded-time-displayed")).toBe(
+      "2026-12-15T16:50:05.000+07:00",
+    );
     expect(banner.textContent).toContain("Hợp lệ · Check-in");
     expect(banner.textContent).toContain("Đã ghi nhận check-in thành công.");
     expect(banner.textContent).toContain("trc_test_1");
@@ -90,7 +98,7 @@ describe("QrScannerClient (SC-F07-01)", () => {
     });
   });
 
-  it("TC-F07-02: displays Already Used and Invalid outcomes distinctly with recorded timestamp", async () => {
+  it("TC-F07-02: displays 'Đã dùng' and 'Không hợp lệ' outcomes distinctly with recorded timestamp", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -144,7 +152,7 @@ describe("QrScannerClient (SC-F07-01)", () => {
 
     const dupBanner = await screen.findByTestId("scan-result-banner");
     expect(dupBanner.getAttribute("data-outcome")).toBe("ALREADY_USED");
-    expect(dupBanner.textContent).toContain("Đã sử dụng · Check-in");
+    expect(dupBanner.textContent).toContain("Đã dùng · Check-in");
     expect(dupBanner.textContent).toContain("GMT+7");
 
     const readySubmitBtn = await screen.findByRole("button", {
@@ -163,7 +171,7 @@ describe("QrScannerClient (SC-F07-01)", () => {
     });
   });
 
-  it("TC-F07-04: shows denial notice without any scan result when direct eventId link is unassigned", async () => {
+  it("TC-F07-04: maps raw guard 403 { message: 'Forbidden' } to Vietnamese guidance on both direct link and scan", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -174,11 +182,13 @@ describe("QrScannerClient (SC-F07-01)", () => {
       )
       .mockResolvedValueOnce(
         Response.json(
-          {
-            code: "CHECKER_NOT_ASSIGNED",
-            message:
-              "Bạn không có quyền soát vé hiện hành cho sự kiện này. Vui lòng chọn lại sự kiện được giao.",
-          },
+          { statusCode: 403, message: "Forbidden" },
+          { status: 403 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json(
+          { statusCode: 403, message: "Forbidden" },
           { status: 403 },
         ),
       );
@@ -187,8 +197,95 @@ describe("QrScannerClient (SC-F07-01)", () => {
     render(<QrScannerClient initialEventId="evt_unassigned" />);
 
     const alert = await screen.findByTestId("unassigned-event-alert");
-    expect(alert.textContent).toContain("không có quyền soát vé");
+    expect(alert.textContent).toContain("Bạn không có quyền soát vé hiện hành cho sự kiện này");
+    expect(alert.textContent).not.toContain("Forbidden");
     expect(screen.queryByTestId("scan-result-banner")).toBeNull();
+
+    // Also verify raw 403 "Forbidden" from ScopeGuard on /scan shows Vietnamese guidance
+    const qrInput = screen.getByLabelText(/Nhập mã QR vé đã ký/);
+    fireEvent.change(qrInput, {
+      target: { value: "UE1.tkt_issued_unchecked.evt_published_paid.sig" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Xác thực mã QR" }));
+
+    const authErr = await screen.findByTestId("authority-error");
+    expect(authErr.textContent).toContain("Bạn không có quyền soát vé hiện hành cho sự kiện này");
+    expect(authErr.textContent).not.toContain("Forbidden");
+  });
+
+  it("TC-F07-01 (iPhone Safari fallback): decodes camera QR via canvas + jsQR when BarcodeDetector is absent and calls video.play()", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          serverNow: "2026-12-15T09:50:00.000Z",
+          events: [sampleEvent],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          scanId: "scan_safari_1",
+          serverTraceId: "trc_safari_1",
+          eventId: "evt_published_paid",
+          ticketId: "tkt_issued_unchecked",
+          operation: "CHECK_IN",
+          outcome: "VALID",
+          reason: "CHECKED_IN_OK",
+          state: "CHECKED_IN",
+          recordedAt: "2026-12-15T09:50:05.000Z",
+          checkedInAt: "2026-12-15T09:50:05.000Z",
+          checkedOutAt: null,
+          serverNow: "2026-12-15T09:50:05.000Z",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          serverNow: "2026-12-15T09:50:06.000Z",
+          event: sampleEvent,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const stopTrack = vi.fn();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValueOnce({
+          getTracks: () => [{ stop: stopTrack }],
+        }),
+      },
+    });
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(playMock);
+
+    const fakeImageData = {
+      data: new Uint8ClampedArray(640 * 480 * 4),
+      width: 640,
+      height: 480,
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: vi.fn(),
+      getImageData: vi.fn().mockReturnValue(fakeImageData),
+    } as unknown as CanvasRenderingContext2D);
+
+    vi.mocked(jsQR).mockReturnValueOnce({
+      data: "UE1.tkt_issued_unchecked.evt_published_paid.sig",
+    } as ReturnType<typeof jsQR>);
+
+    // Ensure BarcodeDetector is absent (iPhone Safari)
+    delete (window as Window & { BarcodeDetector?: unknown }).BarcodeDetector;
+
+    render(<QrScannerClient />);
+    await screen.findByText(/Published Paid Event/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mở camera" }));
+    await waitFor(() => expect(playMock).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole("button", { name: "Đọc QR từ camera" }));
+
+    const banner = await screen.findByTestId("scan-result-banner");
+    expect(banner.getAttribute("data-outcome")).toBe("VALID");
+    expect(vi.mocked(jsQR)).toHaveBeenCalledTimes(1);
   });
 
   it("TC-F07-11: explains denied camera permission cleanly and allows manual QR fallback", async () => {
@@ -220,15 +317,36 @@ describe("QrScannerClient (SC-F07-01)", () => {
     expect(screen.queryByTestId("scan-result-banner")).toBeNull();
   });
 
-  it("TC-F07-12 & TC-F07-13: blocks blind retry on lost network response and reconciles durable state read-only", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
+  it("TC-F07-12, TC-F07-13 & TC-F07-14: logs network error in full unclipped evidenceLog, reconciles read-only, and exports >15 runs via JSON download", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      Response.json({
+        serverNow: "2026-12-15T09:50:00.000Z",
+        events: [sampleEvent],
+      }),
+    );
+
+    // 16 successful scans (> 15 UI table cap)
+    for (let i = 1; i <= 16; i += 1) {
+      fetchMock.mockResolvedValueOnce(
         Response.json({
-          serverNow: "2026-12-15T09:50:00.000Z",
-          events: [sampleEvent],
+          scanId: `scan_batch_${i}`,
+          serverTraceId: `trc_batch_${i}`,
+          eventId: "evt_published_paid",
+          ticketId: `tkt_${i}`,
+          operation: "CHECK_IN",
+          outcome: "ALREADY_USED",
+          reason: "ALREADY_CHECKED_IN",
+          state: "CHECKED_IN",
+          recordedAt: "2026-12-15T09:00:00.000Z",
+          checkedInAt: "2026-12-15T09:00:00.000Z",
+          checkedOutAt: null,
+          serverNow: "2026-12-15T09:50:05.000Z",
         }),
-      )
+      );
+    }
+
+    // 17th scan fails with network error, followed by read-only reconcile + event summary refresh
+    fetchMock
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(
         Response.json({
@@ -251,30 +369,108 @@ describe("QrScannerClient (SC-F07-01)", () => {
           },
         }),
       );
+
     vi.stubGlobal("fetch", fetchMock);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const createObjectURL = vi.fn().mockReturnValue("blob:mock-evidence");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL,
+      revokeObjectURL,
+    });
 
     render(<QrScannerClient />);
     await screen.findByText(/Published Paid Event/);
 
     const qrInput = screen.getByLabelText(/Nhập mã QR vé đã ký/);
+
+    for (let i = 1; i <= 16; i += 1) {
+      const submitBtn = await screen.findByRole("button", {
+        name: "Xác thực mã QR",
+      });
+      fireEvent.change(qrInput, {
+        target: { value: `UE1.tkt_${i}.evt_published_paid.sig` },
+      });
+      fireEvent.click(submitBtn);
+      await waitFor(() => {
+        expect(screen.getByTestId("scan-result-banner").getAttribute("data-scan-id")).toBe(
+          `scan_batch_${i}`,
+        );
+      });
+    }
+
+    // Trigger 17th scan -> network error
+    const submitBeforeErr = await screen.findByRole("button", {
+      name: "Xác thực mã QR",
+    });
     fireEvent.change(qrInput, {
       target: { value: "UE1.tkt_issued_unchecked.evt_published_paid.sig" },
     });
-    const submitBtn = screen.getByRole("button", { name: "Xác thực mã QR" });
-    fireEvent.click(submitBtn);
+    fireEvent.click(submitBeforeErr);
 
     const reconcileBanner = await screen.findByTestId("reconcile-banner");
     expect(reconcileBanner.textContent).toContain("Chưa xác nhận được lượt quét này");
-    expect(screen.queryByTestId("scan-result-banner")).toBeNull();
-    expect((submitBtn as HTMLButtonElement).disabled).toBe(true);
+    expect((submitBeforeErr as HTMLButtonElement).disabled).toBe(true);
 
+    // Wait for failed scan to be appended to evidenceLog (total 17 entries, UI table capped at 15)
+    await waitFor(() => {
+      expect(screen.getByText(/15\/17 lượt đã ghi/)).toBeTruthy();
+    });
+
+    // Copy JSON verifies all 17 entries (including NETWORK_ERROR) are preserved without 15-row truncation
+    fireEvent.click(
+      screen.getByRole("button", { name: "Sao chép bằng chứng JSON (NFR-01)" }),
+    );
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    const exported = JSON.parse(writeText.mock.calls[0][0] as string) as Array<{
+      networkOutcome: string;
+      recordedTimeDisplayed: string | null;
+    }>;
+    expect(exported).toHaveLength(17);
+    expect(exported[0].networkOutcome).toBe("NETWORK_ERROR");
+    expect(exported[1].networkOutcome).toBe("OK");
+    expect(exported[1].recordedTimeDisplayed).toBe("2026-12-15T16:00:00.000+07:00");
+
+    // Download JSON fallback works without clipboard
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tải file JSON (NFR-01)" }),
+    );
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+
+    // Reconcile durable server state
     fireEvent.click(
       screen.getByRole("button", { name: "Kiểm tra trạng thái từ máy chủ" }),
     );
-
     const reconcileRes = await screen.findByTestId("reconcile-result");
     expect(reconcileRes.textContent).toContain("Đã check-in");
-    expect(reconcileRes.textContent).toContain("tkt_issued_unchecked");
-    expect((submitBtn as HTMLButtonElement).disabled).toBe(false);
+    expect((submitBeforeErr as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("allows retrying initial assigned-events fetch after a transient load error", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Network down"))
+      .mockResolvedValueOnce(
+        Response.json({
+          serverNow: "2026-12-15T09:50:00.000Z",
+          events: [sampleEvent],
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<QrScannerClient />);
+    const retryBtn = await screen.findByRole("button", { name: "Thử lại" });
+    fireEvent.click(retryBtn);
+
+    expect(
+      await screen.findByText(/Published Paid Event · Club A/),
+    ).toBeTruthy();
   });
 });

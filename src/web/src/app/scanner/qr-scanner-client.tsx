@@ -1,5 +1,6 @@
 "use client";
 
+import jsQR from "jsqr";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authHref } from "../_unievent/auth-links";
@@ -7,6 +8,8 @@ import {
   AttendanceApiError,
   attendanceStateLabels,
   fetchScannerEvent,
+  formatAttendanceForbiddenMessage,
+  formatVietnamIsoOffset,
   formatVietnamTimestamp,
   listAssignedScannerEvents,
   operationLabels,
@@ -16,6 +19,7 @@ import {
   submitTicketScan,
   type AttendanceOperation,
   type ReconcileResultDto,
+  type ScanEvidenceRecord,
   type ScanResultDto,
   type ScannerEventSummary,
 } from "../../lib/attendance-api";
@@ -31,6 +35,7 @@ interface MeasuredScanEntry {
   t0Iso: string;
   t1Iso: string | null;
   elapsedMsRaw: number | null;
+  recordedTimeDisplayed: string | null;
 }
 
 interface PendingReconcileState {
@@ -48,6 +53,9 @@ type LoaderState =
   | { status: "error"; message: string }
   | { status: "ready"; events: ScannerEventSummary[] };
 
+const MAX_VISIBLE_RECENT_SCANS = 15;
+const MAX_EVIDENCE_LOG_ENTRIES = 500;
+
 function createScanId(): string {
   const rand =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -57,7 +65,10 @@ function createScanId(): string {
 }
 
 async function waitForNextPaint(): Promise<void> {
-  if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.requestAnimationFrame !== "function"
+  ) {
     return;
   }
   await new Promise<void>((resolve) => {
@@ -65,6 +76,41 @@ async function waitForNextPaint(): Promise<void> {
       window.requestAnimationFrame(() => resolve());
     });
   });
+}
+
+async function decodeQrFromVideo(
+  video: HTMLVideoElement,
+): Promise<string | null> {
+  const DetectorCtor = (
+    window as Window & { BarcodeDetector?: BarcodeDetectorCtor }
+  ).BarcodeDetector;
+
+  if (DetectorCtor) {
+    const detector = new DetectorCtor({ formats: ["qr_code"] });
+    const detected = await detector.detect(video);
+    return detected[0]?.rawValue?.trim() || null;
+  }
+
+  // Fallback for browsers without BarcodeDetector (notably iPhone Safari) via <canvas> + jsQR.
+  const width = video.videoWidth || video.clientWidth || 640;
+  const height = video.videoHeight || video.clientHeight || 480;
+  if (width <= 0 || height <= 0) {
+    return null;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) {
+    throw new Error("CANVAS_CONTEXT_UNAVAILABLE");
+  }
+  ctx.drawImage(video, 0, 0, width, height);
+  const imageData = ctx.getImageData(0, 0, width, height);
+  const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: "dontInvert",
+  });
+  return decoded?.data?.trim() || null;
 }
 
 async function loadInitialScannerData(
@@ -105,8 +151,8 @@ async function loadInitialScannerData(
         }
         const denialMessage =
           eventErr instanceof AttendanceApiError
-            ? eventErr.message
-            : "Bạn không có quyền soát vé cho sự kiện được yêu cầu.";
+            ? formatAttendanceForbiddenMessage(eventErr, "event")
+            : "Bạn không có quyền soát vé hiện hành cho sự kiện được yêu cầu. Vui lòng chọn lại sự kiện được giao.";
         return {
           loader: { status: "ready", events },
           directEventForbidden: denialMessage,
@@ -133,7 +179,8 @@ async function loadInitialScannerData(
         return {
           loader: {
             status: "unauthenticated",
-            message: "Vui lòng đăng nhập bằng tài khoản Người soát vé (Checker) để tiếp tục.",
+            message:
+              "Vui lòng đăng nhập bằng tài khoản Người soát vé (Checker) để tiếp tục.",
           },
           directEventForbidden: null,
           selectedEventId: "",
@@ -143,9 +190,7 @@ async function loadInitialScannerData(
         return {
           loader: {
             status: "forbidden",
-            message:
-              error.message ||
-              "Tài khoản hiện tại không có quyền Người soát vé (Checker).",
+            message: formatAttendanceForbiddenMessage(error, "events"),
           },
           directEventForbidden: null,
           selectedEventId: "",
@@ -174,26 +219,31 @@ export default function QrScannerClient({
   initialEventId?: string;
 }) {
   const [loader, setLoader] = useState<LoaderState>({ status: "loading" });
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [directEventForbidden, setDirectEventForbidden] = useState<string | null>(
     null,
   );
   const [selectedEventId, setSelectedEventId] = useState<string>("");
   const [operation, setOperation] = useState<AttendanceOperation>("CHECK_IN");
   const [manualQr, setManualQr] = useState<string>("");
-  const [busy, setBusy] = useState<boolean>(false);
+  const [detecting, setDetecting] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState<boolean>(false);
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [latestScan, setLatestScan] = useState<MeasuredScanEntry | null>(null);
-  const [recentScans, setRecentScans] = useState<MeasuredScanEntry[]>([]);
+  const [evidenceLog, setEvidenceLog] = useState<ScanEvidenceRecord[]>([]);
   const [pendingReconcile, setPendingReconcile] =
     useState<PendingReconcileState | null>(null);
   const [reconcileResult, setReconcileResult] =
     useState<ReconcileResultDto | null>(null);
   const [reconciling, setReconciling] = useState<boolean>(false);
   const [authorityError, setAuthorityError] = useState<string | null>(null);
-  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const submittingRef = useRef<boolean>(false);
+
+  const isBusy = detecting || submitting;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -209,7 +259,7 @@ export default function QrScannerClient({
     }
     void run();
     return () => controller.abort();
-  }, [initialEventId]);
+  }, [initialEventId, reloadNonce]);
 
   useEffect(() => {
     if (!cameraActive) return;
@@ -232,12 +282,14 @@ export default function QrScannerClient({
         }
         if (videoNode) {
           videoNode.srcObject = stream;
+          if (typeof videoNode.play === "function") {
+            await videoNode.play().catch(() => {});
+          }
         }
       } catch (err) {
         if (!cancelled) {
           stream?.getTracks().forEach((track) => track.stop());
-          const errName =
-            err instanceof Error ? err.name : "";
+          const errName = err instanceof Error ? err.name : "";
           const denied =
             errName === "NotAllowedError" || errName === "PermissionDeniedError";
           setCameraError(
@@ -280,17 +332,18 @@ export default function QrScannerClient({
   const performScan = useCallback(
     async (rawQrPayload: string) => {
       const qrPayload = rawQrPayload.trim();
-      if (!selectedEventId || !qrPayload || busy || pendingReconcile) {
+      if (!selectedEventId || !qrPayload || submittingRef.current || pendingReconcile) {
         return;
       }
 
       const scanId = createScanId();
       const t0Ms = performance.now();
       const t0Iso = new Date().toISOString();
-      setBusy(true);
+      submittingRef.current = true;
+      setSubmitting(true);
       setAuthorityError(null);
       setReconcileResult(null);
-      setCopyStatus(null);
+      setExportStatus(null);
 
       try {
         const result = await submitTicketScan(selectedEventId, {
@@ -299,6 +352,10 @@ export default function QrScannerClient({
           scanId,
         });
 
+        const recordedTimeDisplayed = result.recordedAt
+          ? formatVietnamIsoOffset(result.recordedAt)
+          : null;
+
         const initialEntry: MeasuredScanEntry = {
           result,
           t0Ms,
@@ -306,9 +363,36 @@ export default function QrScannerClient({
           t0Iso,
           t1Iso: null,
           elapsedMsRaw: null,
+          recordedTimeDisplayed,
         };
+        const initialEvidence: ScanEvidenceRecord = {
+          scanId: result.scanId,
+          serverTraceId: result.serverTraceId,
+          eventId: result.eventId,
+          ticketId: result.ticketId,
+          operation: result.operation,
+          displayedOperation: operationLabels[result.operation],
+          outcome: result.outcome,
+          displayedOutcome: outcomeLabels[result.outcome],
+          reason: result.reason,
+          state: result.state,
+          recordedAt: result.recordedAt,
+          recordedTimeDisplayed,
+          checkedInAt: result.checkedInAt,
+          checkedOutAt: result.checkedOutAt,
+          t0Ms,
+          t1Ms: null,
+          elapsedMsRaw: null,
+          t0Iso,
+          t1Iso: null,
+          networkOutcome: "OK",
+          errorMessage: null,
+        };
+
         setLatestScan(initialEntry);
-        setRecentScans((prev) => [initialEntry, ...prev].slice(0, 15));
+        setEvidenceLog((prev) =>
+          [initialEvidence, ...prev].slice(0, MAX_EVIDENCE_LOG_ENTRIES),
+        );
 
         await waitForNextPaint();
         const t1Ms = performance.now();
@@ -316,19 +400,24 @@ export default function QrScannerClient({
         const elapsedMsRaw = Math.max(0, t1Ms - t0Ms);
 
         const measuredEntry: MeasuredScanEntry = {
-          result,
-          t0Ms,
+          ...initialEntry,
           t1Ms,
-          t0Iso,
           t1Iso,
           elapsedMsRaw,
         };
+        const measuredEvidence: ScanEvidenceRecord = {
+          ...initialEvidence,
+          t1Ms,
+          t1Iso,
+          elapsedMsRaw,
+        };
+
         setLatestScan((prev) =>
           prev?.result.scanId === result.scanId ? measuredEntry : prev,
         );
-        setRecentScans((prev) =>
+        setEvidenceLog((prev) =>
           prev.map((item) =>
-            item.result.scanId === result.scanId ? measuredEntry : item,
+            item.scanId === result.scanId ? measuredEvidence : item,
           ),
         );
 
@@ -339,7 +428,11 @@ export default function QrScannerClient({
         if (error instanceof AttendanceApiError) {
           if (error.status === 401 || error.status === 403) {
             setLatestScan(null);
-            setAuthorityError(error.message);
+            setAuthorityError(
+              error.status === 403
+                ? formatAttendanceForbiddenMessage(error, "scan")
+                : "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại bằng tài khoản Người soát vé.",
+            );
             return;
           }
           if (error.status >= 400 && error.status < 500) {
@@ -347,11 +440,15 @@ export default function QrScannerClient({
             return;
           }
         }
-        // Network error or 5xx (TC-F07-12 / TC-F07-13): never claim success; require reconcile check before blind retry.
-        const technicalMessage =
-          error instanceof AttendanceApiError
-            ? `Lỗi hệ thống (${error.status}): ${error.message}. Chưa xác nhận được kết quả ghi nhận.`
-            : "Mất kết nối hoặc chưa nhận được phản hồi từ máy chủ. Chưa xác nhận được lượt quét này.";
+
+        // Network error or 5xx (TC-F07-12 / TC-F07-13 / TC-F07-14):
+        // Never claim success; record the failed run in evidenceLog and require reconciliation.
+        const isServerError =
+          error instanceof AttendanceApiError && error.status >= 500;
+        const technicalMessage = isServerError
+          ? `Lỗi hệ thống (${error.status}): ${error.message}. Chưa xác nhận được kết quả ghi nhận.`
+          : "Mất kết nối hoặc chưa nhận được phản hồi từ máy chủ. Chưa xác nhận được lượt quét này.";
+
         setLatestScan(null);
         setPendingReconcile({
           eventId: selectedEventId,
@@ -360,45 +457,75 @@ export default function QrScannerClient({
           scanId,
           errorMessage: technicalMessage,
         });
+
+        await waitForNextPaint();
+        const t1Ms = performance.now();
+        const t1Iso = new Date().toISOString();
+        const elapsedMsRaw = Math.max(0, t1Ms - t0Ms);
+
+        const failedEvidence: ScanEvidenceRecord = {
+          scanId,
+          serverTraceId: null,
+          eventId: selectedEventId,
+          ticketId: null,
+          operation,
+          displayedOperation: null,
+          outcome: null,
+          displayedOutcome: null,
+          reason: null,
+          state: null,
+          recordedAt: null,
+          recordedTimeDisplayed: null,
+          checkedInAt: null,
+          checkedOutAt: null,
+          t0Ms,
+          t1Ms,
+          elapsedMsRaw,
+          t0Iso,
+          t1Iso,
+          networkOutcome: isServerError ? "SERVER_ERROR" : "NETWORK_ERROR",
+          errorMessage: technicalMessage,
+        };
+        setEvidenceLog((prev) =>
+          [failedEvidence, ...prev].slice(0, MAX_EVIDENCE_LOG_ENTRIES),
+        );
       } finally {
-        setBusy(false);
+        submittingRef.current = false;
+        setSubmitting(false);
       }
     },
-    [busy, operation, pendingReconcile, refreshSelectedEventSummary, selectedEventId],
+    [operation, pendingReconcile, refreshSelectedEventSummary, selectedEventId],
   );
 
   async function handleReadCameraFrame() {
-    if (busy || pendingReconcile) return;
-    const DetectorCtor = (
-      window as Window & { BarcodeDetector?: BarcodeDetectorCtor }
-    ).BarcodeDetector;
-    if (!DetectorCtor || !videoRef.current) {
+    if (detecting || submittingRef.current || pendingReconcile) return;
+    if (!videoRef.current) {
       setCameraError(
-        "Trình duyệt này chưa hỗ trợ BarcodeDetector để giải mã QR trực tiếp từ camera. Bạn có thể dùng Chrome trên Android hoặc nhập mã QR bên dưới.",
+        "Chưa sẵn sàng đọc khung hình từ camera. Vui lòng thử lại hoặc nhập mã QR bên dưới.",
       );
       return;
     }
 
-    setBusy(true);
+    setDetecting(true);
     setCameraError(null);
+    let detectedValue: string | null = null;
     try {
-      const detector = new DetectorCtor({ formats: ["qr_code"] });
-      const detected = await detector.detect(videoRef.current);
-      const firstValue = detected[0]?.rawValue?.trim();
-      if (firstValue) {
-        setBusy(false);
-        await performScan(firstValue);
-        return;
+      detectedValue = await decodeQrFromVideo(videoRef.current);
+      if (!detectedValue) {
+        setCameraError(
+          "Chưa nhận diện được mã QR trong khung hình. Đưa mã vào giữa khung và thử lại.",
+        );
       }
-      setCameraError(
-        "Chưa nhận diện được mã QR trong khung hình. Đưa mã vào giữa khung và thử lại.",
-      );
     } catch {
       setCameraError(
         "Không đọc được khung hình từ camera. Thử lại hoặc nhập mã QR bên dưới.",
       );
     } finally {
-      setBusy(false);
+      setDetecting(false);
+    }
+
+    if (detectedValue) {
+      await performScan(detectedValue);
     }
   }
 
@@ -417,12 +544,50 @@ export default function QrScannerClient({
     } catch (error) {
       const msg =
         error instanceof AttendanceApiError
-          ? error.message
+          ? formatAttendanceForbiddenMessage(error, "reconcile")
           : "Chưa thể đối soát trạng thái từ máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.";
       setAuthorityError(msg);
     } finally {
       setReconciling(false);
     }
+  }
+
+  async function handleCopyEvidenceJson() {
+    if (evidenceLog.length === 0) return;
+    if (!navigator.clipboard?.writeText) {
+      setExportStatus(
+        "Trình duyệt không hỗ trợ sao chép clipboard. Hãy dùng nút 'Tải file JSON (NFR-01)'.",
+      );
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(evidenceLog, null, 2));
+      setExportStatus(
+        `Đã sao chép bằng chứng JSON cho đủ ${evidenceLog.length} lượt quét.`,
+      );
+    } catch {
+      setExportStatus(
+        "Trình duyệt chặn ghi clipboard. Hãy dùng nút 'Tải file JSON (NFR-01)'.",
+      );
+    }
+  }
+
+  function handleDownloadEvidenceJson() {
+    if (evidenceLog.length === 0) return;
+    const blob = new Blob([JSON.stringify(evidenceLog, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `f07-nfr01-evidence-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    setExportStatus(
+      `Đã tải file bằng chứng JSON gồm ${evidenceLog.length} lượt quét.`,
+    );
   }
 
   if (loader.status === "loading") {
@@ -439,7 +604,11 @@ export default function QrScannerClient({
     );
   }
 
-  if (loader.status === "unauthenticated" || loader.status === "forbidden" || loader.status === "error") {
+  if (
+    loader.status === "unauthenticated" ||
+    loader.status === "forbidden" ||
+    loader.status === "error"
+  ) {
     const loginPath = authHref(
       "/login",
       initialEventId
@@ -461,47 +630,28 @@ export default function QrScannerClient({
               <Link href={loginPath}>Đi tới trang đăng nhập</Link>
             </p>
           )}
+          {loader.status === "error" && (
+            <div className="actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setLoader({ status: "loading" });
+                  setReloadNonce((prev) => prev + 1);
+                }}
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
         </div>
       </section>
     );
   }
 
-  async function handleCopyEvidenceJson() {
-    if (recentScans.length === 0 || !navigator.clipboard?.writeText) {
-      setCopyStatus("Trình duyệt không hỗ trợ sao chép tự động vào clipboard.");
-      return;
-    }
-    const payload = recentScans.map((entry) => ({
-      scanId: entry.result.scanId,
-      serverTraceId: entry.result.serverTraceId,
-      eventId: entry.result.eventId,
-      ticketId: entry.result.ticketId,
-      operation: entry.result.operation,
-      displayedOperation: operationLabels[entry.result.operation],
-      outcome: entry.result.outcome,
-      displayedOutcome: outcomeLabels[entry.result.outcome],
-      reason: entry.result.reason,
-      state: entry.result.state,
-      recordedAt: entry.result.recordedAt,
-      checkedInAt: entry.result.checkedInAt,
-      checkedOutAt: entry.result.checkedOutAt,
-      t0Ms: entry.t0Ms,
-      t1Ms: entry.t1Ms,
-      elapsedMsRaw: entry.elapsedMsRaw,
-      t0Iso: entry.t0Iso,
-      t1Iso: entry.t1Iso,
-    }));
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
-      setCopyStatus(`Đã sao chép bằng chứng JSON cho ${payload.length} lượt quét gần đây.`);
-    } catch {
-      setCopyStatus("Không thể sao chép vào clipboard. Vui lòng thử lại.");
-    }
-  }
-
   const assignedEvents = loader.events;
   const activeEvent =
     assignedEvents.find((item) => item.id === selectedEventId) ?? null;
+  const visibleRecentScans = evidenceLog.slice(0, MAX_VISIBLE_RECENT_SCANS);
 
   return (
     <section className="stack" data-screen="SC-F07-01">
@@ -511,7 +661,11 @@ export default function QrScannerClient({
       </div>
 
       {directEventForbidden && (
-        <div className="feedback error" role="alert" data-testid="unassigned-event-alert">
+        <div
+          className="feedback error"
+          role="alert"
+          data-testid="unassigned-event-alert"
+        >
           <p>{directEventForbidden}</p>
           {assignedEvents.length > 0 && (
             <button
@@ -540,7 +694,7 @@ export default function QrScannerClient({
               <select
                 id="f07-scanner-event"
                 value={selectedEventId}
-                disabled={busy || Boolean(pendingReconcile)}
+                disabled={isBusy || Boolean(pendingReconcile)}
                 onChange={(e) => {
                   setSelectedEventId(e.target.value);
                   setLatestScan(null);
@@ -562,7 +716,7 @@ export default function QrScannerClient({
               <select
                 id="f07-scanner-operation"
                 value={operation}
-                disabled={busy || Boolean(pendingReconcile)}
+                disabled={isBusy || Boolean(pendingReconcile)}
                 onChange={(e) => {
                   setOperation(e.target.value as AttendanceOperation);
                   setLatestScan(null);
@@ -608,7 +762,7 @@ export default function QrScannerClient({
             <button
               type="button"
               className="secondary"
-              disabled={busy || Boolean(pendingReconcile)}
+              disabled={isBusy || Boolean(pendingReconcile)}
               onClick={() => {
                 setCameraError(null);
                 setCameraActive((prev) => !prev);
@@ -619,10 +773,14 @@ export default function QrScannerClient({
             {cameraActive && (
               <button
                 type="button"
-                disabled={busy || Boolean(pendingReconcile)}
+                disabled={isBusy || Boolean(pendingReconcile)}
                 onClick={() => void handleReadCameraFrame()}
               >
-                {busy ? "Đang xác thực…" : "Đọc QR từ camera"}
+                {detecting
+                  ? "Đang đọc QR…"
+                  : submitting
+                    ? "Đang xác thực…"
+                    : "Đọc QR từ camera"}
               </button>
             )}
           </div>
@@ -634,16 +792,25 @@ export default function QrScannerClient({
           )}
 
           {authorityError && (
-            <div className="feedback error" role="alert" data-testid="authority-error">
+            <div
+              className="feedback error"
+              role="alert"
+              data-testid="authority-error"
+            >
               <p>{authorityError}</p>
             </div>
           )}
 
           {pendingReconcile && (
-            <div className="feedback error stack" role="alert" data-testid="reconcile-banner">
+            <div
+              className="feedback error stack"
+              role="alert"
+              data-testid="reconcile-banner"
+            >
               <p>{pendingReconcile.errorMessage}</p>
               <p>
-                Để tránh quét trùng khi mạng gián đoạn, vui lòng kiểm tra trạng thái lưu trên máy chủ trước khi quét tiếp (Mã lượt quét:{" "}
+                Để tránh quét trùng khi mạng gián đoạn, vui lòng kiểm tra trạng
+                thái lưu trên máy chủ trước khi quét tiếp (Mã lượt quét:{" "}
                 <code>{pendingReconcile.scanId}</code>).
               </p>
               <div className="actions">
@@ -661,16 +828,22 @@ export default function QrScannerClient({
           )}
 
           {reconcileResult && (
-            <div className="feedback stack" role="status" data-testid="reconcile-result">
+            <div
+              className="feedback stack"
+              role="status"
+              data-testid="reconcile-result"
+            >
               <strong>Kết quả đối soát từ máy chủ (chỉ đọc)</strong>
               {!reconcileResult.validSignature || !reconcileResult.belongsToEvent ? (
                 <p>
-                  Vé không hợp lệ hoặc không thuộc sự kiện này. Bạn có thể tiếp tục quét mã khác.
+                  Vé không hợp lệ hoặc không thuộc sự kiện này. Bạn có thể tiếp
+                  tục quét mã khác.
                 </p>
               ) : (
                 <>
                   <p>
-                    Vé <code>{reconcileResult.ticketId}</code> · Trạng thái hiện hành:{" "}
+                    Vé <code>{reconcileResult.ticketId}</code> · Trạng thái hiện
+                    hành:{" "}
                     <strong>
                       {reconcileResult.state
                         ? attendanceStateLabels[reconcileResult.state]
@@ -681,7 +854,8 @@ export default function QrScannerClient({
                     <p>
                       Check-in:{" "}
                       <time dateTime={reconcileResult.checkedInAt}>
-                        {formatVietnamTimestamp(reconcileResult.checkedInAt)} (GMT+7)
+                        {formatVietnamTimestamp(reconcileResult.checkedInAt)}{" "}
+                        (GMT+7)
                       </time>
                     </p>
                   )}
@@ -689,7 +863,8 @@ export default function QrScannerClient({
                     <p>
                       Check-out:{" "}
                       <time dateTime={reconcileResult.checkedOutAt}>
-                        {formatVietnamTimestamp(reconcileResult.checkedOutAt)} (GMT+7)
+                        {formatVietnamTimestamp(reconcileResult.checkedOutAt)}{" "}
+                        (GMT+7)
                       </time>
                     </p>
                   )}
@@ -714,8 +889,13 @@ export default function QrScannerClient({
               data-scan-id={latestScan.result.scanId}
               data-server-trace-id={latestScan.result.serverTraceId}
               data-recorded-at={latestScan.result.recordedAt ?? ""}
+              data-recorded-time-displayed={
+                latestScan.recordedTimeDisplayed ?? ""
+              }
               data-t0-ms={String(latestScan.t0Ms)}
-              data-t1-ms={latestScan.t1Ms !== null ? String(latestScan.t1Ms) : ""}
+              data-t1-ms={
+                latestScan.t1Ms !== null ? String(latestScan.t1Ms) : ""
+              }
               data-elapsed-ms-raw={
                 latestScan.elapsedMsRaw !== null
                   ? String(latestScan.elapsedMsRaw)
@@ -744,15 +924,16 @@ export default function QrScannerClient({
                     · Vé: <code>{latestScan.result.ticketId}</code>
                   </>
                 )}
-                {latestScan.elapsedMsRaw !== null && latestScan.t1Ms !== null && (
-                  <>
-                    {" "}
-                    · Độ trễ hiển thị:{" "}
-                    <strong>{latestScan.elapsedMsRaw.toFixed(2)} ms</strong> (t0=
-                    <code>{latestScan.t0Ms.toFixed(2)}</code>, t1=
-                    <code>{latestScan.t1Ms.toFixed(2)}</code>)
-                  </>
-                )}
+                {latestScan.elapsedMsRaw !== null &&
+                  latestScan.t1Ms !== null && (
+                    <>
+                      {" "}
+                      · Độ trễ hiển thị:{" "}
+                      <strong>{latestScan.elapsedMsRaw.toFixed(2)} ms</strong>{" "}
+                      (t0=<code>{latestScan.t0Ms.toFixed(2)}</code>, t1=
+                      <code>{latestScan.t1Ms.toFixed(2)}</code>)
+                    </>
+                  )}
               </small>
             </div>
           )}
@@ -771,7 +952,7 @@ export default function QrScannerClient({
               id="f07-manual-qr"
               type="text"
               value={manualQr}
-              disabled={busy || Boolean(pendingReconcile)}
+              disabled={isBusy || Boolean(pendingReconcile)}
               onChange={(e) => setManualQr(e.target.value)}
               placeholder="UE1.<ticketId>.<eventId>.<signature>"
               autoComplete="off"
@@ -780,26 +961,42 @@ export default function QrScannerClient({
             <div className="actions">
               <button
                 type="submit"
-                disabled={busy || Boolean(pendingReconcile) || !manualQr.trim()}
+                disabled={isBusy || Boolean(pendingReconcile) || !manualQr.trim()}
               >
-                {busy ? "Đang xác thực…" : "Xác thực mã QR"}
+                {submitting ? "Đang xác thực…" : "Xác thực mã QR"}
               </button>
             </div>
           </form>
 
-          {recentScans.length > 0 && (
+          {evidenceLog.length > 0 && (
             <div className="stack">
               <div className="list-heading">
-                <h2>Lịch sử quét gần đây</h2>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void handleCopyEvidenceJson()}
-                >
-                  Sao chép bằng chứng JSON (NFR-01)
-                </button>
+                <h2>
+                  Lịch sử quét gần đây ({visibleRecentScans.length}/
+                  {evidenceLog.length} lượt đã ghi)
+                </h2>
+                <div className="actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void handleCopyEvidenceJson()}
+                  >
+                    Sao chép bằng chứng JSON (NFR-01)
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={handleDownloadEvidenceJson}
+                  >
+                    Tải file JSON (NFR-01)
+                  </button>
+                </div>
               </div>
-              {copyStatus && <small role="status">{copyStatus}</small>}
+              {exportStatus && (
+                <small role="status" data-testid="export-status">
+                  {exportStatus}
+                </small>
+              )}
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
@@ -812,32 +1009,40 @@ export default function QrScannerClient({
                     </tr>
                   </thead>
                   <tbody>
-                    {recentScans.map((entry) => (
-                      <tr key={entry.result.scanId}>
+                    {visibleRecentScans.map((entry) => (
+                      <tr key={entry.scanId}>
                         <td>
-                          <code>{entry.result.scanId}</code>
+                          <code>{entry.scanId}</code>
                           <br />
                           <small>
-                            <code>{entry.result.serverTraceId}</code>
+                            <code>{entry.serverTraceId ?? entry.networkOutcome}</code>
                           </small>
                         </td>
-                        <td>{operationLabels[entry.result.operation]}</td>
+                        <td>{operationLabels[entry.operation]}</td>
                         <td>
-                          <span
-                            className={
-                              entry.result.outcome === "VALID"
-                                ? "badge success"
-                                : entry.result.outcome === "INVALID"
-                                  ? "badge error"
-                                  : "badge neutral"
-                            }
-                          >
-                            {outcomeLabels[entry.result.outcome]}
-                          </span>
+                          {entry.outcome ? (
+                            <span
+                              className={
+                                entry.outcome === "VALID"
+                                  ? "badge success"
+                                  : entry.outcome === "INVALID"
+                                    ? "badge error"
+                                    : "badge neutral"
+                              }
+                            >
+                              {outcomeLabels[entry.outcome]}
+                            </span>
+                          ) : (
+                            <span className="badge error">
+                              {entry.networkOutcome === "SERVER_ERROR"
+                                ? "Lỗi 5xx"
+                                : "Lỗi mạng"}
+                            </span>
+                          )}
                         </td>
                         <td>
-                          {entry.result.recordedAt
-                            ? formatVietnamTimestamp(entry.result.recordedAt)
+                          {entry.recordedAt
+                            ? formatVietnamTimestamp(entry.recordedAt)
                             : "—"}
                         </td>
                         <td>

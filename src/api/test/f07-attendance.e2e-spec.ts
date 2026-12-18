@@ -510,6 +510,42 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
     }
   });
 
+  it('TC-F07-05: accepts check-in across all 7 Event clock boundary points (F07.md)', async () => {
+    const startMs = new Date('2026-12-20T09:00:00.000Z').getTime();
+    const endMs = new Date('2026-12-20T12:00:00.000Z').getTime();
+    const midMs = Math.floor((startMs + endMs) / 2);
+    const boundaryPoints = [
+      startMs - 1,
+      startMs,
+      startMs + 1,
+      midMs,
+      endMs - 1,
+      endMs,
+      endMs + 1,
+    ];
+
+    for (const pointMs of boundaryPoints) {
+      const f = await createIsolatedTicketFixture({
+        eventStart: new Date(startMs),
+        eventEnd: new Date(endMs),
+      });
+      try {
+        const cookie = await signIn(f.checkerA);
+        clock.fixedNow = new Date(pointMs);
+        const res = await client()
+          .post(`/api/attendance/events/${f.eventId}/scan`)
+          .set('Cookie', cookie)
+          .set('Origin', WEB_ORIGIN)
+          .send({ operation: 'CHECK_IN', qrPayload: f.qrToken })
+          .expect(200);
+        expect(res.body.outcome).toBe('VALID');
+        expect(res.body.recordedAt).toBe(new Date(pointMs).toISOString());
+      } finally {
+        await cleanupFixture(f);
+      }
+    }
+  }, 20_000);
+
   it('TC-F07-09 & TC-F07-10: serializes concurrent check-in and concurrent check-out across two Checker sessions in both lock orders with zero 500s', async () => {
     async function runConcurrentPair(
       ticketId: string,
@@ -597,44 +633,48 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
       }
     }
 
-    // TC-F07-10: two concurrent check-outs on checked-in ticket preserving original checkedInAt
+    // TC-F07-10: two concurrent check-outs on checked-in ticket in BOTH lock orders preserving original checkedInAt
     const originalIn = new Date('2026-12-20T09:10:00.000Z');
-    const fOut = await createIsolatedTicketFixture({
-      checkedInAt: originalIn,
-      checkedOutAt: null,
-    });
-    try {
-      const cookieA = await signIn(fOut.checkerA);
-      const cookieB = await signIn(fOut.checkerB);
-      clock.fixedNow = new Date('2026-12-20T11:20:00.000Z');
+    for (const reverseOrder of [false, true]) {
+      const fOut = await createIsolatedTicketFixture({
+        checkedInAt: originalIn,
+        checkedOutAt: null,
+      });
+      try {
+        const cookieA = await signIn(fOut.checkerA);
+        const cookieB = await signIn(fOut.checkerB);
+        const firstCookie = reverseOrder ? cookieB : cookieA;
+        const secondCookie = reverseOrder ? cookieA : cookieB;
+        clock.fixedNow = new Date('2026-12-20T11:20:00.000Z');
 
-      const [res1, res2] = await runConcurrentPair(
-        fOut.ticketId,
-        () =>
-          client()
-            .post(`/api/attendance/events/${fOut.eventId}/scan`)
-            .set('Cookie', cookieA)
-            .set('Origin', WEB_ORIGIN)
-            .send({ operation: 'CHECK_OUT', qrPayload: fOut.qrToken }),
-        () =>
-          client()
-            .post(`/api/attendance/events/${fOut.eventId}/scan`)
-            .set('Cookie', cookieB)
-            .set('Origin', WEB_ORIGIN)
-            .send({ operation: 'CHECK_OUT', qrPayload: fOut.qrToken }),
-      );
+        const [res1, res2] = await runConcurrentPair(
+          fOut.ticketId,
+          () =>
+            client()
+              .post(`/api/attendance/events/${fOut.eventId}/scan`)
+              .set('Cookie', firstCookie)
+              .set('Origin', WEB_ORIGIN)
+              .send({ operation: 'CHECK_OUT', qrPayload: fOut.qrToken }),
+          () =>
+            client()
+              .post(`/api/attendance/events/${fOut.eventId}/scan`)
+              .set('Cookie', secondCookie)
+              .set('Origin', WEB_ORIGIN)
+              .send({ operation: 'CHECK_OUT', qrPayload: fOut.qrToken }),
+        );
 
-      expect(res1.status).toBe(200);
-      expect(res2.status).toBe(200);
-      expect(res1.body.outcome).toBe('VALID');
-      expect(res2.body.outcome).toBe('ALREADY_USED');
-      expect(res1.body.checkedInAt).toBe(originalIn.toISOString());
-      expect(res2.body.checkedInAt).toBe(originalIn.toISOString());
-      expect(res2.body.recordedAt).toBe(res1.body.recordedAt);
-    } finally {
-      await cleanupFixture(fOut);
+        expect(res1.status).toBe(200);
+        expect(res2.status).toBe(200);
+        expect(res1.body.outcome).toBe('VALID');
+        expect(res2.body.outcome).toBe('ALREADY_USED');
+        expect(res1.body.checkedInAt).toBe(originalIn.toISOString());
+        expect(res2.body.checkedInAt).toBe(originalIn.toISOString());
+        expect(res2.body.recordedAt).toBe(res1.body.recordedAt);
+      } finally {
+        await cleanupFixture(fOut);
+      }
     }
-  }, 20_000);
+  }, 25_000);
 
   it('TC-F07-12, TC-F07-13 & DB constraint: rolls back cleanly on pre-commit fault, reconciles durable state read-only, and enforces checkout >= checkin in PostgreSQL', async () => {
     const f = await createIsolatedTicketFixture({
@@ -676,14 +716,15 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
         .expect(200);
       expect(ok.body.outcome).toBe('VALID');
 
-      // TC-F07-13: read-only reconcile endpoint reports committed CHECKED_IN + checkedInAt without mutating
-      const reconciled = await client()
+      // TC-F07-13 Variant A (CHECK_IN): read-only reconcile reports committed CHECKED_IN + checkedInAt,
+      // and an intentional repeat CHECK_IN scan afterwards returns ALREADY_USED preserving original checkedInAt
+      const reconciledIn = await client()
         .post(`/api/attendance/events/${f.eventId}/reconcile`)
         .set('Cookie', cookie)
         .set('Origin', WEB_ORIGIN)
         .send({ qrPayload: f.qrToken })
         .expect(200);
-      expect(reconciled.body).toMatchObject({
+      expect(reconciledIn.body).toMatchObject({
         eventId: f.eventId,
         ticketId: f.ticketId,
         validSignature: true,
@@ -691,6 +732,82 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
         state: 'CHECKED_IN',
         checkedInAt: tIn.toISOString(),
         checkedOutAt: null,
+      });
+
+      clock.fixedNow = new Date(tIn.getTime() + 60_000);
+      const repeatAfterInReconcile = await client()
+        .post(`/api/attendance/events/${f.eventId}/scan`)
+        .set('Cookie', cookie)
+        .set('Origin', WEB_ORIGIN)
+        .send({ operation: 'CHECK_IN', qrPayload: f.qrToken })
+        .expect(200);
+      expect(repeatAfterInReconcile.body.outcome).toBe('ALREADY_USED');
+      expect(repeatAfterInReconcile.body.recordedAt).toBe(tIn.toISOString());
+
+      // TC-F07-13 Variant B (CHECK_OUT): commit check-out, reconcile read-only, then repeat CHECK_OUT -> ALREADY_USED
+      const tOut = new Date('2026-12-20T11:15:00.000Z');
+      clock.fixedNow = tOut;
+      const outOk = await client()
+        .post(`/api/attendance/events/${f.eventId}/scan`)
+        .set('Cookie', cookie)
+        .set('Origin', WEB_ORIGIN)
+        .send({ operation: 'CHECK_OUT', qrPayload: f.qrToken })
+        .expect(200);
+      expect(outOk.body.outcome).toBe('VALID');
+
+      const reconciledOut = await client()
+        .post(`/api/attendance/events/${f.eventId}/reconcile`)
+        .set('Cookie', cookie)
+        .set('Origin', WEB_ORIGIN)
+        .send({ qrPayload: f.qrToken })
+        .expect(200);
+      expect(reconciledOut.body).toMatchObject({
+        eventId: f.eventId,
+        ticketId: f.ticketId,
+        validSignature: true,
+        belongsToEvent: true,
+        state: 'CHECKED_OUT',
+        checkedInAt: tIn.toISOString(),
+        checkedOutAt: tOut.toISOString(),
+      });
+
+      clock.fixedNow = new Date(tOut.getTime() + 60_000);
+      const repeatAfterOutReconcile = await client()
+        .post(`/api/attendance/events/${f.eventId}/scan`)
+        .set('Cookie', cookie)
+        .set('Origin', WEB_ORIGIN)
+        .send({ operation: 'CHECK_OUT', qrPayload: f.qrToken })
+        .expect(200);
+      expect(repeatAfterOutReconcile.body.outcome).toBe('ALREADY_USED');
+      expect(repeatAfterOutReconcile.body.recordedAt).toBe(tOut.toISOString());
+      expect(repeatAfterOutReconcile.body.checkedInAt).toBe(tIn.toISOString());
+
+      // Defensive DT-F07-01 check: non-ISSUED reservation status is rejected on both /scan and /reconcile
+      await prisma.reservation.update({
+        where: { id: f.reservationId },
+        data: { status: ReservationStatus.CONFIRMED },
+      });
+      const nonIssuedScan = await client()
+        .post(`/api/attendance/events/${f.eventId}/scan`)
+        .set('Cookie', cookie)
+        .set('Origin', WEB_ORIGIN)
+        .send({ operation: 'CHECK_IN', qrPayload: f.qrToken })
+        .expect(200);
+      expect(nonIssuedScan.body.outcome).toBe('INVALID');
+      expect(nonIssuedScan.body.reason).toBe('TICKET_NOT_FOUND');
+
+      const nonIssuedReconcile = await client()
+        .post(`/api/attendance/events/${f.eventId}/reconcile`)
+        .set('Cookie', cookie)
+        .set('Origin', WEB_ORIGIN)
+        .send({ qrPayload: f.qrToken })
+        .expect(200);
+      expect(nonIssuedReconcile.body.belongsToEvent).toBe(false);
+      expect(nonIssuedReconcile.body.state).toBeNull();
+
+      await prisma.reservation.update({
+        where: { id: f.reservationId },
+        data: { status: ReservationStatus.ISSUED },
       });
 
       // DB CHECK constraint rejects checkedOutAt earlier than checkedInAt

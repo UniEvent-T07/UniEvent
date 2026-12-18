@@ -1,6 +1,7 @@
 export type AttendanceOperation = "CHECK_IN" | "CHECK_OUT";
 export type AttendanceState = "NOT_CHECKED_IN" | "CHECKED_IN" | "CHECKED_OUT";
 export type ScanOutcome = "VALID" | "ALREADY_USED" | "INVALID";
+export type ScanNetworkOutcome = "OK" | "NETWORK_ERROR" | "SERVER_ERROR";
 
 export type ScanReason =
   | "CHECKED_IN_OK"
@@ -64,6 +65,30 @@ export interface ReconcileResultDto {
   serverNow: string;
 }
 
+export interface ScanEvidenceRecord {
+  scanId: string;
+  serverTraceId: string | null;
+  eventId: string;
+  ticketId: string | null;
+  operation: AttendanceOperation;
+  displayedOperation: string | null;
+  outcome: ScanOutcome | null;
+  displayedOutcome: string | null;
+  reason: ScanReason | null;
+  state: AttendanceState | null;
+  recordedAt: string | null;
+  recordedTimeDisplayed: string | null;
+  checkedInAt: string | null;
+  checkedOutAt: string | null;
+  t0Ms: number;
+  t1Ms: number | null;
+  elapsedMsRaw: number | null;
+  t0Iso: string;
+  t1Iso: string | null;
+  networkOutcome: ScanNetworkOutcome;
+  errorMessage: string | null;
+}
+
 export class AttendanceApiError extends Error {
   readonly status: number;
   readonly code?: string;
@@ -80,6 +105,22 @@ export class AttendanceApiError extends Error {
     this.code = code;
     this.fieldErrors = fieldErrors;
   }
+}
+
+export function formatAttendanceForbiddenMessage(
+  error: AttendanceApiError,
+  context: "events" | "event" | "scan" | "reconcile",
+): string {
+  const raw = error.message.trim();
+  const isGenericGuardMessage =
+    raw.length === 0 || /^forbidden$/i.test(raw) || /^forbidden resource$/i.test(raw);
+  if (error.status === 403 && isGenericGuardMessage) {
+    if (context === "events") {
+      return "Tài khoản hiện tại không có quyền Người soát vé (Checker) hoặc phiên không hợp lệ.";
+    }
+    return "Bạn không có quyền soát vé hiện hành cho sự kiện này. Vui lòng chọn lại sự kiện được giao.";
+  }
+  return raw || "Bạn không có quyền thực hiện thao tác này.";
 }
 
 async function parseError(response: Response): Promise<AttendanceApiError> {
@@ -192,6 +233,19 @@ export function formatVietnamTimestamp(iso: string): string {
   }).format(date);
 }
 
+/**
+ * Formats an ISO-8601 instant into an explicit `+07:00` ISO-8601 timestamp
+ * (`YYYY-MM-DDTHH:mm:ss.SSS+07:00`) compatible with `scripts/score-f07-nfr01.mjs`.
+ */
+export function formatVietnamIsoOffset(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  const shifted = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  return `${shifted.toISOString().slice(0, 23)}+07:00`;
+}
+
 export const operationLabels: Record<AttendanceOperation, string> = {
   CHECK_IN: "Check-in",
   CHECK_OUT: "Check-out",
@@ -199,7 +253,7 @@ export const operationLabels: Record<AttendanceOperation, string> = {
 
 export const outcomeLabels: Record<ScanOutcome, string> = {
   VALID: "Hợp lệ",
-  ALREADY_USED: "Đã sử dụng",
+  ALREADY_USED: "Đã dùng",
   INVALID: "Không hợp lệ",
 };
 
