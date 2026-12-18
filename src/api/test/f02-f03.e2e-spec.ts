@@ -226,6 +226,25 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
     await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
   }
 
+  async function waitForBlockedByHolder(holderPid: number): Promise<number[]> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const rows = await prisma.$queryRaw<{ pid: number }[]>`
+        SELECT pid
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND pid <> pg_backend_pid()
+          AND wait_event_type = 'Lock'
+          AND ${holderPid} = ANY(pg_blocking_pids(pid))
+      `;
+      if (rows.length > 0) {
+        return rows.map((r) => r.pid);
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return [];
+  }
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [AppModule],
@@ -1754,25 +1773,6 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       { role: Role.APPROVER, scopeType: ScopeType.APPROVAL_UNIT, scopeId: 'org_unit_a' },
     ]);
 
-    async function waitForBlockedByHolder(holderPid: number): Promise<number[]> {
-      const deadline = Date.now() + 5_000;
-      while (Date.now() < deadline) {
-        const rows = await prisma.$queryRaw<{ pid: number }[]>`
-          SELECT pid
-          FROM pg_stat_activity
-          WHERE datname = current_database()
-            AND pid <> pg_backend_pid()
-            AND wait_event_type = 'Lock'
-            AND ${holderPid} = ANY(pg_blocking_pids(pid))
-        `;
-        if (rows.length > 0) {
-          return rows.map((r) => r.pid);
-        }
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      return [];
-    }
-
     try {
       const org1Cookie = await signIn('usr_organiser_club_a');
       const org2Cookie = await signIn(orgA2.code);
@@ -2492,6 +2492,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       // Hold FOR UPDATE on the Club, start updateDraft so it blocks on FOR SHARE, commit DISABLED, then verify 403.
       const holdAcquired = deferred();
       const releaseHold = deferred();
+      let deactivateHolderPid: number | null = null;
       const deactivateTx = prisma.$transaction(async (tx) => {
         await tx.$queryRaw`
           SELECT id FROM organisations WHERE id = ${clubId} FOR UPDATE
@@ -2499,42 +2500,39 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         const pidRows = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid
         `;
+        deactivateHolderPid = pidRows[0]?.pid ?? null;
         holdAcquired.resolve();
         await releaseHold.promise;
         await tx.organisation.update({
           where: { id: clubId },
           data: { status: OrganisationStatus.DISABLED },
         });
-        return pidRows[0]?.pid ?? null;
+        return deactivateHolderPid;
       });
 
-      await holdAcquired.promise;
-      const blockedPatchReq = api()
-        .patch(`/api/proposals/${draftId}`)
-        .set('Origin', WEB_ORIGIN)
-        .set('Cookie', orgCookie)
-        .send({ location: 'Should Be Rejected After Deactivation' })
-        .then((res) => res);
+      let waiters: number[] = [];
+      let blockedPatchReq: Promise<request.Response>;
+      try {
+        await holdAcquired.promise;
+        expect(deactivateHolderPid).toBeTypeOf('number');
+        blockedPatchReq = api()
+          .patch(`/api/proposals/${draftId}`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', orgCookie)
+          .send({ location: 'Should Be Rejected After Deactivation' })
+          .then((res) => res);
 
-      // Wait until the PATCH backend session genuinely blocks on the Club FOR UPDATE lock.
-      let sawBlockingWait = false;
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        const waiters = await prisma.$queryRaw<{ waiting_pid: number }[]>`
-          SELECT pid AS waiting_pid
-          FROM pg_stat_activity
-          WHERE datname = current_database()
-            AND cardinality(pg_blocking_pids(pid)) > 0
-        `;
-        if (waiters.length > 0) {
-          sawBlockingWait = true;
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 25));
+        // Wait until the PATCH backend session genuinely blocks on this deactivation lock holder.
+        waiters = await waitForBlockedByHolder(deactivateHolderPid!);
+      } catch (err) {
+        releaseHold.resolve();
+        await deactivateTx.catch(() => undefined);
+        throw err;
       }
       releaseHold.resolve();
 
       const [, deniedPatchRes] = await Promise.all([deactivateTx, blockedPatchReq]);
-      expect(sawBlockingWait).toBe(true);
+      expect(waiters.length).toBe(1);
       expect(deniedPatchRes.status).toBe(403);
 
       const persistedAfterDeniedPatch = await prisma.event.findUniqueOrThrow({
