@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { authHref, authReturnTarget } from "../../../../_unievent/auth-links";
 import {
   TicketTypeApiError,
   createOrganiserTicketType,
@@ -225,7 +226,14 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
       <section className="panel signed-out">
         <h2>Cần đăng nhập để cấu hình loại vé</h2>
         <p>Vui lòng đăng nhập bằng tài khoản người tổ chức của CLB quản lý sự kiện.</p>
-        <Link href="/dev-login">Đi tới trang đăng nhập</Link>
+        <Link
+          href={authHref(
+            "/login",
+            authReturnTarget(`/organiser/events/${eventId}/ticket-types`),
+          )}
+        >
+          Đi tới trang đăng nhập
+        </Link>
       </section>
     );
   }
