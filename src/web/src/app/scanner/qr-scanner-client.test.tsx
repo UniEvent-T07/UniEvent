@@ -76,13 +76,17 @@ describe("QrScannerClient (SC-F07-01)", () => {
 
     const banner = await screen.findByTestId("scan-result-banner");
     expect(banner.getAttribute("data-outcome")).toBe("VALID");
+    expect(banner.getAttribute("data-operation")).toBe("CHECK_IN");
     expect(banner.textContent).toContain("Hợp lệ · Check-in");
     expect(banner.textContent).toContain("Đã ghi nhận check-in thành công.");
     expect(banner.textContent).toContain("trc_test_1");
     await waitFor(() => {
-      expect(screen.getByTestId("scan-correlation-meta").textContent).toContain(
-        "ms",
-      );
+      const meta = screen.getByTestId("scan-correlation-meta").textContent ?? "";
+      expect(meta).toContain("ms");
+      expect(meta).toContain("t0=");
+      expect(meta).toContain("t1=");
+      expect(Number(banner.getAttribute("data-t0-ms"))).toBeGreaterThanOrEqual(0);
+      expect(Number(banner.getAttribute("data-t1-ms"))).toBeGreaterThanOrEqual(0);
     });
   });
 

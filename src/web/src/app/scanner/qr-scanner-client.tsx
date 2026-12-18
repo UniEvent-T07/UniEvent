@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { authHref } from "../_unievent/auth-links";
 import {
   AttendanceApiError,
   attendanceStateLabels,
@@ -24,7 +26,11 @@ type BarcodeDetectorCtor = new (options: { formats: string[] }) => {
 
 interface MeasuredScanEntry {
   result: ScanResultDto;
-  elapsedMs: number | null;
+  t0Ms: number;
+  t1Ms: number | null;
+  t0Iso: string;
+  t1Iso: string | null;
+  elapsedMsRaw: number | null;
 }
 
 interface PendingReconcileState {
@@ -185,6 +191,7 @@ export default function QrScannerClient({
     useState<ReconcileResultDto | null>(null);
   const [reconciling, setReconciling] = useState<boolean>(false);
   const [authorityError, setAuthorityError] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -278,10 +285,12 @@ export default function QrScannerClient({
       }
 
       const scanId = createScanId();
-      const t0 = performance.now();
+      const t0Ms = performance.now();
+      const t0Iso = new Date().toISOString();
       setBusy(true);
       setAuthorityError(null);
       setReconcileResult(null);
+      setCopyStatus(null);
 
       try {
         const result = await submitTicketScan(selectedEventId, {
@@ -290,14 +299,30 @@ export default function QrScannerClient({
           scanId,
         });
 
-        const initialEntry: MeasuredScanEntry = { result, elapsedMs: null };
+        const initialEntry: MeasuredScanEntry = {
+          result,
+          t0Ms,
+          t1Ms: null,
+          t0Iso,
+          t1Iso: null,
+          elapsedMsRaw: null,
+        };
         setLatestScan(initialEntry);
         setRecentScans((prev) => [initialEntry, ...prev].slice(0, 15));
 
         await waitForNextPaint();
-        const elapsedMs = Math.max(0, Math.round(performance.now() - t0));
+        const t1Ms = performance.now();
+        const t1Iso = new Date().toISOString();
+        const elapsedMsRaw = Math.max(0, t1Ms - t0Ms);
 
-        const measuredEntry: MeasuredScanEntry = { result, elapsedMs };
+        const measuredEntry: MeasuredScanEntry = {
+          result,
+          t0Ms,
+          t1Ms,
+          t0Iso,
+          t1Iso,
+          elapsedMsRaw,
+        };
         setLatestScan((prev) =>
           prev?.result.scanId === result.scanId ? measuredEntry : prev,
         );
@@ -415,6 +440,12 @@ export default function QrScannerClient({
   }
 
   if (loader.status === "unauthenticated" || loader.status === "forbidden" || loader.status === "error") {
+    const loginPath = authHref(
+      "/login",
+      initialEventId
+        ? `/scanner?eventId=${encodeURIComponent(initialEventId)}`
+        : "/scanner",
+    );
     return (
       <section className="stack" data-screen="SC-F07-01">
         <div>
@@ -425,9 +456,47 @@ export default function QrScannerClient({
           <div className="feedback error" role="alert">
             <p>{loader.message}</p>
           </div>
+          {loader.status === "unauthenticated" && (
+            <p>
+              <Link href={loginPath}>Đi tới trang đăng nhập</Link>
+            </p>
+          )}
         </div>
       </section>
     );
+  }
+
+  async function handleCopyEvidenceJson() {
+    if (recentScans.length === 0 || !navigator.clipboard?.writeText) {
+      setCopyStatus("Trình duyệt không hỗ trợ sao chép tự động vào clipboard.");
+      return;
+    }
+    const payload = recentScans.map((entry) => ({
+      scanId: entry.result.scanId,
+      serverTraceId: entry.result.serverTraceId,
+      eventId: entry.result.eventId,
+      ticketId: entry.result.ticketId,
+      operation: entry.result.operation,
+      displayedOperation: operationLabels[entry.result.operation],
+      outcome: entry.result.outcome,
+      displayedOutcome: outcomeLabels[entry.result.outcome],
+      reason: entry.result.reason,
+      state: entry.result.state,
+      recordedAt: entry.result.recordedAt,
+      checkedInAt: entry.result.checkedInAt,
+      checkedOutAt: entry.result.checkedOutAt,
+      t0Ms: entry.t0Ms,
+      t1Ms: entry.t1Ms,
+      elapsedMsRaw: entry.elapsedMsRaw,
+      t0Iso: entry.t0Iso,
+      t1Iso: entry.t1Iso,
+    }));
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      setCopyStatus(`Đã sao chép bằng chứng JSON cho ${payload.length} lượt quét gần đây.`);
+    } catch {
+      setCopyStatus("Không thể sao chép vào clipboard. Vui lòng thử lại.");
+    }
   }
 
   const assignedEvents = loader.events;
@@ -640,9 +709,18 @@ export default function QrScannerClient({
               }
               role="status"
               data-testid="scan-result-banner"
+              data-operation={latestScan.result.operation}
               data-outcome={latestScan.result.outcome}
               data-scan-id={latestScan.result.scanId}
               data-server-trace-id={latestScan.result.serverTraceId}
+              data-recorded-at={latestScan.result.recordedAt ?? ""}
+              data-t0-ms={String(latestScan.t0Ms)}
+              data-t1-ms={latestScan.t1Ms !== null ? String(latestScan.t1Ms) : ""}
+              data-elapsed-ms-raw={
+                latestScan.elapsedMsRaw !== null
+                  ? String(latestScan.elapsedMsRaw)
+                  : ""
+              }
             >
               <strong>
                 {outcomeLabels[latestScan.result.outcome]} ·{" "}
@@ -666,10 +744,13 @@ export default function QrScannerClient({
                     · Vé: <code>{latestScan.result.ticketId}</code>
                   </>
                 )}
-                {latestScan.elapsedMs !== null && (
+                {latestScan.elapsedMsRaw !== null && latestScan.t1Ms !== null && (
                   <>
                     {" "}
-                    · Độ trễ hiển thị: <strong>{latestScan.elapsedMs} ms</strong>
+                    · Độ trễ hiển thị:{" "}
+                    <strong>{latestScan.elapsedMsRaw.toFixed(2)} ms</strong> (t0=
+                    <code>{latestScan.t0Ms.toFixed(2)}</code>, t1=
+                    <code>{latestScan.t1Ms.toFixed(2)}</code>)
                   </>
                 )}
               </small>
@@ -708,16 +789,26 @@ export default function QrScannerClient({
 
           {recentScans.length > 0 && (
             <div className="stack">
-              <h2>Lịch sử quét gần đây</h2>
+              <div className="list-heading">
+                <h2>Lịch sử quét gần đây</h2>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void handleCopyEvidenceJson()}
+                >
+                  Sao chép bằng chứng JSON (NFR-01)
+                </button>
+              </div>
+              {copyStatus && <small role="status">{copyStatus}</small>}
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Mã quét</th>
+                      <th>Mã quét / Trace</th>
                       <th>Thao tác</th>
                       <th>Kết quả</th>
                       <th>Thời điểm (+07:00)</th>
-                      <th>Độ trễ</th>
+                      <th>t0 / t1 / Độ trễ (ms)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -725,6 +816,10 @@ export default function QrScannerClient({
                       <tr key={entry.result.scanId}>
                         <td>
                           <code>{entry.result.scanId}</code>
+                          <br />
+                          <small>
+                            <code>{entry.result.serverTraceId}</code>
+                          </small>
                         </td>
                         <td>{operationLabels[entry.result.operation]}</td>
                         <td>
@@ -746,9 +841,18 @@ export default function QrScannerClient({
                             : "—"}
                         </td>
                         <td>
-                          {entry.elapsedMs !== null
-                            ? `${entry.elapsedMs} ms`
-                            : "…"}
+                          {entry.elapsedMsRaw !== null && entry.t1Ms !== null ? (
+                            <>
+                              <strong>{entry.elapsedMsRaw.toFixed(2)} ms</strong>
+                              <br />
+                              <small>
+                                t0={entry.t0Ms.toFixed(2)} · t1=
+                                {entry.t1Ms.toFixed(2)}
+                              </small>
+                            </>
+                          ) : (
+                            "…"
+                          )}
                         </td>
                       </tr>
                     ))}

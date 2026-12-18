@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
@@ -71,12 +72,40 @@ export interface ReconcileResultDto {
 
 @Injectable()
 export class AttendanceService {
+  private readonly logger = new Logger(AttendanceService.name);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(ClockService) private readonly clock: ClockService,
     @Optional() @Inject(TX_HOOK) private readonly txHook?: TxHook,
   ) {}
+
+  /**
+   * Structured server-side scan trace log for independent correlation with client
+   * `scanId` / `serverTraceId` and `AttendanceRecord` snapshots (TC-F07-14 / NFR-01).
+   * Intentionally logs zero PII and zero QR secrets/raw tokens (NFR-09).
+   */
+  private emitScanTraceLog(checkerUserId: string, result: ScanResultDto): void {
+    this.logger.log(
+      JSON.stringify({
+        event: 'f07.scan.completed',
+        checkerUserId,
+        scanId: result.scanId,
+        serverTraceId: result.serverTraceId,
+        eventId: result.eventId,
+        ticketId: result.ticketId,
+        operation: result.operation,
+        outcome: result.outcome,
+        reason: result.reason,
+        state: result.state,
+        recordedAt: result.recordedAt,
+        checkedInAt: result.checkedInAt,
+        checkedOutAt: result.checkedOutAt,
+        serverNow: result.serverNow,
+      }),
+    );
+  }
 
   private resolveQrSecret(): string {
     const dedicated = this.config.get<string>('TICKET_QR_SECRET')?.trim();
@@ -274,7 +303,7 @@ export class AttendanceService {
     // DT-F07-01 R2: verify HMAC-SHA256 QR signature (TC-F07-07)
     const claims = verifyF07TicketQrToken(qrPayload, this.resolveQrSecret());
     if (!claims) {
-      return {
+      const invalidSignatureResult: ScanResultDto = {
         scanId,
         serverTraceId,
         eventId,
@@ -288,9 +317,12 @@ export class AttendanceService {
         checkedOutAt: null,
         serverNow: this.clock.now().toISOString(),
       };
+      this.emitScanTraceLog(user.id, invalidSignatureResult);
+      return invalidSignatureResult;
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const result: ScanResultDto = await this.prisma.$transaction(
+      async (tx): Promise<ScanResultDto> => {
       // Lock the parent Ticket row so two concurrent check-ins on a fresh ticket with NO
       // AttendanceRecord row yet serialize cleanly without hitting attendance_records_pkey.
       const lockedTicket = await tx.$queryRaw<{ id: string }[]>`
@@ -428,6 +460,9 @@ export class AttendanceService {
         serverNow: now.toISOString(),
       };
     });
+
+    this.emitScanTraceLog(user.id, result);
+    return result;
   }
 
   /**
