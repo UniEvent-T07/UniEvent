@@ -116,7 +116,11 @@ export class AttendanceService {
         scopeType: ScopeType.EVENT,
         scopeId: eventId,
         revokedAt: null,
-        user: { status: UserStatus.ACTIVE },
+        user: {
+          status: UserStatus.ACTIVE,
+          emailVerifiedAt: { not: null },
+          demoSlot: null,
+        },
       },
       select: { id: true },
     });
@@ -192,7 +196,11 @@ export class AttendanceService {
         scopeType: ScopeType.EVENT,
         scopeId: { not: null },
         revokedAt: null,
-        user: { status: UserStatus.ACTIVE },
+        user: {
+          status: UserStatus.ACTIVE,
+          emailVerifiedAt: { not: null },
+          demoSlot: null,
+        },
       },
       select: { scopeId: true },
     });
