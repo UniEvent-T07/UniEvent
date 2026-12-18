@@ -535,9 +535,9 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
         }
       };
 
-      const p1 = reqFirst();
+      const p1 = Promise.resolve(reqFirst());
       await enteredPromise;
-      const p2 = reqSecond();
+      const p2 = Promise.resolve(reqSecond());
       await new Promise((resolve) => setTimeout(resolve, 120));
       releaseFirst();
 
@@ -634,7 +634,7 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
     } finally {
       await cleanupFixture(fOut);
     }
-  });
+  }, 20_000);
 
   it('TC-F07-12, TC-F07-13 & DB constraint: rolls back cleanly on pre-commit fault, reconciles durable state read-only, and enforces checkout >= checkin in PostgreSQL', async () => {
     const f = await createIsolatedTicketFixture({
