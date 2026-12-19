@@ -9,6 +9,11 @@ export type ReceiptBr20CommitState =
   | 'IN_FLIGHT_UNVERIFIED'
   | 'PENDING_COMMIT_TIME_EVIDENCE';
 
+export interface PendingCommitEvidenceExceptionLike {
+  dedupKey?: string | null;
+  evidence?: Prisma.JsonValue | null;
+}
+
 /**
  * Classifies a confirming PaymentReceipt's stored BR-20 evidence strictly from persisted data
  * (never from a wall-clock read taken before a query):
@@ -56,7 +61,7 @@ export function classifyConfirmingReceiptCommitEvidence(
  * Only confirming receipts with durable `BEFORE_EXPIRY` proof (or explicit legacy/seed fixtures
  * without live IPN `rule`/`br20Evidence`) count toward Gross Confirmed Revenue.
  * Both `IN_FLIGHT_UNVERIFIED` and `PENDING_COMMIT_TIME_EVIDENCE` are ALWAYS excluded (0 VND),
- * independent of query timing across `expires_at`.
+ * independent of query timing across `expires_at` or subsequent External Refund resolution.
  */
 export function isReceiptEligibleForConfirmedGross(
   evidence: Prisma.JsonValue | null | undefined,
@@ -68,24 +73,107 @@ export function isReceiptEligibleForConfirmedGross(
 }
 
 /**
+ * Returns true if any OPEN PaymentException on a Reservation represents a BR-20
+ * `R11_PENDING_COMMIT_TIME_EVIDENCE` reconciliation hold (including pre-commit TX-A rollbacks
+ * that kept `Reservation.status = HOLDING` while `now < expires_at`).
+ */
+export function hasOpenPendingCommitEvidenceException(
+  openExceptions: readonly PendingCommitEvidenceExceptionLike[] | undefined,
+): boolean {
+  if (!openExceptions || openExceptions.length === 0) return false;
+  return openExceptions.some((ex) => {
+    if (typeof ex.dedupKey === 'string' && ex.dedupKey.startsWith('br20-pending:')) {
+      return true;
+    }
+    if (ex.evidence && typeof ex.evidence === 'object' && !Array.isArray(ex.evidence)) {
+      const ev = ex.evidence as Record<string, unknown>;
+      if (ev.rule === 'R11_PENDING_COMMIT_TIME_EVIDENCE') {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+/**
+ * Shared F05 / F06 refund-released predicate:
+ * True when an unissued paid `CONFIRMED` Reservation has had its selected Confirming Receipt
+ * externally refunded and/or its Allocation released (covers both verified `res_confirmed_refunded`
+ * and post-commit BR-20 stall orders resolved via full External Refund).
+ */
+export function isReservationRefundReleased(reservation: {
+  status: ReservationStatus;
+  priceVnd: number;
+  hasAllocation: boolean;
+  hasTicket?: boolean;
+  confirmingPaymentReceipt?: {
+    externalRefund?: { id: string } | null;
+  } | null;
+}): boolean {
+  if (reservation.hasTicket) return false;
+  if (reservation.status !== ReservationStatus.CONFIRMED || reservation.priceVnd <= 0) {
+    return false;
+  }
+  return (
+    !reservation.hasAllocation ||
+    Boolean(reservation.confirmingPaymentReceipt?.externalRefund)
+  );
+}
+
+/**
  * Shared F05 / F06 seam predicate:
- * True when a persisted `CONFIRMED` paid Reservation is linked to a confirming receipt whose
- * timely pre-expiry commit is NOT yet proven (so F05/My Tickets must surface `PENDING_COMMIT_EVIDENCE`
- * rather than confirming payment or promising Ticket issuance).
+ * True when a paid Reservation is actively awaiting BR-20 commit-time reconciliation and has NOT
+ * already been resolved by a committed External Refund:
+ * 1. Post-commit stall: persisted `CONFIRMED` with an unverified / `PENDING_COMMIT_TIME_EVIDENCE`
+ *    confirming receipt (and not yet refunded/released).
+ * 2. Pre-commit rollback: persisted `HOLDING` (even while `now < expires_at`) that already has an
+ *    OPEN `R11_PENDING_COMMIT_TIME_EVIDENCE` PaymentException.
  */
 export function isReservationPendingCommitEvidence(reservation: {
   status: ReservationStatus;
   priceVnd: number;
-  confirmingPaymentReceipt: { evidence: Prisma.JsonValue | null } | null;
+  hasAllocation?: boolean;
+  hasTicket?: boolean;
+  confirmingPaymentReceipt: {
+    evidence: Prisma.JsonValue | null;
+    externalRefund?: { id: string } | null;
+  } | null;
+  paymentExceptions?: readonly PendingCommitEvidenceExceptionLike[];
 }): boolean {
-  return (
+  if (reservation.priceVnd <= 0 || reservation.hasTicket) {
+    return false;
+  }
+  const hasAllocation = reservation.hasAllocation ?? true;
+  if (
+    isReservationRefundReleased({
+      status: reservation.status,
+      priceVnd: reservation.priceVnd,
+      hasAllocation,
+      hasTicket: reservation.hasTicket,
+      confirmingPaymentReceipt: reservation.confirmingPaymentReceipt,
+    })
+  ) {
+    return false;
+  }
+
+  if (
     reservation.status === ReservationStatus.CONFIRMED &&
-    reservation.priceVnd > 0 &&
     reservation.confirmingPaymentReceipt !== null &&
     !isReceiptEligibleForConfirmedGross(
       reservation.confirmingPaymentReceipt.evidence,
     )
-  );
+  ) {
+    return true;
+  }
+
+  if (
+    reservation.status === ReservationStatus.HOLDING &&
+    hasOpenPendingCommitEvidenceException(reservation.paymentExceptions)
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 export interface GrossRevenueSourceReservation {

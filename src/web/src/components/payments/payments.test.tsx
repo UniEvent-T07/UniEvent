@@ -75,6 +75,48 @@ describe("F06 Web UI components (/my-tickets and /payment-exceptions)", () => {
               },
               ticketType: { id: "tt_locked", name: "Standard" },
             },
+            {
+              id: "res_confirmed_refunded",
+              status: "CONFIRMED",
+              effectiveStatus: "CONFIRMED",
+              isPendingCommitEvidence: false,
+              isRefundReleased: true,
+              priceVnd: 50000,
+              invoiceCode: "invoice_res_confirmed_refunded",
+              createdAt: "2026-12-17T02:40:00.000Z",
+              expiresAt: "2026-12-17T02:55:00.000Z",
+              hasAllocation: false,
+              hasOpenException: false,
+              hasReportedPayment: false,
+              event: {
+                id: "evt_published_paid",
+                title: "Published Paid Event",
+                eventStart: "2026-12-20T02:00:00.000Z",
+                location: "Demo Hall",
+              },
+              ticketType: { id: "tt_locked", name: "Standard" },
+            },
+            {
+              id: "res_pending_br20",
+              status: "HOLDING",
+              effectiveStatus: "PENDING_COMMIT_EVIDENCE",
+              isPendingCommitEvidence: true,
+              isRefundReleased: false,
+              priceVnd: 50000,
+              invoiceCode: "invoice_res_pending_br20",
+              createdAt: "2026-12-17T02:50:00.000Z",
+              expiresAt: "2026-12-17T03:05:00.000Z",
+              hasAllocation: true,
+              hasOpenException: true,
+              hasReportedPayment: false,
+              event: {
+                id: "evt_published_paid",
+                title: "Published Paid Event",
+                eventStart: "2026-12-20T02:00:00.000Z",
+                location: "Demo Hall",
+              },
+              ticketType: { id: "tt_locked", name: "Standard" },
+            },
           ],
         }),
       )
@@ -113,6 +155,12 @@ describe("F06 Web UI components (/my-tickets and /payment-exceptions)", () => {
       "href",
       "/my-tickets/tkt_issued_unchecked",
     );
+    expect(screen.getByText("Đã hoàn tiền ngoài hệ thống")).toBeInTheDocument();
+    expect(screen.getByText("Đã hoàn tiền & giải phóng suất")).toBeInTheDocument();
+    expect(
+      screen.getByText("Chờ đối soát thanh toán (BR-20)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Đã xác nhận, chờ phát vé")).toBeNull();
 
     // Submit reported payment without IPN (TC-F06-13)
     fireEvent.click(screen.getByRole("button", { name: "Báo đã chuyển khoản" }));

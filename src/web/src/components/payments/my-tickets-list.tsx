@@ -272,15 +272,23 @@ export default function MyTicketsList() {
                       <span className="cell-label" aria-hidden="true">Trạng thái</span>
                       <span
                         className={`badge ${
-                          order.effectiveStatus === "EXPIRED" ? "error" : "waiting"
+                          order.isRefundReleased
+                            ? "neutral"
+                            : order.effectiveStatus === "EXPIRED"
+                              ? "error"
+                              : "waiting"
                         }`}
                       >
-                        {RESERVATION_STATUS_LABELS[order.effectiveStatus]}
+                        {order.isRefundReleased
+                          ? "Đã hoàn tiền ngoài hệ thống"
+                          : RESERVATION_STATUS_LABELS[order.effectiveStatus]}
                       </span>
                     </td>
                     <td>
                       <span className="cell-label" aria-hidden="true">Hỗ trợ đối soát</span>
-                      {order.hasReportedPayment ? (
+                      {order.isRefundReleased ? (
+                        <span>Đã hoàn tiền &amp; giải phóng suất</span>
+                      ) : order.hasReportedPayment ? (
                         <span className="badge neutral">Đã báo đối soát</span>
                       ) : order.effectiveStatus === "PENDING_COMMIT_EVIDENCE" ? (
                         <span>Chờ quản trị viên đối soát (BR-20)</span>

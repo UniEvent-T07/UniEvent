@@ -15,7 +15,10 @@ import {
 import type { SessionRequest } from '../auth/session.service.js';
 import { ClockService } from '../events/clock.service.js';
 import { PrismaService } from '../prisma.service.js';
-import { isReservationPendingCommitEvidence } from '../payments/br20-commit-evidence.policy.js';
+import {
+  isReservationPendingCommitEvidence,
+  isReservationRefundReleased,
+} from '../payments/br20-commit-evidence.policy.js';
 import { TicketQrService } from './ticket-qr.service.js';
 
 type SessionUser = NonNullable<SessionRequest['sessionUser']>;
@@ -59,6 +62,7 @@ export interface MyPendingReservationDto {
   status: ReservationStatus;
   effectiveStatus: ReservationStatus | 'PENDING_COMMIT_EVIDENCE';
   isPendingCommitEvidence: boolean;
+  isRefundReleased: boolean;
   priceVnd: number;
   invoiceCode: string | null;
   createdAt: string;
@@ -105,10 +109,15 @@ export class MyTicketsService {
       orderBy: { createdAt: 'desc' },
       include: {
         allocation: { select: { id: true } },
-        confirmingPaymentReceipt: { select: { evidence: true } },
+        confirmingPaymentReceipt: {
+          select: {
+            evidence: true,
+            externalRefund: { select: { id: true } },
+          },
+        },
         paymentExceptions: {
           where: { status: PaymentExceptionStatus.OPEN },
-          select: { id: true, kind: true },
+          select: { id: true, kind: true, dedupKey: true, evidence: true },
         },
         ticket: {
           include: {
@@ -179,7 +188,22 @@ export class MyTicketsService {
             : null,
         });
       } else {
-        const isPendingCommitEvidence = isReservationPendingCommitEvidence(res);
+        const hasAllocation = res.allocation !== null;
+        const isRefundReleased = isReservationRefundReleased({
+          status: res.status,
+          priceVnd: res.priceVnd,
+          hasAllocation,
+          hasTicket: Boolean(res.ticket),
+          confirmingPaymentReceipt: res.confirmingPaymentReceipt,
+        });
+        const isPendingCommitEvidence = isReservationPendingCommitEvidence({
+          status: res.status,
+          priceVnd: res.priceVnd,
+          hasAllocation,
+          hasTicket: Boolean(res.ticket),
+          confirmingPaymentReceipt: res.confirmingPaymentReceipt,
+          paymentExceptions: res.paymentExceptions,
+        });
         const isExpiredNow =
           res.status === ReservationStatus.HOLDING &&
           res.expiresAt !== null &&
@@ -193,11 +217,12 @@ export class MyTicketsService {
               ? ReservationStatus.EXPIRED
               : res.status,
           isPendingCommitEvidence,
+          isRefundReleased,
           priceVnd: res.priceVnd,
           invoiceCode: res.invoiceCode,
           createdAt: res.createdAt.toISOString(),
           expiresAt: res.expiresAt?.toISOString() ?? null,
-          hasAllocation: res.allocation !== null,
+          hasAllocation,
           hasOpenException: res.paymentExceptions.length > 0,
           hasReportedPayment: res.paymentExceptions.some(
             (ex) => ex.kind === PaymentExceptionKind.REPORTED_NO_IPN,

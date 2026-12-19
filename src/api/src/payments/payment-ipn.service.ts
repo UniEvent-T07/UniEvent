@@ -21,6 +21,7 @@ import {
   TicketIssuanceService,
   type PaidIssuanceOutcome,
 } from '../tickets/ticket-issuance.service.js';
+import { hasOpenPendingCommitEvidenceException } from './br20-commit-evidence.policy.js';
 import {
   classifyDtF0601Rule,
   evaluateBr17Checks,
@@ -468,6 +469,10 @@ export class PaymentIpnService {
           include: {
             allocation: { select: { id: true } },
             ticket: { select: { id: true } },
+            paymentExceptions: {
+              where: { status: PaymentExceptionStatus.OPEN },
+              select: { id: true, dedupKey: true, evidence: true },
+            },
           },
         });
 
@@ -585,6 +590,58 @@ export class PaymentIpnService {
                 traceId,
                 existingConfirmingReceiptId:
                   reservation.confirmingPaymentReceiptId,
+                providerReference,
+              },
+            },
+            select: { id: true },
+          });
+
+          return {
+            branch: 'EXTRA_TRANSFER' as const,
+            reservationId: reservation.id,
+            receiptId: receipt.id,
+            exceptionId: exception.id,
+          };
+        }
+
+        // BR-20 safeguard: if a pre-commit rollback already recorded an authenticated payment awaiting
+        // BR-20 commit-time reconciliation while `now < expires_at`, do NOT let a second IPN overwrite
+        // or confirm the HOLDING Reservation; retain it as EXTRA_TRANSFER for reconciliation.
+        if (
+          hasOpenPendingCommitEvidenceException(reservation.paymentExceptions)
+        ) {
+          const receipt = await tx.paymentReceipt.create({
+            data: {
+              reservationId: reservation.id,
+              providerReference,
+              invoiceCode,
+              amountVnd: reservation.priceVnd,
+              currency: 'VND',
+              reconciliationStatus: PaymentReconciliationStatus.MATCHED,
+              receivedAt: ipnReceivedAt,
+              evidence: {
+                rule: 'R10_AFTER_PENDING_BR20',
+                traceId,
+                ipnReceivedAt: ipnReceivedAt.toISOString(),
+                authMode: auth.mode,
+                immutableFields: normalized.immutable,
+              } as unknown as Prisma.InputJsonValue,
+            },
+            select: { id: true },
+          });
+
+          const exception = await tx.paymentException.create({
+            data: {
+              reservationId: reservation.id,
+              paymentReceiptId: receipt.id,
+              kind: PaymentExceptionKind.EXTRA_TRANSFER,
+              status: PaymentExceptionStatus.OPEN,
+              dedupKey: `r10:${providerReference}`,
+              reason:
+                'Additional authenticated transfer received while an earlier payment for this Reservation is awaiting BR-20 commit-time reconciliation.',
+              evidence: {
+                rule: 'R10_AFTER_PENDING_BR20',
+                traceId,
                 providerReference,
               },
             },

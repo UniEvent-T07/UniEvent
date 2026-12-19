@@ -114,6 +114,48 @@ export class TicketIssuanceService {
   }
 
   /**
+   * FR-F06-03 / UC-17 / ADR-003: Initiates and logs confirmation email strictly AFTER
+   * a 0 VND free-ticket transaction has committed. Failure never revokes the committed Ticket.
+   */
+  async dispatchFreeTicketEmailAfterCommit(ticketId: string): Promise<void> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: {
+        reservation: {
+          include: {
+            attendee: {
+              select: { id: true, email: true, displayName: true },
+            },
+            ticketType: {
+              select: {
+                name: true,
+                event: { select: { id: true, title: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!ticket) return;
+
+    const eventId = ticket.reservation.ticketType.event.id;
+    const qrToken = this.qr.sign(ticket.id, eventId);
+    await this.dispatchAndLogTicketEmail({
+      ticketId: ticket.id,
+      reservationId: ticket.reservationId,
+      eventId,
+      eventTitle: ticket.reservation.ticketType.event.title,
+      ticketTypeName: ticket.reservation.ticketType.name,
+      recipientEmail: ticket.reservation.attendee.email,
+      recipientName: ticket.reservation.attendee.displayName,
+      issuedAt: ticket.issuedAt.toISOString(),
+      qrToken,
+      triggeredBy: 'AUTO_ISSUANCE',
+      actorId: null,
+    });
+  }
+
+  /**
    * TX-B: Issues or reuses the single signed Ticket for an eligible CONFIRMED paid Reservation.
    * Serialises on `reservations FOR UPDATE` (shared lock order with F05 expiry, TX-A, and BR-19 refund).
    * Email delivery is initiated strictly AFTER TX-B commits (ADR-003, FR-F06-03).

@@ -19,9 +19,9 @@ import { ClockService } from '../src/events/clock.service.js';
 import { TX_HOOK, type TxHook } from '../src/events/tx-hook.js';
 import { PrismaService } from '../src/prisma.service.js';
 import { computeConfirmedGrossRevenue } from '../src/payments/br20-commit-evidence.policy.js';
+import { MockPaymentAdapter } from '../src/reservations/payment-provider.port.js';
 import { ReservationsService } from '../src/reservations/reservations.service.js';
 import { LocalMailAdapter } from '../src/tickets/mail-adapter.port.js';
-import { TicketIssuanceService } from '../src/tickets/ticket-issuance.service.js';
 import { TicketQrService } from '../src/tickets/ticket-qr.service.js';
 
 const WEB_ORIGIN = 'http://localhost:3000';
@@ -167,8 +167,8 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
   let clock: ControllableClockService;
   let txHook: ControllableTxHook;
   let mail: LocalMailAdapter;
+  let mockPayment: MockPaymentAdapter;
   let reservationsService: ReservationsService;
-  let ticketIssuance: TicketIssuanceService;
   let qrService: TicketQrService;
   const createdEventIds: string[] = [];
 
@@ -196,8 +196,8 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
 
     prisma = app.get(PrismaService);
     mail = app.get(LocalMailAdapter);
+    mockPayment = app.get(MockPaymentAdapter);
     reservationsService = app.get(ReservationsService);
-    ticketIssuance = app.get(TicketIssuanceService);
     qrService = app.get(TicketQrService);
   });
 
@@ -1187,12 +1187,101 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
       }),
     ).toBe(0);
 
+    // Pre-commit rollback while `now < expires_at` (e.g. probe starts at t - 5ms, finishes at t - 2ms,
+    // measuredProbeMs = 3ms -> t - 2 + 3 = t + 1 >= t triggers rollback BEFORE expiry!):
+    // Must keep HOLDING + confirmingPaymentReceiptId=null, surface PENDING_COMMIT_EVIDENCE on F05 & My Tickets,
+    // block prepareCheckout() (409 without invoking payment provider), and block a 2nd IPN from confirming!
+    const attendeeCookie = await signInAs('usr_attendee');
+    clock.setNow(new Date(expiry.getTime() - 5));
+    const preRollBeforeExpiry = await createIsolatedScenario({
+      priceVnd: 50_000,
+      expiresAt: expiry,
+    });
+    txHook.setHandler(async (op) => {
+      if (op === 'txADuringPreCommitCheck') {
+        clock.setNow(new Date(expiry.getTime() - 2)); // still strictly before expires_at!
+      }
+    });
+    const resPreBefore = await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(
+        makeIpnPayload({
+          invoiceCode: preRollBeforeExpiry.invoiceCode,
+          providerRef: `f06-e2e-preroll-before-${randomUUID().slice(0, 8)}`,
+        }),
+      )
+      .expect(200);
+    txHook.setHandler(null);
+    expect(resPreBefore.body.outcome).toBe('PENDING_COMMIT_TIME_EVIDENCE');
+    expect(resPreBefore.body.br20Evidence.rolledBack).toBe(true);
+    expect(resPreBefore.body.ticketId).toBeNull();
+
+    // Still strictly before expires_at (t - 2ms): F05 Order API reports PENDING_COMMIT_EVIDENCE & canCheckout=false
+    const preBeforeOrder = await request(app.getHttpServer())
+      .get(`/api/reservations/${preRollBeforeExpiry.reservation.id}`)
+      .set('Cookie', attendeeCookie)
+      .expect(200);
+    expect(preBeforeOrder.body.status).toBe('PENDING_COMMIT_EVIDENCE');
+    expect(preBeforeOrder.body.persistedStatus).toBe(ReservationStatus.HOLDING);
+    expect(preBeforeOrder.body.isPendingCommitEvidence).toBe(true);
+    expect(preBeforeOrder.body.canCheckout).toBe(false);
+
+    // prepareCheckout MUST be rejected (409) and MUST NOT invoke payment provider!
+    const providerInvocationsBefore = mockPayment.invocationCount;
+    const blockedCheckout = await request(app.getHttpServer())
+      .post(`/api/reservations/${preRollBeforeExpiry.reservation.id}/checkout`)
+      .set('Cookie', attendeeCookie)
+      .set('Origin', WEB_ORIGIN)
+      .expect(409);
+    expect(blockedCheckout.body.code).toBe(
+      'RESERVATION_PENDING_COMMIT_EVIDENCE',
+    );
+    expect(mockPayment.invocationCount).toBe(providerInvocationsBefore);
+
+    // My Tickets API also reports PENDING_COMMIT_EVIDENCE while now < expires_at
+    const myTicketsPreBefore = await request(app.getHttpServer())
+      .get('/api/my-tickets')
+      .set('Cookie', attendeeCookie)
+      .expect(200);
+    const preBeforeEntry = (
+      myTicketsPreBefore.body.pendingReservations as Array<{
+        id: string;
+        effectiveStatus: string;
+        isPendingCommitEvidence: boolean;
+      }>
+    ).find((item) => item.id === preRollBeforeExpiry.reservation.id);
+    expect(preBeforeEntry?.effectiveStatus).toBe('PENDING_COMMIT_EVIDENCE');
+    expect(preBeforeEntry?.isPendingCommitEvidence).toBe(true);
+
+    // A 2nd authenticated IPN arriving while still before expires_at (t - 1ms) MUST NOT overwrite or confirm!
+    clock.setNow(new Date(expiry.getTime() - 1));
+    const secondIpnWhilePending = await request(app.getHttpServer())
+      .post('/api/payments/sepay/ipn')
+      .set('X-Secret-Key', IPN_SECRET)
+      .send(
+        makeIpnPayload({
+          invoiceCode: preRollBeforeExpiry.invoiceCode,
+          providerRef: `f06-e2e-preroll-2nd-${randomUUID().slice(0, 8)}`,
+        }),
+      )
+      .expect(200);
+    expect(secondIpnWhilePending.body.outcome).toBe('EXTRA_TRANSFER_RECORDED');
+    expect(secondIpnWhilePending.body.ticketId).toBeNull();
+    const preBeforeAfterSecond = await prisma.reservation.findUniqueOrThrow({
+      where: { id: preRollBeforeExpiry.reservation.id },
+      include: { ticket: true },
+    });
+    expect(preBeforeAfterSecond.status).toBe(ReservationStatus.HOLDING);
+    expect(preBeforeAfterSecond.confirmingPaymentReceiptId).toBeNull();
+    expect(preBeforeAfterSecond.ticket).toBeNull();
+    expect(await computeEventGross(preRollBeforeExpiry.event.id)).toBe(0);
+
     // Post-commit acknowledgement stall straddling expires_at -> respects Setup v0 write-once trigger,
     // withholds Ticket issuance (ticketId: null), surfaces PENDING_COMMIT_EVIDENCE on F05 order API &
     // My Tickets API (never claiming confirmed payment), excludes unproven receipt from both revenue API
     // and F08 shared source-data gross, retains Allocation while awaiting reconciliation, and releases it
     // cleanly when Admin resolves the OPEN exception with a full External Refund.
-    const attendeeCookie = await signInAs('usr_attendee');
     clock.setNow(new Date(expiry.getTime() - 1));
     const postStall = await createIsolatedScenario({
       priceVnd: 50_000,
@@ -1311,14 +1400,52 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
       .get(`/api/reservations/${postStall.reservation.id}`)
       .set('Cookie', attendeeCookie)
       .expect(200);
+    expect(postStallOrderAfterRefund.body.status).toBe(
+      ReservationStatus.CONFIRMED,
+    );
+    expect(postStallOrderAfterRefund.body.isPendingCommitEvidence).toBe(false);
+    expect(postStallOrderAfterRefund.body.isRefundReleased).toBe(true);
     expect(postStallOrderAfterRefund.body.hasAllocation).toBe(false);
     expect(postStallOrderAfterRefund.body.ticket).toBeNull();
+
+    // My Tickets API also prioritizes committed refund state over pending reconciliation
+    const myTicketsAfterRefund = await request(app.getHttpServer())
+      .get('/api/my-tickets')
+      .set('Cookie', attendeeCookie)
+      .expect(200);
+    const refundedEntry = (
+      myTicketsAfterRefund.body.pendingReservations as Array<{
+        id: string;
+        effectiveStatus: string;
+        isPendingCommitEvidence: boolean;
+        isRefundReleased: boolean;
+      }>
+    ).find((item) => item.id === postStall.reservation.id);
+    expect(refundedEntry?.effectiveStatus).toBe(ReservationStatus.CONFIRMED);
+    expect(refundedEntry?.isPendingCommitEvidence).toBe(false);
+    expect(refundedEntry?.isRefundReleased).toBe(true);
+
     const postStallRevAfterRefund = await request(app.getHttpServer())
       .get(`/api/payment-exceptions/revenue/${postStall.event.id}`)
       .set('Cookie', adminCookie)
       .expect(200);
     expect(postStallRevAfterRefund.body.grossConfirmedRevenueVnd).toBe(0);
     expect(postStallRevAfterRefund.body.confirmingReceiptCount).toBe(0);
+    const f08SourceRowsAfterRefund = await prisma.reservation.findMany({
+      where: {
+        ticketType: { eventId: postStall.event.id },
+        status: { in: [ReservationStatus.CONFIRMED, ReservationStatus.ISSUED] },
+      },
+      include: {
+        confirmingPaymentReceipt: {
+          select: { id: true, amountVnd: true, evidence: true },
+        },
+      },
+    });
+    expect(computeConfirmedGrossRevenue(f08SourceRowsAfterRefund)).toEqual({
+      grossConfirmedRevenueVnd: 0,
+      confirmingReceiptCount: 0,
+    });
   });
 
   it('TC-F06-08: serializes TX-A and real F05 expiry worker on Reservation FOR UPDATE in both commit orders', async () => {
@@ -1558,58 +1685,149 @@ describe('F06 Payment Confirmation, Ticket Issuance & Exceptions (e2e — TC-F06
     expect(resent.body.accepted).toBe(true);
     expect(resent.body.ticketId).toBe(ticketId);
 
-    // TC-F06-10: 0 VND free single-transaction issuance, reuse, and pre-commit rollback
-    const freeScenario = await createIsolatedScenario({
-      priceVnd: 0,
-      holdStatus: ReservationStatus.ISSUED,
-      withAllocation: true,
+    // TC-F06-10 (end-to-end HTTP via POST /api/reservations wired to F06 TicketIssuanceService + post-commit 0 VND email):
+    const freeEventSuffix = randomUUID().slice(0, 8);
+    const freeHttpEvent = await prisma.event.create({
+      data: {
+        clubId: 'org_club_a',
+        approvalUnitId: 'org_unit_a',
+        title: `F06 Free HTTP Event ${freeEventSuffix}`,
+        description: '0 VND HTTP issuance & email E2E',
+        eventStart: new Date(baseTime.getTime() + 48 * 3_600_000),
+        eventEnd: new Date(baseTime.getTime() + 50 * 3_600_000),
+        location: 'Free Hall',
+        capacity: 50,
+        poster: '/fixtures/event-poster.png',
+        status: EventStatus.PUBLISHED,
+      },
     });
-    const freeIssued = await prisma.$transaction(async (tx) => {
-      const firstIssue = await ticketIssuance.issueFreeTicketInTransaction(tx, {
-        reservationId: freeScenario.reservation.id,
-        eventId: freeScenario.event.id,
-        ticketTypeId: freeScenario.ticketType.id,
-        issuedAt: baseTime,
-      });
-      const retryIssue = await ticketIssuance.issueFreeTicketInTransaction(tx, {
-        reservationId: freeScenario.reservation.id,
-        eventId: freeScenario.event.id,
-        ticketTypeId: freeScenario.ticketType.id,
-        issuedAt: baseTime,
-      });
-      expect(retryIssue.id).toBe(firstIssue.id);
-      return firstIssue;
+    const freeHttpTt = await prisma.ticketType.create({
+      data: {
+        eventId: freeHttpEvent.id,
+        name: 'Free Pass',
+        priceVnd: 0,
+        quantity: 3,
+        perAccountLimit: 5,
+        salesStart: new Date(baseTime.getTime() - 3_600_000),
+        salesEnd: new Date(baseTime.getTime() + 24 * 3_600_000),
+      },
     });
-    expect(qrService.verify(freeIssued.qrToken)?.ticketId).toBe(freeIssued.id);
+    await prisma.allocation.createMany({
+      data: Array.from({ length: 3 }, () => ({
+        ticketTypeId: freeHttpTt.id,
+        reservationId: null,
+      })),
+    });
+
+    const dispatchesBeforeFree = mail.getDispatches().length;
+    const freeReqCode = `req-f06-free-http-${freeEventSuffix}`;
+    const freeHttpRes = await request(app.getHttpServer())
+      .post('/api/reservations')
+      .set('Cookie', attendeeCookie)
+      .set('Origin', WEB_ORIGIN)
+      .send({
+        ticketTypeId: freeHttpTt.id,
+        quantity: 1,
+        requestCode: freeReqCode,
+      })
+      .expect(201);
+    expect(freeHttpRes.body.created).toBe(true);
+    expect(freeHttpRes.body.reservation.status).toBe(ReservationStatus.ISSUED);
+    const freeHttpTicketId = freeHttpRes.body.reservation.ticket.id as string;
+    expect(
+      qrService.verify(freeHttpRes.body.reservation.ticket.qrToken as string)
+        ?.ticketId,
+    ).toBe(freeHttpTicketId);
+    expect(mail.getDispatches().length).toBe(dispatchesBeforeFree + 1);
+    expect(
+      await prisma.ticketEmailDispatch.count({
+        where: {
+          ticketId: freeHttpTicketId,
+          status: 'ACCEPTED',
+          triggeredBy: 'AUTO_ISSUANCE',
+        },
+      }),
+    ).toBe(1);
     expect(
       await prisma.paymentReceipt.count({
-        where: { reservationId: freeScenario.reservation.id },
+        where: { reservationId: freeHttpRes.body.reservation.id as string },
       }),
     ).toBe(0);
-    expect(await computeEventGross(freeScenario.event.id)).toBe(0);
+    expect(await computeEventGross(freeHttpEvent.id)).toBe(0);
 
-    // Pre-commit rollback on 0 VND leaves 0 Ticket
-    const freeRollback = await createIsolatedScenario({
-      priceVnd: 0,
-      holdStatus: ReservationStatus.ISSUED,
-      withAllocation: true,
+    // Idempotent retry via POST /api/reservations returns same Reservation & Ticket with NO duplicate email
+    const freeHttpRetry = await request(app.getHttpServer())
+      .post('/api/reservations')
+      .set('Cookie', attendeeCookie)
+      .set('Origin', WEB_ORIGIN)
+      .send({
+        ticketTypeId: freeHttpTt.id,
+        quantity: 1,
+        requestCode: freeReqCode,
+      })
+      .expect(200);
+    expect(freeHttpRetry.body.created).toBe(false);
+    expect(freeHttpRetry.body.reservation.id).toBe(
+      freeHttpRes.body.reservation.id,
+    );
+    expect(freeHttpRetry.body.reservation.ticket.id).toBe(freeHttpTicketId);
+    expect(mail.getDispatches().length).toBe(dispatchesBeforeFree + 1);
+
+    // Pre-commit rollback via POST /api/reservations rolls back Reservation/Allocation/Ticket and sends 0 email
+    txHook.setHandler(async (op) => {
+      if (op === 'beforeFreeCommit') {
+        throw new Error('INJECTED_FREE_HTTP_PRE_COMMIT_ROLLBACK');
+      }
     });
-    await expect(
-      prisma.$transaction(async (tx) => {
-        await ticketIssuance.issueFreeTicketInTransaction(tx, {
-          reservationId: freeRollback.reservation.id,
-          eventId: freeRollback.event.id,
-          ticketTypeId: freeRollback.ticketType.id,
-          issuedAt: baseTime,
-        });
-        throw new Error('INJECTED_FREE_PRE_COMMIT_ROLLBACK');
-      }),
-    ).rejects.toThrow('INJECTED_FREE_PRE_COMMIT_ROLLBACK');
+    const freeRollbackCode = `req-f06-free-rb-${freeEventSuffix}`;
+    await request(app.getHttpServer())
+      .post('/api/reservations')
+      .set('Cookie', attendeeCookie)
+      .set('Origin', WEB_ORIGIN)
+      .send({
+        ticketTypeId: freeHttpTt.id,
+        quantity: 1,
+        requestCode: freeRollbackCode,
+      })
+      .expect(500);
+    txHook.setHandler(null);
     expect(
-      await prisma.ticket.count({
-        where: { reservationId: freeRollback.reservation.id },
+      await prisma.reservation.count({
+        where: { requestCode: freeRollbackCode },
       }),
     ).toBe(0);
+    expect(
+      await prisma.allocation.count({
+        where: { ticketTypeId: freeHttpTt.id, reservationId: null },
+      }),
+    ).toBe(2);
+    expect(mail.getDispatches().length).toBe(dispatchesBeforeFree + 1);
+
+    // Mail failure after 0 VND commit preserves Ticket and logs FAILED dispatch for Admin resend
+    mail.failNext(1, 'FREE_SMTP_DOWN');
+    const freeMailFailRes = await request(app.getHttpServer())
+      .post('/api/reservations')
+      .set('Cookie', attendeeCookie)
+      .set('Origin', WEB_ORIGIN)
+      .send({
+        ticketTypeId: freeHttpTt.id,
+        quantity: 1,
+        requestCode: `req-f06-free-mf-${freeEventSuffix}`,
+      })
+      .expect(201);
+    const freeMailFailTicketId = freeMailFailRes.body.reservation.ticket
+      .id as string;
+    const freeTicketView = await request(app.getHttpServer())
+      .get(`/api/my-tickets/${freeMailFailTicketId}`)
+      .set('Cookie', attendeeCookie)
+      .expect(200);
+    expect(freeTicketView.body.latestEmailDispatch.status).toBe('FAILED');
+    const freeResent = await request(app.getHttpServer())
+      .post(`/api/payment-exceptions/tickets/${freeMailFailTicketId}/resend-email`)
+      .set('Cookie', adminCookie)
+      .set('Origin', WEB_ORIGIN)
+      .expect(200);
+    expect(freeResent.body.accepted).toBe(true);
 
     // TC-F06-13: Payer reports paid without IPN -> OPEN REPORTED_NO_IPN, 0 Receipt/Ticket/Gross; then valid IPN confirms
     const reportScenario = await createIsolatedScenario({ priceVnd: 50_000 });

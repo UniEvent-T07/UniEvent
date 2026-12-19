@@ -19,7 +19,10 @@ import type { SessionRequest } from '../auth/session.service.js';
 import { ClockService } from '../events/clock.service.js';
 import { TX_HOOK, type TxHook } from '../events/tx-hook.js';
 import { PrismaService } from '../prisma.service.js';
-import { isReservationPendingCommitEvidence } from '../payments/br20-commit-evidence.policy.js';
+import {
+  isReservationPendingCommitEvidence,
+  isReservationRefundReleased,
+} from '../payments/br20-commit-evidence.policy.js';
 import {
   PAYMENT_PROVIDER_PORT,
   type PaymentProviderPort,
@@ -43,11 +46,17 @@ type SessionUser = NonNullable<SessionRequest['sessionUser']>;
 
 const reservationDetailInclude = {
   allocation: { select: { id: true } },
-  confirmingPaymentReceipt: { select: { id: true, evidence: true } },
+  confirmingPaymentReceipt: {
+    select: {
+      id: true,
+      evidence: true,
+      externalRefund: { select: { id: true } },
+    },
+  },
   ticket: { select: { id: true, issuedAt: true } },
   paymentExceptions: {
     where: { status: PaymentExceptionStatus.OPEN },
-    select: { id: true, kind: true },
+    select: { id: true, kind: true, dedupKey: true, evidence: true },
   },
   ticketType: {
     select: {
@@ -157,7 +166,22 @@ export class ReservationsService {
 
   private toDto(record: ReservationDetailRecord, now: Date): ReservationResponseDto {
     const hasAllocation = record.allocation !== null;
-    const isPendingCommitEvidence = isReservationPendingCommitEvidence(record);
+    const hasTicket = Boolean(record.ticket);
+    const isRefundReleased = isReservationRefundReleased({
+      status: record.status,
+      priceVnd: record.priceVnd,
+      hasAllocation,
+      hasTicket,
+      confirmingPaymentReceipt: record.confirmingPaymentReceipt,
+    });
+    const isPendingCommitEvidence = isReservationPendingCommitEvidence({
+      status: record.status,
+      priceVnd: record.priceVnd,
+      hasAllocation,
+      hasTicket,
+      confirmingPaymentReceipt: record.confirmingPaymentReceipt,
+      paymentExceptions: record.paymentExceptions,
+    });
     const view = computeAuthoritativeReservationView(
       {
         status: record.status,
@@ -198,7 +222,7 @@ export class ReservationsService {
       serverNow: now.toISOString(),
       remainingSeconds: isPendingCommitEvidence ? 0 : view.remainingSeconds,
       canCheckout: isPendingCommitEvidence ? false : view.canCheckout,
-      isRefundReleased: view.isRefundReleased,
+      isRefundReleased,
       isPendingCommitEvidence,
       hasAllocation,
       hasOpenPaymentException: record.paymentExceptions.length > 0,
@@ -273,7 +297,7 @@ export class ReservationsService {
     if (preExisting) return preExisting;
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         // Serialize concurrent reservations on the same TicketType (NFR-08, BR-14, TC-F05-01).
         const lockedRows = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM ticket_types WHERE id = ${ticketTypeId} FOR UPDATE
@@ -453,6 +477,19 @@ export class ReservationsService {
           reservation: this.toDto(full, now),
         };
       });
+
+      // FR-F06-03 / UC-17 / ADR-003: Dispatch confirmation email strictly AFTER the 0 VND transaction commits.
+      if (
+        result.created &&
+        result.reservation.priceVnd === 0 &&
+        result.reservation.ticket
+      ) {
+        await this.ticketIssuance.dispatchFreeTicketEmailAfterCommit?.(
+          result.reservation.ticket.id,
+        );
+      }
+
+      return result;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         const raced = await this.findExistingByRequestCode(
@@ -533,6 +570,23 @@ export class ReservationsService {
       throw new ConflictException({
         code: 'FREE_RESERVATION_NO_CHECKOUT',
         message: 'Đơn vé miễn phí không sử dụng cổng thanh toán SePay.',
+      });
+    }
+
+    if (
+      isReservationPendingCommitEvidence({
+        status: record.status,
+        priceVnd: record.priceVnd,
+        hasAllocation: record.allocation !== null,
+        hasTicket: Boolean(record.ticket),
+        confirmingPaymentReceipt: record.confirmingPaymentReceipt,
+        paymentExceptions: record.paymentExceptions,
+      })
+    ) {
+      throw new ConflictException({
+        code: 'RESERVATION_PENDING_COMMIT_EVIDENCE',
+        message:
+          'Đơn đặt vé đã có biên nhận thanh toán đang chờ đối soát BR-20 và không thể mở lại cổng thanh toán.',
       });
     }
 

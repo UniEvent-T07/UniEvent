@@ -38,6 +38,12 @@ export interface TicketIssuancePort {
   ): Promise<IssuedTicketSummary>;
 
   buildSignedQrToken(ticketId: string, eventId: string): string;
+
+  /**
+   * FR-F06-03 / ADR-003: Dispatches and logs the confirmation email strictly AFTER the 0 VND
+   * free-ticket transaction commits. Mail errors are logged and never roll back the Ticket.
+   */
+  dispatchFreeTicketEmailAfterCommit?(ticketId: string): Promise<void>;
 }
 
 @Injectable()

@@ -188,3 +188,43 @@ it("BR-20 post-commit stall: shows pending reconciliation state instead of confi
   ).toBeNull();
   expect(screen.queryByText(/Vé QR sẽ hiển thị/)).toBeNull();
 });
+
+it("BR-20 post-commit stall after External Refund: prioritizes refunded state over pending reconciliation", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(
+      Response.json({
+        ...holdingOrder,
+        id: "res_pending_br20_refunded",
+        status: "CONFIRMED",
+        persistedStatus: "CONFIRMED",
+        remainingSeconds: 0,
+        canCheckout: false,
+        isRefundReleased: true,
+        isPendingCommitEvidence: false,
+        hasOpenPaymentException: false,
+        hasAllocation: false,
+        ticket: null,
+      }),
+    ),
+  );
+
+  render(
+    <OrderCheckoutView
+      reservationId="res_pending_br20_refunded"
+      returnHint={null}
+    />,
+  );
+
+  expect(
+    await screen.findByText("Đã hoàn tiền ngoài hệ thống"),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Đơn đã được ghi nhận hoàn tiền ngoài hệ thống và đã giải phóng suất giữ vé/,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText("Chờ đối soát thanh toán (BR-20)")).toBeNull();
+  expect(screen.queryByText("Đã xác nhận thanh toán")).toBeNull();
+  expect(screen.queryByText(/Vé QR sẽ hiển thị/)).toBeNull();
+});

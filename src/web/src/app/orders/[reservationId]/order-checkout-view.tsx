@@ -251,12 +251,16 @@ export default function OrderCheckoutView({
     0,
     order.remainingSeconds - elapsedSeconds,
   );
-  const displayStatus =
-    order.isPendingCommitEvidence || order.status === "PENDING_COMMIT_EVIDENCE"
+  const displayStatus = order.isRefundReleased
+    ? "CONFIRMED"
+    : order.isPendingCommitEvidence || order.status === "PENDING_COMMIT_EVIDENCE"
       ? "PENDING_COMMIT_EVIDENCE"
       : order.status === "HOLDING" && liveRemainingSeconds === 0
         ? "EXPIRED"
         : order.status;
+  const statusBadgeLabel = order.isRefundReleased
+    ? "Đã hoàn tiền ngoài hệ thống"
+    : reservationStatusLabels[displayStatus];
 
   return (
     <div className="ticket-stack" data-screen="SC-F05-02">
@@ -277,7 +281,7 @@ export default function OrderCheckoutView({
             </p>
           </div>
           <span className="status-badge">
-            {reservationStatusLabels[displayStatus]}
+            {statusBadgeLabel}
           </span>
         </div>
 

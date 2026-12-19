@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { TicketIssuanceService } from '../tickets/ticket-issuance.service.js';
+import { TicketsModule } from '../tickets/tickets.module.js';
 import {
   ConfiguredPaymentProvider,
   MockPaymentAdapter,
@@ -13,6 +15,7 @@ import {
 } from './ticket-issuance.port.js';
 
 @Module({
+  imports: [TicketsModule],
   controllers: [ReservationsController],
   providers: [
     MockPaymentAdapter,
@@ -25,7 +28,7 @@ import {
     DefaultFreeTicketIssuanceService,
     {
       provide: TICKET_ISSUANCE_PORT,
-      useExisting: DefaultFreeTicketIssuanceService,
+      useExisting: TicketIssuanceService,
     },
     ReservationsService,
   ],

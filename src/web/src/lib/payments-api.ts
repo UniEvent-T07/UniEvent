@@ -52,6 +52,7 @@ export type MyPendingReservation = {
   status: ReservationStatus;
   effectiveStatus: ReservationEffectiveStatus;
   isPendingCommitEvidence?: boolean;
+  isRefundReleased?: boolean;
   priceVnd: number;
   invoiceCode: string | null;
   createdAt: string;

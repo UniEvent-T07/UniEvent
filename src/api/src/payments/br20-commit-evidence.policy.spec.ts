@@ -7,9 +7,11 @@ import type { TicketIssuanceService } from '../tickets/ticket-issuance.service.j
 import {
   classifyConfirmingReceiptCommitEvidence,
   computeConfirmedGrossRevenue,
+  hasOpenPendingCommitEvidenceException,
   isConfirmedReservationEligibleForGross,
   isReceiptEligibleForConfirmedGross,
   isReservationPendingCommitEvidence,
+  isReservationRefundReleased,
 } from './br20-commit-evidence.policy.js';
 import { PaymentExceptionsService } from './payment-exceptions.service.js';
 
@@ -186,5 +188,48 @@ describe('BR-20 commit-evidence & shared F06/F08 gross revenue policy', () => {
     expect(isReservationPendingCommitEvidence(legacySeed)).toBe(false);
     expect(isReservationPendingCommitEvidence(pendingStall)).toBe(true);
     expect(isReservationPendingCommitEvidence(inFlight)).toBe(true);
+
+    // Pre-commit rollback keeps HOLDING + confirmingPaymentReceipt=null while OPEN br20-pending exception exists
+    const holdingPending = {
+      status: ReservationStatus.HOLDING,
+      priceVnd: 50_000,
+      hasAllocation: true,
+      hasTicket: false,
+      confirmingPaymentReceipt: null,
+      paymentExceptions: [
+        {
+          dedupKey: 'br20-pending:ref-1',
+          evidence: { rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE' },
+        },
+      ],
+    };
+    expect(
+      hasOpenPendingCommitEvidenceException(holdingPending.paymentExceptions),
+    ).toBe(true);
+    expect(isReservationPendingCommitEvidence(holdingPending)).toBe(true);
+
+    // After External Refund resolves a post-commit stall order, refund state takes precedence over pending
+    // while BR-20 gross eligibility remains false (0 VND).
+    const refundedPendingStall = {
+      status: ReservationStatus.CONFIRMED,
+      priceVnd: 50_000,
+      hasAllocation: false,
+      hasTicket: false,
+      confirmingPaymentReceipt: {
+        id: 'rcpt_pending_refunded',
+        amountVnd: 50_000,
+        evidence: {
+          rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+          br20Evidence: { verdict: 'PENDING_COMMIT_TIME_EVIDENCE' },
+        },
+        externalRefund: { id: 'ref_1' },
+      },
+      paymentExceptions: [],
+    };
+    expect(isReservationRefundReleased(refundedPendingStall)).toBe(true);
+    expect(isReservationPendingCommitEvidence(refundedPendingStall)).toBe(false);
+    expect(isConfirmedReservationEligibleForGross(refundedPendingStall)).toBe(
+      false,
+    );
   });
 });
