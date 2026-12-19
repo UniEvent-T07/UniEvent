@@ -18,6 +18,8 @@ import {
 } from '../generated/prisma/client.js';
 import { requireLocalDatabaseUrl } from '../prisma/local-database.js';
 import { AppModule } from '../src/app.module.js';
+import { AdministratorManagementService } from '../src/auth/admin-management.service.js';
+import { ClockService } from '../src/events/clock.service.js';
 import { AuditService } from '../src/audit.service.js';
 import { Authenticated, Roles, Scope } from '../src/auth/authorization.js';
 import { SessionService } from '../src/auth/session.service.js';
@@ -926,6 +928,98 @@ describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2
       }),
     ).toBe(0);
 
+    // The confirming receipt is immutable. Run both transitions in a rollback-only
+    // transaction, including the service queries and audit write.
+    const rollback = new Error('Rollback paid BR-10 fixture');
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const service = new AdministratorManagementService(
+          {
+            $transaction: (work: (client: typeof tx) => Promise<unknown>) =>
+              work(tx),
+          } as unknown as PrismaService,
+          app.get(AuditService),
+          app.get(ClockService),
+        );
+        const actor = {
+          id: admin.id,
+          displayName: 'Administrator',
+          roles: [{ role: Role.ADMINISTRATOR, scopeType: null, scopeId: null }],
+        };
+        // A confirmed payment still needs fulfilment until the allocation is released.
+        const receipt = await tx.paymentReceipt.create({
+          data: {
+            reservationId: resAlloc.id,
+            providerReference: randomUUID(),
+            amountVnd: resAlloc.priceVnd,
+            currency: 'VND',
+          },
+        });
+        await tx.reservation.update({
+          where: { id: resAlloc.id },
+          data: {
+            status: ReservationStatus.CONFIRMED,
+            confirmingPaymentReceiptId: receipt.id,
+          },
+        });
+        await expect(
+          service.deactivateOrganisation(actor, clubAlloc.id),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: {
+            blockers: [
+              expect.objectContaining({ code: 'UNRELEASED_ALLOCATION' }),
+            ],
+          },
+        });
+        await tx.paymentException.create({
+          data: {
+            reservationId: resAlloc.id,
+            paymentReceiptId: receipt.id,
+            kind: PaymentExceptionKind.ISSUANCE_FAILURE,
+            status: PaymentExceptionStatus.RESOLVED,
+            resolvedAt: new Date(now),
+          },
+        });
+        await tx.externalRefund.create({
+          data: {
+            paymentReceiptId: receipt.id,
+            recordedById: admin.id,
+            amountVnd: resAlloc.priceVnd,
+            transferReference: randomUUID(),
+            refundedAt: new Date(now),
+            reason: 'Full refund before issuance',
+            transferEvidence: 'fixture:refund',
+            payerNotificationEvidence: 'fixture:notice',
+          },
+        });
+        await tx.allocation.update({
+          where: { id: alloc.id },
+          data: { reservationId: null },
+        });
+        await expect(
+          service.deactivateOrganisation(actor, clubAlloc.id),
+        ).resolves.toMatchObject({
+          status: OrganisationStatus.DISABLED,
+        });
+        expect(
+          await tx.reservation.findUniqueOrThrow({
+            where: { id: resAlloc.id },
+          }),
+        ).toMatchObject({
+          status: ReservationStatus.CONFIRMED,
+          confirmingPaymentReceiptId: receipt.id,
+        });
+
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+
+    const deactivate = (id: string) =>
+      api()
+        .post(`/api/admin/organisations/${id}/deactivate`)
+        .set('Origin', origin)
+        .set('Cookie', adminCookie);
     // Issued tickets still retain their allocation after the event ends.
     const clubIssued = await createOrg({
       type: OrganisationType.CLUB,
@@ -970,6 +1064,11 @@ describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2
       },
     });
     createdAllocationIds.push(allocIssued.id);
+    // Only a real Ticket proves issuance has completed.
+    const incomplete = await deactivate(clubIssued.id).expect(409);
+    expect(incomplete.body.blockers).toEqual([
+      expect.objectContaining({ code: 'UNRELEASED_ALLOCATION' }),
+    ]);
     const ticketIssued = await prisma.ticket.create({
       data: {
         id: `tkt_f01_103_${randomUUID().slice(0, 8)}`,
@@ -988,17 +1087,42 @@ describe('F01 #103 Admin Management, Accounts, Audit Logs & Public Catalogue (e2
     });
     createdExceptionIds.push(pexResolved.id);
 
-    const issuedBlock = await api()
-      .post(`/api/admin/organisations/${clubIssued.id}/deactivate`)
-      .set('Origin', origin)
-      .set('Cookie', adminCookie)
-      .expect(409);
-    expect(issuedBlock.body.blockers).toEqual([
-      expect.objectContaining({ code: 'UNRELEASED_ALLOCATION' }),
+    // A separate open exception still blocks even with a historical ticket.
+    const openException = await prisma.paymentException.create({
+      data: {
+        reservationId: resIssued.id,
+        kind: PaymentExceptionKind.EXTRA_TRANSFER,
+        status: PaymentExceptionStatus.OPEN,
+      },
+    });
+    createdExceptionIds.push(openException.id);
+    const disputed = await deactivate(clubIssued.id).expect(409);
+    expect(disputed.body.blockers).toEqual([
+      expect.objectContaining({ code: 'UNRESOLVED_PAYMENT_EXCEPTION' }),
     ]);
+    await prisma.paymentException.update({
+      where: { id: openException.id },
+      data: { status: PaymentExceptionStatus.RESOLVED, resolvedAt: new Date() },
+    });
+
+    const issuedResult = await deactivate(clubIssued.id).expect(200);
+    expect(issuedResult.body.status).toBe(OrganisationStatus.DISABLED);
     expect(
-      await prisma.auditLog.count({ where: { targetId: clubIssued.id } }),
-    ).toBe(0);
+      await prisma.auditLog.count({
+        where: {
+          actorId: admin.id,
+          targetId: clubIssued.id,
+          action: 'ORGANISATION_DEACTIVATED',
+          result: 'SUCCESS',
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.reservation.findUniqueOrThrow({
+        where: { id: resIssued.id },
+        include: { ticket: true, allocation: true },
+      }),
+    ).toEqual({ ...resIssued, ticket: ticketIssued, allocation: allocIssued });
 
     const clubClean = await createOrg({
       type: OrganisationType.CLUB,

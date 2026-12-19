@@ -12,6 +12,7 @@ import {
   OrganisationStatus,
   OrganisationType,
   PaymentExceptionStatus,
+  ReservationStatus,
   Prisma,
   Role,
   ScopeType,
@@ -266,6 +267,12 @@ export class AdministratorManagementService {
     const unreleasedAllocations = await client.allocation.count({
       where: {
         reservationId: { not: null },
+        // BR-10: an issued ticket retains its historical allocation for inventory.
+        reservation: {
+          is: {
+            NOT: { status: ReservationStatus.ISSUED, ticket: { isNot: null } },
+          },
+        },
         ticketType: {
           event: orgEventFilter,
         },
