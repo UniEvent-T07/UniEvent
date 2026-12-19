@@ -165,10 +165,10 @@ export function roleLinks(session: Session, sample: boolean) {
   ].filter((link) => link.visible);
 }
 
-export function signInDestination(session: Session) {
+export function signInDestination(session: Session, sample = true) {
   const roles = new Set(session.roles.map(({ role }) => role));
   if (roles.size === 1 && roles.has("ATTENDEE")) return "/";
-  if (roles.size === 1 && roles.has("CHECKER")) return "/workspace/checker";
+  if (roles.size === 1 && roles.has("CHECKER")) return sample ? "/workspace/checker" : "/scanner";
   return "/me";
 }
 
