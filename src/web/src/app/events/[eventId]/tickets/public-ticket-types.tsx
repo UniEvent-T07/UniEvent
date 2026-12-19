@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { authHref, authReturnTarget } from "../../../_unievent/auth-links";
 import {
   ReservationApiError,
   createReservation,
@@ -236,7 +237,14 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
           )}
           {needsSignIn && (
             <p>
-              <Link href="/dev-login">Đi tới trang đăng nhập</Link>
+              <Link
+                href={authHref(
+                  "/login",
+                  authReturnTarget(`/events/${eventId}/tickets`),
+                )}
+              >
+                Đi tới trang đăng nhập
+              </Link>
             </p>
           )}
           <div className="form-actions">

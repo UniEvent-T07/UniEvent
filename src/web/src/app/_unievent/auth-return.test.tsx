@@ -63,11 +63,31 @@ it("preserves the checker assignment event through Microsoft login after a 401",
 });
 
 it.each([
+  "/organiser/events/evt_published_paid/ticket-types",
+  "/events/evt_published_paid/tickets",
+  "/orders/res_holding_fresh",
+  "/my-tickets",
+  "/my-tickets/tkt_issued_unchecked",
+  "/payment-exceptions",
+  "/payment-exceptions/pex_issuance_failure",
+  "/proposals",
+  "/proposals/evt_draft/edit",
+  "/reviews",
+  "/reviews/evt_submitted",
+  "/scanner",
+  "/scanner?eventId=evt_published_paid",
+])("accepts valid application return path (%s)", (path) => {
+  expect(authReturnTarget(path)).toBe(path);
+});
+
+it.each([
   "//example.com/organiser/events/evt/checkers",
   "/organiser/events/../checkers",
   "/organiser/events/evt%2Fother/checkers",
   "/organiser/events/evt/checkers/extra",
   "/organiser/events/evt/edit",
+  "/orders/../admin",
+  "/events/evt_1/tickets/extra",
 ])("rejects an invalid checker return path (%s)", (path) => {
   expect(authReturnTarget(path)).toBeNull();
 });
