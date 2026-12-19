@@ -160,6 +160,7 @@ enum PaymentExceptionKind {
   MISMATCH
   EXTRA_TRANSFER
   ISSUANCE_FAILURE
+  REPORTED_NO_IPN
 }
 
 enum PaymentExceptionStatus {
@@ -271,6 +272,7 @@ model Reservation {
   confirmingPaymentReceiptId String?            @map("confirming_payment_receipt_id")
   confirmingPaymentReceipt   PaymentReceipt?    @relation("ConfirmingReceipt", fields: [confirmingPaymentReceiptId, id], references: [id, reservationId], onDelete: Restrict, onUpdate: Restrict)
   paymentExceptions          PaymentException[]
+  policyReviews              PolicyReviewRecord[]
   ticket                     Ticket?
 
   @@unique([attendeeId, requestCode])
@@ -306,11 +308,14 @@ model PaymentReceipt {
   receivedAt                DateTime                     @default(now()) @map("received_at") @db.Timestamptz(3)
   confirmedBy               Reservation?                 @relation("ConfirmingReceipt")
   paymentExceptions         PaymentException[]           @relation("ExceptionReceipt")
-  exceptionsWithReservation PaymentException[]          @relation("ExceptionReceiptReservation")
-  externalRefunds           ExternalRefund[]
+  exceptionsWithReservation PaymentException[]           @relation("ExceptionReceiptReservation")
+  externalRefund            ExternalRefund?
+  anomalyEvidences          PaymentAnomalyEvidence[]
+  policyReviews             PolicyReviewRecord[]
 
   @@unique([id, reservationId])
   @@index([reservationId])
+  @@index([invoiceCode])
   @@map("payment_receipts")
 }
 
@@ -323,8 +328,15 @@ model PaymentException {
   receiptWithReservation PaymentReceipt?        @relation("ExceptionReceiptReservation", fields: [paymentReceiptId, reservationId], references: [id, reservationId], onDelete: Restrict, onUpdate: Restrict, map: "payment_exceptions_receipt_reservation_fkey")
   kind                   PaymentExceptionKind
   status                 PaymentExceptionStatus @default(OPEN)
+  reason                 String?
+  evidence               Json?
+  dedupKey               String?                @unique @map("dedup_key")
+  resolutionNote         String?                @map("resolution_note")
+  resolvedById           String?                @map("resolved_by_id")
   createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
   resolvedAt             DateTime?              @map("resolved_at") @db.Timestamptz(3)
+  externalRefund         ExternalRefund?
+  policyReviews          PolicyReviewRecord[]
 
   @@index([status, createdAt])
   @@index([reservationId])
@@ -333,30 +345,96 @@ model PaymentException {
 }
 
 model ExternalRefund {
-  id                        String         @id @default(cuid())
-  paymentReceiptId          String         @map("payment_receipt_id")
-  paymentReceipt            PaymentReceipt @relation(fields: [paymentReceiptId], references: [id], onDelete: Restrict)
-  recordedById              String         @map("recorded_by_id")
-  recordedBy                User           @relation(fields: [recordedById], references: [id], onDelete: Restrict)
-  transferReference         String         @unique @map("transfer_reference")
-  amountVnd                 Int            @map("amount_vnd")
-  refundedAt                DateTime       @map("refunded_at") @db.Timestamptz(3)
+  id                        String            @id @default(cuid())
+  paymentReceiptId          String            @unique @map("payment_receipt_id")
+  paymentReceipt            PaymentReceipt    @relation(fields: [paymentReceiptId], references: [id], onDelete: Restrict)
+  paymentExceptionId        String?           @unique @map("payment_exception_id")
+  paymentException          PaymentException? @relation(fields: [paymentExceptionId], references: [id], onDelete: Restrict)
+  recordedById              String            @map("recorded_by_id")
+  recordedBy                User              @relation(fields: [recordedById], references: [id], onDelete: Restrict)
+  transferReference         String            @unique @map("transfer_reference")
+  transferEvidenceHash      String?           @unique @map("transfer_evidence_hash")
+  amountVnd                 Int               @map("amount_vnd")
+  refundedAt                DateTime          @map("refunded_at") @db.Timestamptz(3)
   reason                    String
-  transferEvidence          String         @map("transfer_evidence")
-  payerNotificationEvidence String         @map("payer_notification_evidence")
+  transferEvidence          String            @map("transfer_evidence")
+  payerNotificationEvidence String            @map("payer_notification_evidence")
 
-  @@index([paymentReceiptId])
   @@map("external_refunds")
 }
 
+model PaymentAnomalyEvidence {
+  id                String          @id @default(cuid())
+  kind              String
+  dedupKey          String          @unique @map("dedup_key")
+  providerReference String?         @map("provider_reference")
+  invoiceCode       String?         @map("invoice_code")
+  reservationId     String?         @map("reservation_id")
+  existingReceiptId String?         @map("existing_receipt_id")
+  existingReceipt   PaymentReceipt? @relation(fields: [existingReceiptId], references: [id], onDelete: Restrict)
+  status            String          @default("OPEN")
+  reason            String
+  evidence          Json
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([providerReference])
+  @@index([invoiceCode])
+  @@map("payment_anomaly_evidences")
+}
+
+model PolicyReviewRecord {
+  id                        String            @id @default(cuid())
+  paymentReceiptId          String?           @map("payment_receipt_id")
+  paymentReceipt            PaymentReceipt?   @relation(fields: [paymentReceiptId], references: [id], onDelete: Restrict)
+  paymentExceptionId        String?           @map("payment_exception_id")
+  paymentException          PaymentException? @relation(fields: [paymentExceptionId], references: [id], onDelete: Restrict)
+  reservationId             String?           @map("reservation_id")
+  reservation               Reservation?      @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  ticketId                  String?           @map("ticket_id")
+  ticket                    Ticket?           @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  recordedById              String            @map("recorded_by_id")
+  policyStatus              String            @default("PENDING") @map("policy_status")
+  reasonCode                String            @map("reason_code")
+  amountVnd                 Int               @map("amount_vnd")
+  transferReference         String            @map("transfer_reference")
+  refundedAt                DateTime          @map("refunded_at") @db.Timestamptz(3)
+  reason                    String
+  transferEvidence          String            @map("transfer_evidence")
+  payerNotificationEvidence String            @map("payer_notification_evidence")
+  createdAt                 DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([policyStatus, createdAt])
+  @@index([paymentReceiptId])
+  @@index([ticketId])
+  @@map("policy_review_records")
+}
+
 model Ticket {
-  id            String            @id @default(cuid())
-  reservationId String            @unique @map("reservation_id")
-  reservation   Reservation       @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  issuedAt      DateTime          @default(now()) @map("issued_at") @db.Timestamptz(3)
-  attendance    AttendanceRecord?
+  id             String                @id @default(cuid())
+  reservationId  String                @unique @map("reservation_id")
+  reservation    Reservation           @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  issuedAt       DateTime              @default(now()) @map("issued_at") @db.Timestamptz(3)
+  attendance     AttendanceRecord?
+  emailDispatches TicketEmailDispatch[]
+  policyReviews  PolicyReviewRecord[]
 
   @@map("tickets")
+}
+
+model TicketEmailDispatch {
+  id             String   @id @default(cuid())
+  ticketId       String   @map("ticket_id")
+  ticket         Ticket   @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  recipientEmail String   @map("recipient_email")
+  triggeredBy    String   @map("triggered_by")
+  actorId        String?  @map("actor_id")
+  status         String
+  errorCode      String?  @map("error_code")
+  initiatedAt    DateTime @default(now()) @map("initiated_at") @db.Timestamptz(3)
+
+  @@index([ticketId, initiatedAt])
+  @@map("ticket_email_dispatches")
 }
 
 model AttendanceRecord {

@@ -137,6 +137,9 @@ describe('F05 Ticket Reservation and SePay Checkout (e2e — TC-F05-01 to TC-F05
         await prisma.attendanceRecord.deleteMany({
           where: { ticket: { reservationId: { in: resIds } } },
         });
+        await prisma.ticketEmailDispatch.deleteMany({
+          where: { ticket: { reservationId: { in: resIds } } },
+        });
         await prisma.ticket.deleteMany({
           where: { reservationId: { in: resIds } },
         });

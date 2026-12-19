@@ -1,4 +1,9 @@
-export type ReservationStatus = "HOLDING" | "CONFIRMED" | "ISSUED" | "EXPIRED";
+export type ReservationStatus =
+  | "HOLDING"
+  | "CONFIRMED"
+  | "ISSUED"
+  | "EXPIRED"
+  | "PENDING_COMMIT_EVIDENCE";
 
 export interface ReservationDetail {
   id: string;
@@ -6,7 +11,7 @@ export interface ReservationDetail {
   ticketTypeId: string;
   requestCode: string;
   status: ReservationStatus;
-  persistedStatus: ReservationStatus;
+  persistedStatus: Exclude<ReservationStatus, "PENDING_COMMIT_EVIDENCE">;
   priceVnd: number;
   invoiceCode: string | null;
   createdAt: string;
@@ -15,6 +20,7 @@ export interface ReservationDetail {
   remainingSeconds: number;
   canCheckout: boolean;
   isRefundReleased: boolean;
+  isPendingCommitEvidence?: boolean;
   hasAllocation: boolean;
   hasOpenPaymentException: boolean;
   event: {
@@ -92,6 +98,7 @@ export const reservationStatusLabels: Record<ReservationStatus, string> = {
   CONFIRMED: "Đã xác nhận thanh toán",
   ISSUED: "Đã phát hành vé",
   EXPIRED: "Đã hết hạn giữ chỗ",
+  PENDING_COMMIT_EVIDENCE: "Chờ đối soát thanh toán (BR-20)",
 };
 
 export function formatCountdown(totalSeconds: number): string {

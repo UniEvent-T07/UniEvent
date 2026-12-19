@@ -19,6 +19,7 @@ export const DemoSafe = () => SetMetadata(demoSafeKey, true);
 const policyKey = Symbol('policy');
 export const Public = () => SetMetadata(policyKey, 'public');
 export const Authenticated = () => SetMetadata(policyKey, 'authenticated');
+export const Webhook = () => SetMetadata(policyKey, 'webhook');
 
 const rolesKey = Symbol('roles');
 const scopeKey = Symbol('scope');
@@ -45,6 +46,12 @@ export class SessionGuard implements CanActivate {
       !this.reflector.get(scopeKey, handler)
     ) {
       throw new ForbiddenException();
+    }
+    if (policy === 'webhook') {
+      // Server-to-server webhooks (e.g. SePay IPN per ADR-004) authenticate
+      // independently without browser session cookies or Origin headers.
+      request.sessionUser = undefined;
+      return true;
     }
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
       verifyRequestOrigin(request, this.config);
