@@ -294,21 +294,27 @@ export class ProposalsService {
     };
   }
 
-  async createDraft(user: SessionUser, body: Record<string, unknown>) {
-    const clubIds = this.assertOrganiserClubs(user);
-    const rawClubId = body.clubId;
-    if (typeof rawClubId !== 'string' || rawClubId.trim().length === 0) {
-      throwValidationError({ clubId: 'Club is required.' });
-    }
-    const clubId = rawClubId.trim();
-    if (!clubIds.includes(clubId)) {
-      throw new ForbiddenException();
-    }
-
-    const club = await this.prisma.organisation.findUnique({
-      where: { id: clubId },
-      include: { approvalUnit: true },
-    });
+  private assertValidActiveClubRoute(
+    club: {
+      id: string;
+      type: OrganisationType;
+      status: OrganisationStatus;
+      approvalUnit: {
+        id: string;
+        type: OrganisationType;
+        status: OrganisationStatus;
+      } | null;
+    } | null,
+  ): asserts club is {
+    id: string;
+    type: OrganisationType;
+    status: OrganisationStatus;
+    approvalUnit: {
+      id: string;
+      type: OrganisationType;
+      status: OrganisationStatus;
+    };
+  } {
     if (!club || club.type !== OrganisationType.CLUB) {
       throw new BadRequestException({
         message: 'Selected Club does not exist.',
@@ -328,15 +334,52 @@ export class ProposalsService {
         code: 'INVALID_APPROVAL_ROUTE',
       });
     }
+  }
+
+  async createDraft(user: SessionUser, body: Record<string, unknown>) {
+    const clubIds = this.assertOrganiserClubs(user);
+    const rawClubId = body.clubId;
+    if (typeof rawClubId !== 'string' || rawClubId.trim().length === 0) {
+      throwValidationError({ clubId: 'Club is required.' });
+    }
+    const clubId = rawClubId.trim();
+    if (!clubIds.includes(clubId)) {
+      throw new ForbiddenException();
+    }
+
+    const club = await this.prisma.organisation.findUnique({
+      where: { id: clubId },
+      include: { approvalUnit: true },
+    });
+    this.assertValidActiveClubRoute(club);
 
     const validated = await validateEventFields(body);
-    const now = this.clock.now();
+    if (this.txHook?.onAfterLock) {
+      await this.txHook.onAfterLock('beforeCreateTx', club.id);
+    }
 
-    const created = await this.prisma.$transaction(async (tx) => {
+    const routeIds = [club.id, club.approvalUnit.id].sort();
+    const { created, now } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM organisations
+        WHERE id IN (${routeIds[0]}, ${routeIds[1]})
+        ORDER BY id FOR SHARE
+      `;
+      if (this.txHook?.onAfterLock) {
+        await this.txHook.onAfterLock('create', club.id, tx);
+      }
+
+      const lockedClub = await tx.organisation.findUnique({
+        where: { id: club.id },
+        include: { approvalUnit: true },
+      });
+      this.assertValidActiveClubRoute(lockedClub);
+
+      const createdAt = this.clock.now();
       const event = await tx.event.create({
         data: {
-          clubId: club.id,
-          approvalUnitId: club.approvalUnit!.id,
+          clubId: lockedClub.id,
+          approvalUnitId: lockedClub.approvalUnit.id,
           title: validated.title,
           description: validated.description,
           eventStart: validated.eventStart,
@@ -346,7 +389,7 @@ export class ProposalsService {
           poster: validated.poster,
           status: EventStatus.DRAFT,
           createdById: user.id,
-          createdAt: now,
+          createdAt,
         },
         include: eventDetailInclude,
       });
@@ -357,11 +400,11 @@ export class ProposalsService {
         targetType: 'Event',
         targetId: event.id,
         scopeType: ScopeType.CLUB,
-        scopeId: club.id,
+        scopeId: lockedClub.id,
         result: 'SUCCESS',
       });
 
-      return event;
+      return { created: event, now: createdAt };
     });
 
     return serializeOrganiserEvent(created, now);
@@ -381,6 +424,11 @@ export class ProposalsService {
       `;
       if (locked.length === 0) {
         throw new NotFoundException('Proposal not found.');
+      }
+
+      await lockProposalRoute(tx, eventId);
+      if (this.txHook?.onAfterLock) {
+        await this.txHook.onAfterLock('update', eventId, tx);
       }
 
       const existing = await tx.event.findUnique({

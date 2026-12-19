@@ -47,8 +47,13 @@ describe('Proposals HTTP routes (Supertest)', () => {
   };
 
   let createdCounter = 0;
+  const mockOrganisation = {
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+  };
   const mockTx = {
     $queryRaw: vi.fn(),
+    organisation: mockOrganisation,
     event: {
       create: vi.fn(),
       findUnique: vi.fn(),
@@ -65,10 +70,7 @@ describe('Proposals HTTP routes (Supertest)', () => {
   const mockPrisma = {
     $connect: vi.fn(),
     $disconnect: vi.fn(),
-    organisation: {
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-    },
+    organisation: mockOrganisation,
     event: {
       findMany: vi.fn(),
       findUnique: vi.fn(),

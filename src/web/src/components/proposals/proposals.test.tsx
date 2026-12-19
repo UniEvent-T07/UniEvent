@@ -744,6 +744,21 @@ describe("F02 Proposal components", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("shows actionable field errors when submission fails validation", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json(sampleProposal))
+      .mockResolvedValueOnce(Response.json({
+        message: "Validation failed",
+        errors: { title: "Title is required.", description: "Description is required." },
+      }, { status: 400 })));
+    render(<ProposalDetail eventId={sampleProposal.id} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Gửi duyệt" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Xác nhận gửi" }));
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Title is required. Description is required.",
+    );
+  });
+
   it("closes ConfirmModal, unlocks header, and reveals role=alert error when submit fails (TC-F02-20)", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json(sampleProposal))
@@ -999,5 +1014,75 @@ describe("F02 Proposal components", () => {
         screen.getByRole("link", { name: "Quay lại chi tiết đề xuất" }).getAttribute("href"),
       ).toBe(`/proposals/evt_${lockedStatus}`);
     }
+  });
+
+  it.each(["DRAFT", "SUBMITTED", "CHANGES_REQUESTED", "REJECTED"])(
+    "hides publication controls for %s even with configured tickets (TC-F02-13)",
+    async (status) => {
+      const configuredTicket = {
+        id: "tt_1",
+        eventId: `evt_${status}`,
+        name: "Standard",
+        priceVnd: 50_000,
+        quantity: 30,
+        perAccountLimit: 2,
+        salesStart: "2026-12-10T02:00:00.000Z",
+        salesEnd: "2026-12-19T02:00:00.000Z",
+        availableCount: 30,
+      };
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValueOnce(
+          Response.json({
+            ...sampleProposal,
+            id: `evt_${status}`,
+            status,
+            ticketTypes: [configuredTicket],
+          }),
+        ),
+      );
+
+      render(<ProposalDetail eventId={`evt_${status}`} />);
+      await screen.findByText("Draft Event");
+      expect(screen.queryByRole("button", { name: "Công bố sự kiện" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Xem trang công khai" })).toBeNull();
+    },
+  );
+
+  it("shows the ticket validation detail and keeps publication available for retry (TC-F02-13)", async () => {
+    const approvedNoTickets = {
+      ...sampleProposal,
+      id: "evt_approved_no_tickets",
+      status: "APPROVED" as const,
+      ticketTypes: [],
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(approvedNoTickets))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message: "Validation failed",
+            code: "MISSING_TICKET_TYPES",
+            errors: {
+              ticketTypes:
+                "At least one valid Ticket Type must be configured before publication.",
+            },
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProposalDetail eventId="evt_approved_no_tickets" />);
+    const publishBtn = await screen.findByRole("button", { name: "Công bố sự kiện" });
+    fireEvent.click(publishBtn);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "At least one valid Ticket Type must be configured before publication.",
+    );
+    expect(screen.queryByRole("link", { name: "Xem trang công khai" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Công bố sự kiện" })).toBeTruthy();
   });
 });
