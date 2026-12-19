@@ -112,14 +112,7 @@ export function Report({ fixtures, session, eventId }: { fixtures: Fixtures; ses
     <h2>Tổng quan tham dự</h2>
     {unavailable ? <Feedback kind="error">{current ? "Không thể làm mới. Đang hiển thị bản xem gần nhất." : "Không thể lấy số liệu."}</Feedback> :
       !current ? <Feedback>Đang tải số liệu…</Feedback> : current.issued === 0 && current.revenue === 0 && <Feedback>Chưa có vé hoặc thanh toán xác nhận.</Feedback>}
-    {current && <>
-      <p>{unavailable ? "Bản xem gần nhất" : "Cập nhật lúc"} {formatTimestamp(current.at)} (GMT+7)</p>
-      <div className="metric-grid">
-        <section className="panel metric"><h3>Vé đã phát</h3><strong>{current.issued.toLocaleString("vi-VN")}</strong></section>
-        <section className="panel metric"><h3>Doanh thu gộp</h3><strong>{current.revenue.toLocaleString("vi-VN")} VND</strong></section>
-        <section className="panel metric"><h3>Tỷ lệ check-in</h3><strong>{current.rate.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</strong></section>
-      </div>
-    </>}
+    {current && <Metrics current={current} unavailable={unavailable} />}
     <section className="panel stack">
       <div className="actions">
         <button className="secondary" onClick={() => { setUnavailable(false); setRevision((value) => value + 1); }}>
@@ -139,4 +132,15 @@ export function Report({ fixtures, session, eventId }: { fixtures: Fixtures; ses
       {failExport && <p role="status">Lần xuất tiếp theo sẽ trả lỗi mẫu.</p>}
     </details>
   </section>;
+}
+
+export function Metrics({ current, unavailable }: { current: ReturnType<typeof snapshot>; unavailable: boolean }) {
+  return <>
+      <p>{unavailable ? "Bản xem gần nhất" : "Cập nhật lúc"} {formatTimestamp(current.at)} (GMT+7)</p>
+      <div className="metric-grid">
+        <section className="panel metric"><h3>Vé đã phát</h3><strong>{current.issued.toLocaleString("vi-VN")}</strong></section>
+        <section className="panel metric"><h3>Doanh thu gộp</h3><strong>{current.revenue.toLocaleString("vi-VN")} VND</strong></section>
+        <section className="panel metric"><h3>Tỷ lệ check-in</h3><strong>{current.rate.toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</strong></section>
+      </div>
+    </>;
 }
