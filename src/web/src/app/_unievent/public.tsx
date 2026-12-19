@@ -109,7 +109,7 @@ function Login() {
     if (result !== "ok" || auth.state !== "ready" || auth.sample || auth.session.demo) return;
     const target = authReturnTarget(sessionStorage.getItem("unievent-next"));
     sessionStorage.removeItem("unievent-next");
-    window.location.replace(target ?? signInDestination(auth.session));
+    window.location.replace(target ?? signInDestination(auth.session, false));
   }, [result, auth]);
 
   async function microsoft() {
@@ -149,7 +149,7 @@ function Login() {
       const me = await fetch("/api/auth/me", { cache: "no-store" });
       if (!me.ok) throw new Error();
       const session: Session = await me.json();
-      window.location.replace(session.demo ? "/me" : next ?? signInDestination(session));
+      window.location.replace(session.demo ? "/me" : next ?? signInDestination(session, false));
     } catch {
       setError("Không thể mở phiên. Vui lòng thử lại.");
     } finally {

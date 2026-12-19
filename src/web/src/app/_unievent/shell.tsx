@@ -156,7 +156,7 @@ export function roleLinks(session: Session, sample: boolean) {
     { href: sample ? "/workspace/proposals" : "/proposals", name: "Đề xuất và sự kiện", visible: hasRole(session, "ORGANISER") },
     { href: "/workspace/reports", name: "Báo cáo sự kiện", visible: hasRole(session, "ORGANISER") },
     { href: sample ? "/workspace/reviews" : "/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
-    { href: "/workspace/checker", name: "Soát vé", visible: hasRole(session, "CHECKER") },
+    { href: sample ? "/workspace/checker" : "/scanner", name: "Soát vé", visible: hasRole(session, "CHECKER") },
     { href: sample ? "/workspace/roles" : "/admin/roles", name: "Cấp quyền", visible: hasRole(session, "ADMINISTRATOR") },
     { href: sample ? "/workspace/organisations" : "/admin/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
     { href: sample ? "/workspace/accounts" : "/admin/accounts", name: "Quản lý tài khoản", visible: hasRole(session, "ADMINISTRATOR") },
@@ -165,10 +165,10 @@ export function roleLinks(session: Session, sample: boolean) {
   ].filter((link) => link.visible);
 }
 
-export function signInDestination(session: Session) {
+export function signInDestination(session: Session, sample = true) {
   const roles = new Set(session.roles.map(({ role }) => role));
   if (roles.size === 1 && roles.has("ATTENDEE")) return "/";
-  if (roles.size === 1 && roles.has("CHECKER")) return "/workspace/checker";
+  if (roles.size === 1 && roles.has("CHECKER")) return sample ? "/workspace/checker" : "/scanner";
   return "/me";
 }
 
@@ -198,6 +198,7 @@ export function PublicHeader() {
     href.startsWith("/admin/") ||
     href === "/my-tickets" ||
     href === "/payment-exceptions" ||
+    href === "/scanner" ||
     (auth.state === "ready" && !auth.sample && href === "/workspace/reports")
   );
   return <header className="site-header">
