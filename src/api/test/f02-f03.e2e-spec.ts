@@ -226,6 +226,25 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
     await prisma.event.deleteMany({ where: { id: { in: eventIds } } });
   }
 
+  async function waitForBlockedByHolder(holderPid: number): Promise<number[]> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const rows = await prisma.$queryRaw<{ pid: number }[]>`
+        SELECT pid
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND pid <> pg_backend_pid()
+          AND wait_event_type = 'Lock'
+          AND ${holderPid} = ANY(pg_blocking_pids(pid))
+      `;
+      if (rows.length > 0) {
+        return rows.map((r) => r.pid);
+      }
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return [];
+  }
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [AppModule],
@@ -1754,25 +1773,6 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       { role: Role.APPROVER, scopeType: ScopeType.APPROVAL_UNIT, scopeId: 'org_unit_a' },
     ]);
 
-    async function waitForBlockedByHolder(holderPid: number): Promise<number[]> {
-      const deadline = Date.now() + 5_000;
-      while (Date.now() < deadline) {
-        const rows = await prisma.$queryRaw<{ pid: number }[]>`
-          SELECT pid
-          FROM pg_stat_activity
-          WHERE datname = current_database()
-            AND pid <> pg_backend_pid()
-            AND wait_event_type = 'Lock'
-            AND ${holderPid} = ANY(pg_blocking_pids(pid))
-        `;
-        if (rows.length > 0) {
-          return rows.map((r) => r.pid);
-        }
-        await new Promise((r) => setTimeout(r, 25));
-      }
-      return [];
-    }
-
     try {
       const org1Cookie = await signIn('usr_organiser_club_a');
       const org2Cookie = await signIn(orgA2.code);
@@ -2492,6 +2492,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       // Hold FOR UPDATE on the Club, start updateDraft so it blocks on FOR SHARE, commit DISABLED, then verify 403.
       const holdAcquired = deferred();
       const releaseHold = deferred();
+      let deactivateHolderPid: number | null = null;
       const deactivateTx = prisma.$transaction(async (tx) => {
         await tx.$queryRaw`
           SELECT id FROM organisations WHERE id = ${clubId} FOR UPDATE
@@ -2499,42 +2500,39 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         const pidRows = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid
         `;
+        deactivateHolderPid = pidRows[0]?.pid ?? null;
         holdAcquired.resolve();
         await releaseHold.promise;
         await tx.organisation.update({
           where: { id: clubId },
           data: { status: OrganisationStatus.DISABLED },
         });
-        return pidRows[0]?.pid ?? null;
+        return deactivateHolderPid;
       });
 
-      await holdAcquired.promise;
-      const blockedPatchReq = api()
-        .patch(`/api/proposals/${draftId}`)
-        .set('Origin', WEB_ORIGIN)
-        .set('Cookie', orgCookie)
-        .send({ location: 'Should Be Rejected After Deactivation' })
-        .then((res) => res);
+      let waiters: number[] = [];
+      let blockedPatchReq: Promise<request.Response>;
+      try {
+        await holdAcquired.promise;
+        expect(deactivateHolderPid).toBeTypeOf('number');
+        blockedPatchReq = api()
+          .patch(`/api/proposals/${draftId}`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', orgCookie)
+          .send({ location: 'Should Be Rejected After Deactivation' })
+          .then((res) => res);
 
-      // Wait until the PATCH backend session genuinely blocks on the Club FOR UPDATE lock.
-      let sawBlockingWait = false;
-      for (let attempt = 0; attempt < 40; attempt += 1) {
-        const waiters = await prisma.$queryRaw<{ waiting_pid: number }[]>`
-          SELECT pid AS waiting_pid
-          FROM pg_stat_activity
-          WHERE datname = current_database()
-            AND cardinality(pg_blocking_pids(pid)) > 0
-        `;
-        if (waiters.length > 0) {
-          sawBlockingWait = true;
-          break;
-        }
-        await new Promise((r) => setTimeout(r, 25));
+        // Wait until the PATCH backend session genuinely blocks on this deactivation lock holder.
+        waiters = await waitForBlockedByHolder(deactivateHolderPid!);
+      } catch (err) {
+        releaseHold.resolve();
+        await deactivateTx.catch(() => undefined);
+        throw err;
       }
       releaseHold.resolve();
 
       const [, deniedPatchRes] = await Promise.all([deactivateTx, blockedPatchReq]);
-      expect(sawBlockingWait).toBe(true);
+      expect(waiters.length).toBe(1);
       expect(deniedPatchRes.status).toBe(403);
 
       const persistedAfterDeniedPatch = await prisma.event.findUniqueOrThrow({
@@ -2547,6 +2545,240 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       if (tempOrg) await tempOrg.cleanup();
       await prisma.organisation.deleteMany({ where: { id: clubId } });
       await prisma.organisation.deleteMany({ where: { id: unitId } });
+    }
+  });
+
+  it('TC-F02-13 (F04 read boundary): rejects publication via POST /api/proposals/:id/publish for isolated invalid ticket configs while preserving DB constraints and accepting exact boundaries', async () => {
+    const createdIds: string[] = [];
+    const t0Ms = Date.now() + 14 * 24 * 3_600_000;
+    const salesStart = new Date(t0Ms);
+    const baseSalesEnd = new Date(t0Ms + 48 * 3_600_000);
+    const eventStart = new Date(t0Ms + 72 * 3_600_000);
+    const eventEnd = new Date(t0Ms + 75 * 3_600_000);
+
+    try {
+      const orgCookie = await signIn('usr_organiser_club_a');
+
+      async function createApprovedEventWithTickets(
+        label: string,
+        capacity: number,
+        ticketTypes: Array<{
+          name: string;
+          priceVnd: number;
+          quantity: number;
+          perAccountLimit: number;
+          salesStart: Date;
+          salesEnd: Date;
+        }>,
+      ) {
+        const event = await prisma.event.create({
+          data: {
+            clubId: 'org_club_a',
+            approvalUnitId: 'org_unit_a',
+            title: `TC-F02-13 ${label} ${randomUUID().slice(0, 8)}`,
+            description: 'Isolated Prisma fixture preserving all PostgreSQL CHECK constraints.',
+            eventStart,
+            eventEnd,
+            location: 'Hall TC-F02-13',
+            capacity,
+            poster: '/fixtures/event-poster.png',
+            status: EventStatus.APPROVED,
+            createdById: 'usr_organiser_club_a',
+            reviewRounds: {
+              create: {
+                roundNumber: 1,
+                submittedById: 'usr_organiser_club_a',
+                decision: {
+                  create: {
+                    decision: ReviewOutcome.APPROVED,
+                    approverId: 'usr_approver_unit_a',
+                  },
+                },
+              },
+            },
+            ticketTypes: {
+              create: ticketTypes,
+            },
+          },
+        });
+        createdIds.push(event.id);
+        return event.id;
+      }
+
+      const invalidVariants: Array<{
+        label: string;
+        capacity: number;
+        expectedErrorSubstring: string;
+        ticketTypes: Array<{
+          name: string;
+          priceVnd: number;
+          quantity: number;
+          perAccountLimit: number;
+          salesStart: Date;
+          salesEnd: Date;
+        }>;
+      }> = [
+        {
+          label: 'single-exceeds-capacity',
+          capacity: 60,
+          expectedErrorSubstring: 'exceeds Event capacity',
+          ticketTypes: [
+            {
+              name: 'Oversized Single',
+              priceVnd: 50_000,
+              quantity: 61,
+              perAccountLimit: 2,
+              salesStart,
+              salesEnd: baseSalesEnd,
+            },
+          ],
+        },
+        {
+          label: 'sum-exceeds-capacity',
+          capacity: 60,
+          expectedErrorSubstring: 'exceeds Event capacity',
+          ticketTypes: [
+            {
+              name: 'Tier A',
+              priceVnd: 0,
+              quantity: 31,
+              perAccountLimit: 1,
+              salesStart,
+              salesEnd: baseSalesEnd,
+            },
+            {
+              name: 'Tier B',
+              priceVnd: 50_000,
+              quantity: 30,
+              perAccountLimit: 1,
+              salesStart,
+              salesEnd: baseSalesEnd,
+            },
+          ],
+        },
+        {
+          label: 'sales-end-after-event-start',
+          capacity: 60,
+          expectedErrorSubstring: 'salesEnd must not exceed eventStart',
+          ticketTypes: [
+            {
+              name: 'Late Window',
+              priceVnd: 50_000,
+              quantity: 30,
+              perAccountLimit: 2,
+              salesStart,
+              salesEnd: new Date(eventStart.getTime() + 60_000),
+            },
+          ],
+        },
+      ];
+
+      for (const variant of invalidVariants) {
+        const eventId = await createApprovedEventWithTickets(
+          variant.label,
+          variant.capacity,
+          variant.ticketTypes,
+        );
+        const snapshot = () =>
+          prisma.event.findUniqueOrThrow({
+            where: { id: eventId },
+            include: {
+              ticketTypes: { orderBy: { id: 'asc' } },
+              reviewRounds: {
+                orderBy: { roundNumber: 'asc' },
+                include: { decision: true },
+              },
+            },
+          });
+
+        const before = await snapshot();
+        const historyBefore = await api()
+          .get(`/api/proposals/${eventId}/history`)
+          .set('Cookie', orgCookie)
+          .expect(200);
+
+        const publishRes = await api()
+          .post(`/api/proposals/${eventId}/publish`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', orgCookie)
+          .expect(400);
+        expect(publishRes.body.code).toBe('INVALID_TICKET_CONFIGURATION');
+        expect(publishRes.body.errors?.ticketTypes).toContain(
+          variant.expectedErrorSubstring,
+        );
+
+        expect(await snapshot()).toEqual(before);
+        const historyAfter = await api()
+          .get(`/api/proposals/${eventId}/history`)
+          .set('Cookie', orgCookie)
+          .expect(200);
+        expect(historyAfter.body).toEqual(historyBefore.body);
+
+        await api().get(`/api/proposals/${eventId}/history`).expect(401);
+        await api().get(`/api/events/${eventId}`).expect(404);
+        const catalogue = await api().get('/api/events').expect(200);
+        expect(catalogue.body).not.toContainEqual(
+          expect.objectContaining({ id: eventId }),
+        );
+      }
+
+      // Separate single-field valid boundary controls per F02.md TC-F02-13:
+      // (1) total quantity === capacity (60) with base salesEnd (t0 + 48h)
+      // (2) salesEnd === eventStart (t0 + 72h) with base quantity (30)
+      const validControls = [
+        {
+          label: 'valid-exact-capacity-boundary',
+          ticketTypes: [
+            {
+              name: 'Free Boundary',
+              priceVnd: 0,
+              quantity: 30,
+              perAccountLimit: 1,
+              salesStart,
+              salesEnd: baseSalesEnd,
+            },
+            {
+              name: 'Paid Boundary',
+              priceVnd: 50_000,
+              quantity: 30,
+              perAccountLimit: 2,
+              salesStart,
+              salesEnd: baseSalesEnd,
+            },
+          ],
+        },
+        {
+          label: 'valid-exact-sales-end-boundary',
+          ticketTypes: [
+            {
+              name: 'Exact Sales End',
+              priceVnd: 50_000,
+              quantity: 30,
+              perAccountLimit: 2,
+              salesStart,
+              salesEnd: eventStart,
+            },
+          ],
+        },
+      ];
+
+      for (const control of validControls) {
+        const controlId = await createApprovedEventWithTickets(
+          control.label,
+          60,
+          control.ticketTypes,
+        );
+        const okPublish = await api()
+          .post(`/api/proposals/${controlId}/publish`)
+          .set('Origin', WEB_ORIGIN)
+          .set('Cookie', orgCookie)
+          .expect(200);
+        expect(okPublish.body.event.status).toBe(EventStatus.PUBLISHED);
+        expect(okPublish.body.transitionCommitted).toBe(true);
+        await api().get(`/api/events/${controlId}`).expect(200);
+      }
+    } finally {
+      await cleanupEvents(createdIds);
     }
   });
 });
