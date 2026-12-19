@@ -12,7 +12,9 @@
 import { createHmac } from 'node:crypto';
 
 const secret =
-  process.env.TICKET_QR_SECRET?.trim() || 'local-only-unievent-ticket-qr-secret';
+  process.env.TICKET_QR_SECRET?.trim() ||
+  process.env.SESSION_SECRET?.trim() ||
+  'local-only-unievent-session-secret-change-in-staging';
 
 function sign(ticketId, eventId) {
   const payload = `UE1.${ticketId}.${eventId}`;

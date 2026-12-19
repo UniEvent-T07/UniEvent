@@ -10,14 +10,17 @@
  * - Each physical phone browser requires exactly 100 decoded attempts (sequence 1..100, unique scan_id).
  * - A sample is a HIT only when:
  *     1) network_server_outcome === 'OK'
- *     2) displayed_result === expected_result (expected INVALID on time is a HIT)
- *     3) recorded_time_displayed is non-empty whenever expected_result is VALID or ALREADY_USED
- *     4) display_evidence_ref is non-empty
- *     5) upper_bound_ms = elapsed_ms + uncertainty_ms <= 2000 (inclusive)
- * - Samples whose uncertainty interval straddles 2000 ms or lack verifiable display evidence
+ *     2) displayed_operation === operation (CHECK_IN or CHECK_OUT)
+ *     3) displayed_result === expected_result (expected INVALID on time is a HIT)
+ *     4) recorded_time_displayed is a valid ISO-8601 timestamp with offset when expected_result is
+ *        VALID or ALREADY_USED, and is strictly empty when expected_result is INVALID
+ *     5) redacted_server_trace_id is non-empty (correlatable with backend `f07.scan.completed` log)
+ *     6) display_evidence_ref is non-empty
+ *     7) | (t1_ms - t0_ms) - elapsed_ms | <= 0.05 ms and upper_bound_ms = elapsed_ms + uncertainty_ms <= 2000 (inclusive)
+ * - Samples whose uncertainty interval straddles 2000 ms or lack verifiable trace/display evidence
  *   are marked UNVERIFIED and remain in the 100-sample denominator as MISS.
  * - Each browser passes separately at >= 95 / 100 hits. Overall NFR-01 passes only when
- *   BOTH android_chrome and iphone_safari pass separately (never pooled).
+ *   BOTH android_chrome and iphone_safari pass separately without duplicate browsers (never pooled).
  */
 
 import { readFileSync } from 'node:fs';
@@ -36,6 +39,7 @@ export const REQUIRED_COLUMNS = [
   'fixture_id',
   'event_id',
   'operation',
+  'displayed_operation',
   'expected_result',
   'displayed_result',
   'recorded_time_displayed',
@@ -52,6 +56,7 @@ export const REQUIRED_COLUMNS = [
 export const NFR01_LIMIT_MS = 2000;
 export const NFR01_REQUIRED_SAMPLES = 100;
 export const NFR01_MIN_HITS = 95;
+export const NFR01_ELAPSED_TOLERANCE_MS = 0.05;
 
 const ALLOWED_OPERATIONS = new Set(['CHECK_IN', 'CHECK_OUT']);
 const ALLOWED_EXPECTED = new Set(['VALID', 'ALREADY_USED', 'INVALID']);
@@ -63,6 +68,47 @@ const ALLOWED_DISPLAYED = new Set([
   'MISSING',
 ]);
 const ALLOWED_NETWORK = new Set(['OK', 'NETWORK_ERROR', 'SERVER_ERROR', 'TIMEOUT']);
+
+const ISO8601_WITH_OFFSET_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+function daysInMonth(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+export function isValidIso8601Timestamp(raw) {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  const match = ISO8601_WITH_OFFSET_RE.exec(trimmed);
+  if (!match) return false;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > daysInMonth(year, month)) return false;
+  if (hour < 0 || hour > 23) return false;
+  if (minute < 0 || minute > 59) return false;
+  if (second < 0 || second > 59) return false;
+
+  if (match[8] !== 'Z') {
+    const offsetHours = Number(match[10]);
+    const offsetMinutes = Number(match[11]);
+    if (offsetHours > 23 || offsetMinutes > 59) return false;
+  }
+
+  return Number.isFinite(Date.parse(trimmed));
+}
+
+function isPresentTraceId(raw) {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 && trimmed !== '-' && trimmed !== '—';
+}
 
 export function parseCsv(text) {
   const clean = text.replace(/^\uFEFF/, '');
@@ -204,9 +250,11 @@ export function scoreBrowserCsv(csvText, label = 'dataset') {
     const fixtureId = get('fixture_id');
     const eventId = get('event_id');
     const operation = get('operation').toUpperCase();
+    const displayedOperation = get('displayed_operation').toUpperCase();
     const expectedResult = get('expected_result').toUpperCase();
     const displayedResult = get('displayed_result').toUpperCase();
     const recordedTimeDisplayed = get('recorded_time_displayed');
+    const redactedServerTraceId = get('redacted_server_trace_id');
     const displayEvidenceRef = get('display_evidence_ref');
     const networkOutcome = get('network_server_outcome').toUpperCase();
 
@@ -295,6 +343,17 @@ export function scoreBrowserCsv(csvText, label = 'dataset') {
       continue;
     }
 
+    if (displayedOperation !== operation) {
+      misses += 1;
+      sampleBreakdown.push({
+        sequence,
+        scanId,
+        verdict: 'MISS',
+        reason: `OPERATION_MISMATCH:expected=${operation},displayed=${displayedOperation || 'EMPTY'}`,
+      });
+      continue;
+    }
+
     if (displayedResult !== expectedResult) {
       misses += 1;
       sampleBreakdown.push({
@@ -306,16 +365,24 @@ export function scoreBrowserCsv(csvText, label = 'dataset') {
       continue;
     }
 
-    if (
-      (expectedResult === 'VALID' || expectedResult === 'ALREADY_USED') &&
-      !recordedTimeDisplayed
-    ) {
+    if (expectedResult === 'VALID' || expectedResult === 'ALREADY_USED') {
+      if (!isValidIso8601Timestamp(recordedTimeDisplayed)) {
+        misses += 1;
+        sampleBreakdown.push({
+          sequence,
+          scanId,
+          verdict: 'MISS',
+          reason: `INVALID_OR_MISSING_DISPLAYED_RECORDED_TIME:${recordedTimeDisplayed || 'EMPTY'}`,
+        });
+        continue;
+      }
+    } else if (expectedResult === 'INVALID' && recordedTimeDisplayed !== '') {
       misses += 1;
       sampleBreakdown.push({
         sequence,
         scanId,
         verdict: 'MISS',
-        reason: 'MISSING_DISPLAYED_RECORDED_TIME',
+        reason: `UNEXPECTED_DISPLAYED_RECORDED_TIME_ON_INVALID:${recordedTimeDisplayed}`,
       });
       continue;
     }
@@ -338,10 +405,22 @@ export function scoreBrowserCsv(csvText, label = 'dataset') {
       errors.push(`Line ${lineNo}: t1_ms (${t1}) is earlier than t0_ms (${t0}).`);
       continue;
     }
-    if (Math.abs(derivedElapsed - elapsedRaw) > 0.5) {
+    if (Math.abs(derivedElapsed - elapsedRaw) > NFR01_ELAPSED_TOLERANCE_MS) {
       errors.push(
-        `Line ${lineNo}: elapsed_ms (${elapsedRaw}) disagrees with t1_ms - t0_ms (${derivedElapsed}).`,
+        `Line ${lineNo}: elapsed_ms (${elapsedRaw}) disagrees with t1_ms - t0_ms (${derivedElapsed}) beyond ${NFR01_ELAPSED_TOLERANCE_MS} ms.`,
       );
+      continue;
+    }
+
+    if (!isPresentTraceId(redactedServerTraceId)) {
+      unverified += 1;
+      misses += 1;
+      sampleBreakdown.push({
+        sequence,
+        scanId,
+        verdict: 'UNVERIFIED',
+        reason: 'MISSING_SERVER_TRACE_ID',
+      });
       continue;
     }
 
@@ -453,11 +532,30 @@ export function scoreBrowserCsv(csvText, label = 'dataset') {
 
 export function evaluateCombinedNfr01(browserResults) {
   const byBrowser = new Map();
+  const duplicateBrowsers = new Set();
+
   for (const result of browserResults) {
     if (result.browser) {
-      byBrowser.set(result.browser, result);
+      if (byBrowser.has(result.browser)) {
+        duplicateBrowsers.add(result.browser);
+      } else {
+        byBrowser.set(result.browser, result);
+      }
     }
   }
+
+  if (duplicateBrowsers.size > 0) {
+    return {
+      overallStatus: 'DUPLICATE_BROWSERS',
+      overallPassed: false,
+      duplicateBrowsers: [...duplicateBrowsers],
+      missingBrowsers: ['android_chrome', 'iphone_safari'].filter(
+        (b) => !byBrowser.has(b),
+      ),
+      results: browserResults,
+    };
+  }
+
   const android = byBrowser.get('android_chrome') ?? null;
   const ios = byBrowser.get('iphone_safari') ?? null;
 
@@ -469,6 +567,7 @@ export function evaluateCombinedNfr01(browserResults) {
     return {
       overallStatus: 'INCOMPLETE_BROWSERS',
       overallPassed: false,
+      duplicateBrowsers: [],
       missingBrowsers,
       results: browserResults,
     };
@@ -478,6 +577,7 @@ export function evaluateCombinedNfr01(browserResults) {
   return {
     overallStatus: overallPassed ? 'PASS' : 'FAIL',
     overallPassed,
+    duplicateBrowsers: [],
     missingBrowsers: [],
     results: [android, ios],
   };
