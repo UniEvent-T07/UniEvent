@@ -1,5 +1,7 @@
 "use client";
 
+import AdministratorNav from "../admin/administrator-nav";
+
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -234,6 +236,8 @@ export default function AdministratorRolesManager() {
   return (
     <>
       <section className="stack" data-screen="SC-F01-04">
+        <AdministratorNav current="roles" />
+
         <h1 ref={headingRef} tabIndex={-1}>
           Cấp và thu hồi quyền
         </h1>

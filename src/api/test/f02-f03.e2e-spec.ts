@@ -256,6 +256,16 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
 
   afterAll(async () => app?.close());
 
+  it('shows the seeded Changes Requested snapshot in review detail and history', async () => {
+    const cookie = await signIn('usr_approver_unit_a');
+    const eventId = 'evt_changes_requested';
+    const title = 'Event Awaiting Changes';
+    const detail = await api().get(`/api/reviews/${eventId}`).set('Cookie', cookie).expect(200);
+    expect(detail.body.title).toBe(title);
+    const history = await api().get('/api/reviews/history').query({ q: title }).set('Cookie', cookie).expect(200);
+    expect(history.body).toContainEqual(expect.objectContaining({ eventId, eventTitle: title }));
+  });
+
   it('enforces exact WEB_ORIGIN (missing & wrong Origin -> 403) across all 5 write endpoints without mutating data (P1 #1)', async () => {
     const createdIds: string[] = [];
     try {
@@ -1810,6 +1820,12 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
           .set('Cookie', firstCookie)
           .then((res) => res);
         await pubBarrier.waitUntilAcquired();
+        // Both organisations must stay locked through the publish transaction.
+        const available = await prisma.$queryRaw<{ id: string }[]>`
+          SELECT id FROM organisations
+          WHERE id IN (${pubEvent.clubId}, ${pubEvent.approvalUnitId})
+          FOR UPDATE SKIP LOCKED
+        `;
         const holderPid = pubBarrier.getHolderPid();
         expect(holderPid).toBeTypeOf('number');
 
@@ -1823,6 +1839,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
 
         pubBarrier.releaseLock();
         const [pubResA, pubResB] = await Promise.all([pubReqA, pubReqB]);
+        expect(available).toEqual([]);
         expect(pubResA.status).toBe(200);
         expect(pubResB.status).toBe(200);
         expect(pubResA.body.transitionCommitted).toBe(true);

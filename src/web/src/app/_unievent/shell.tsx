@@ -158,9 +158,9 @@ export function roleLinks(session: Session, sample: boolean) {
     { href: sample ? "/workspace/reviews" : "/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
     { href: "/workspace/checker", name: "Soát vé", visible: hasRole(session, "CHECKER") },
     { href: sample ? "/workspace/roles" : "/admin/roles", name: "Cấp quyền", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: "/workspace/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: "/workspace/accounts", name: "Tài khoản quản trị", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: "/workspace/audit", name: "Nhật ký thao tác", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/organisations" : "/admin/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/accounts" : "/admin/accounts", name: "Quản lý tài khoản", visible: hasRole(session, "ADMINISTRATOR") },
+    { href: sample ? "/workspace/audit" : "/admin/audit", name: "Nhật ký thao tác", visible: hasRole(session, "ADMINISTRATOR") },
     { href: sample ? "/workspace/payment-exceptions" : "/payment-exceptions", name: "Ngoại lệ thanh toán", visible: hasRole(session, "ADMINISTRATOR") },
   ].filter((link) => link.visible);
 }
@@ -195,7 +195,7 @@ export function PublicHeader() {
   const apiLinks = links.filter(({ href }) =>
     href === "/proposals" ||
     href === "/reviews" ||
-    href === "/admin/roles" ||
+    href.startsWith("/admin/") ||
     href === "/my-tickets" ||
     href === "/payment-exceptions" ||
     (auth.state === "ready" && !auth.sample && href === "/workspace/reports")
