@@ -116,17 +116,31 @@ it('counts selected receipts including unissued and refunded, excludes extras, i
     rate: 0,
   });
   const ticketId = 'tkt_issued_unchecked';
-  await db.attendanceRecord.create({
-    data: { ticketId, checkedInAt: new Date() },
-  });
+  const checkedInTicketId = 'tkt_checked_in';
   try {
-    expect((await dashboard(paid)).body).toMatchObject({
+    await db.attendanceRecord.update({
+      where: { ticketId: checkedInTicketId },
+      data: { checkedOutAt: new Date() },
+    });
+    expect((await dashboard(paid).expect(200)).body).toMatchObject({
+      issued: 3,
+      revenue: 250000,
+      rate: 66.7,
+    });
+    await db.attendanceRecord.create({
+      data: { ticketId, checkedInAt: new Date() },
+    });
+    expect((await dashboard(paid).expect(200)).body).toMatchObject({
       issued: 3,
       revenue: 250000,
       rate: 100,
     });
   } finally {
-    await db.attendanceRecord.delete({ where: { ticketId } });
+    await db.attendanceRecord.update({
+      where: { ticketId: checkedInTicketId },
+      data: { checkedOutAt: null },
+    });
+    await db.attendanceRecord.deleteMany({ where: { ticketId } });
   }
 });
 
@@ -237,7 +251,7 @@ it('rechecks an existing session after revocation', async () => {
   }
 });
 
-it('discards partial generation on inconsistent paid data', async () => {
+it('discards partial generation on inconsistent paid data and succeeds on retry', async () => {
   const where = { id: 'rcpt_confirming_paid' };
   const { amountVnd } = await db.paymentReceipt.findUniqueOrThrow({ where });
   await db.paymentReceipt.update({ where, data: { amountVnd: 1 } });
@@ -246,6 +260,10 @@ it('discards partial generation on inconsistent paid data', async () => {
   } finally {
     await db.paymentReceipt.update({ where, data: { amountVnd } });
   }
+  const before = await auditCount();
+  atFirstWrite = undefined;
+  await csv(paid).expect(200);
+  expect(await firstWriteCount()).toBe(before + 1);
 });
 
 it('releases no bytes on mandatory audit commit failure, including header-only', async () => {
@@ -278,11 +296,14 @@ it('permits an administrator only with a separate in-scope Organiser assignment'
   try {
     await dashboard(paid, session).expect(200);
     const before = await auditCount();
+    atFirstWrite = undefined;
     await csv(paid, session).expect(200);
     expect(await firstWriteCount()).toBe(before + 1);
   } finally {
     await db.roleAssignment.delete({ where: { id } });
   }
+  await dashboard(paid, session).expect(403);
+  await rejectFile(paid, session, 403);
 });
 
 const unsafe = ['=1+1', '+1+1', '-1+1', '@SUM(A1)', '\t=1+1', '\r=1+1'];
@@ -477,3 +498,119 @@ it('TC-F08-19: separates issued tickets from confirmed revenue and an unpaid hol
     await db.event.delete({ where: { id: event.id } });
   }
 }, 15000);
+
+async function withFreeTickets(
+  title: string,
+  count: number,
+  run: (eventId: string, prefix: string) => Promise<void>,
+) {
+  const event = await db.event.create({
+    data: {
+      clubId: 'org_club_a',
+      approvalUnitId: 'org_unit_a',
+      title,
+      description: 'F08',
+      poster: '/test',
+      status: 'PUBLISHED',
+      capacity: count,
+      location: 'Hall',
+      eventStart: new Date(Date.now() + 86400000),
+      eventEnd: new Date(Date.now() + 90000000),
+    },
+  });
+  const prefix = event.id + '-';
+  const ids = { startsWith: prefix };
+  const ticketTypeId = prefix + 'free';
+  try {
+    await db.ticketType.create({
+      data: {
+        id: ticketTypeId,
+        eventId: event.id,
+        name: 'Free',
+        priceVnd: 0,
+        quantity: count,
+        perAccountLimit: 1,
+        salesStart: new Date(Date.now() - 3600000),
+        salesEnd: new Date(Date.now() + 3600000),
+      },
+    });
+    for (let i = 0; i < count; i++) {
+      const id = prefix + i;
+      await db.user.create({
+        data: {
+          id,
+          code: id,
+          email: id + '@unievent.example',
+          displayName: id,
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+        },
+      });
+      await db.reservation.create({
+        data: {
+          id,
+          attendeeId: id,
+          ticketTypeId,
+          priceVnd: 0,
+          requestCode: id,
+          status: 'ISSUED',
+        },
+      });
+      await db.allocation.create({ data: { ticketTypeId, reservationId: id } });
+      await db.ticket.create({ data: { id, reservationId: id } });
+    }
+    await run(event.id, prefix);
+  } finally {
+    await db.attendanceRecord.deleteMany({ where: { ticketId: ids } });
+    await db.ticket.deleteMany({ where: { id: ids } });
+    await db.allocation.deleteMany({ where: { ticketTypeId } });
+    await db.reservation.deleteMany({ where: { id: ids } });
+    await db.user.deleteMany({ where: { id: ids } });
+    await db.ticketType.deleteMany({ where: { eventId: event.id } });
+    await db.event.delete({ where: { id: event.id } });
+  }
+}
+
+it('exports persisted email prefix candidates as safe text', async () => {
+  await withFreeTickets('F08 email prefixes', 1, async (eventId, prefix) => {
+    const id = prefix + '0';
+    const baseEmail = `csv-${randomUUID().slice(0, 8)}@student.hcmus.edu.vn`;
+    const candidates = [
+      '+' + baseEmail,
+      '-' + baseEmail,
+      '=' + baseEmail,
+      baseEmail,
+    ];
+    for (const email of candidates) {
+      await db.user.update({ where: { id }, data: { email } });
+      const before = await auditCount();
+      atFirstWrite = undefined;
+      const response = await csv(eventId).expect(200);
+      expect(await firstWriteCount()).toBe(before + 1);
+      const expectedEmail = /^[=+-]/.test(email) ? "'" + email : email;
+      expect(response.text).toContain(',"' + expectedEmail + '","FREE",');
+    }
+  });
+});
+
+// API-only regression. TC-F08-06 also needs commit-to-render evidence on E1.
+it('returns 20 consecutive committed changes through the dashboard API', async () => {
+  await withFreeTickets('F08 20 updates', 20, async (eventId, prefix) => {
+    const elapsedMs: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      await db.attendanceRecord.create({
+        data: { ticketId: prefix + i, checkedInAt: new Date() },
+      });
+      const committedAt = performance.now();
+      const res = await dashboard(eventId).expect(200);
+      elapsedMs.push(performance.now() - committedAt);
+      expect(res.body).toMatchObject({
+        issued: 20,
+        revenue: 0,
+        rate: Math.round(((i + 1) * 1000) / 20) / 10,
+      });
+    }
+    expect(elapsedMs).toHaveLength(20);
+    expect(elapsedMs.every((ms) => ms <= 5000)).toBe(true);
+  });
+}, 20000);

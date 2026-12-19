@@ -11,7 +11,11 @@ async function clubs(tx: Tx, userId: string) {
   const assignments = await tx.roleAssignment.findMany({
     where: {
       userId,
-      user: { status: 'ACTIVE' },
+      user: {
+        status: 'ACTIVE',
+        emailVerifiedAt: { not: null },
+        demoSlot: null,
+      },
       role: 'ORGANISER',
       scopeType: 'CLUB',
       revokedAt: null,
@@ -42,15 +46,15 @@ export class ReportsService {
   ) {}
 
   list(userId: string) {
-    return this.db.$transaction(
-      async (tx) =>
-        tx.event.findMany({
-          where: { clubId: { in: await clubs(tx, userId) } },
-          select: { id: true, title: true },
-          orderBy: [{ eventStart: 'desc' }, { id: 'asc' }],
-        }),
-      snapshot,
-    );
+    return this.db.$transaction(async (tx) => {
+      const clubIds = await clubs(tx, userId);
+      if (!clubIds.length) throw new ForbiddenException();
+      return tx.event.findMany({
+        where: { clubId: { in: clubIds } },
+        select: { id: true, title: true },
+        orderBy: [{ eventStart: 'desc' }, { id: 'asc' }],
+      });
+    }, snapshot);
   }
 
   dashboard(userId: string, eventId: string) {

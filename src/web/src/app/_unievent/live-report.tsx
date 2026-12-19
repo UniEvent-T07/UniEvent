@@ -15,6 +15,27 @@ type Snapshot = EventItem & {
   at: string;
 };
 
+async function withTimeout<T>(
+  signal: AbortSignal,
+  timeoutMs: number,
+  run: (attemptSignal: AbortSignal) => Promise<T>,
+) {
+  const attempt = new AbortController();
+  const abortAttempt = () => attempt.abort();
+  if (signal.aborted) {
+    attempt.abort();
+  } else {
+    signal.addEventListener("abort", abortAttempt, { once: true });
+  }
+  const timer = window.setTimeout(abortAttempt, timeoutMs);
+  try {
+    return await run(attempt.signal);
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", abortAttempt);
+  }
+}
+
 function useReport<T>(url: string) {
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
@@ -33,24 +54,36 @@ function useReport<T>(url: string) {
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
-    let timer: number;
+    let timer: number | undefined;
+    const intervalMs = 2000;
     async function refresh() {
+      const started = performance.now();
+      let delay = intervalMs;
       try {
-        const response = await fetch(url, {
-          cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+        const result = await withTimeout(signal, 4000, async (attemptSignal) => {
+          const response = await fetch(url, {
+            cache: "no-store",
+            signal: attemptSignal,
+          });
+          if (signal.aborted) return null;
+          if ([401, 403, 404].includes(response.status)) {
+            return { deniedStatus: response.status };
+          }
+          if (!response.ok) throw new Error();
+          const next: T = await response.json();
+          return { next };
         });
-        if (signal.aborted) return;
-        if ([401, 403, 404].includes(response.status)) return deny(response.status);
-        if (!response.ok) throw new Error();
-        const next: T = await response.json();
-        if (signal.aborted) return;
-        setData(next);
+        if (signal.aborted || !result) return;
+        if (result.deniedStatus !== undefined) return deny(result.deniedStatus);
+        setData(result.next);
         setFailed(false);
+        // Count response time toward the interval, but never overlap reads.
+        delay = Math.max(0, intervalMs - (performance.now() - started));
       } catch {
         if (signal.aborted) return;
         setFailed(true);
       }
-      timer = window.setTimeout(refresh, 2000);
+      if (!signal.aborted) timer = window.setTimeout(refresh, delay);
     }
     void refresh();
     return () => {
@@ -71,11 +104,14 @@ export function LiveReportIndex() {
   if (denied) return <AccessError status={denied} />;
   return <section className="stack" data-screen="SC-F08-01">
     <div><p className="scope-label">Người tổ chức</p><h1>Báo cáo sự kiện</h1></div>
-    {failed ? <Feedback kind="error">Không thể tải danh sách. <button onClick={retry}>Thử lại</button></Feedback>
-      : !data ? <Feedback>Đang tải sự kiện…</Feedback>
-      : data.length ? <><h2>Chọn sự kiện</h2><ul className="role-list">{data.map(event =>
-        <li key={event.id}><Link href={"/workspace/reports/" + encodeURIComponent(event.id)}>{event.title}</Link></li>)}</ul></>
-      : <Feedback>Chưa có sự kiện trong phạm vi được cấp.</Feedback>}
+    {failed && <Feedback kind="error">
+      {data ? "Mất kết nối hoặc không thể cập nhật danh sách." : "Không thể tải danh sách."}{" "}
+      <button onClick={retry}>Thử lại</button>
+    </Feedback>}
+    {!data && !failed && <Feedback>Đang tải sự kiện…</Feedback>}
+    {data && (data.length ? <><h2>Chọn sự kiện</h2><ul className="role-list">{data.map(event =>
+      <li key={event.id}><Link href={"/workspace/reports/" + encodeURIComponent(event.id)}>{event.title}</Link></li>)}</ul></>
+      : <Feedback>Chưa có sự kiện trong phạm vi được cấp.</Feedback>)}
   </section>;
 }
 
@@ -95,19 +131,34 @@ function Dashboard({ eventId }: { eventId: string }) {
     pending.current = controller;
     setDownload("busy");
     try {
-      const response = await fetch(url + "/csv", {
-        method: "POST", cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+      const result = await withTimeout(controller.signal, 30000, async (attemptSignal) => {
+        const response = await fetch(url + "/csv", {
+          method: "POST",
+          cache: "no-store",
+          signal: attemptSignal,
+        });
+        if (controller.signal.aborted) return null;
+        if ([401, 403, 404].includes(response.status)) {
+          return { deniedStatus: response.status };
+        }
+        const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+        if (response.status !== 200 || contentType !== "text/csv") throw new Error();
+        const blob = await response.blob();
+        if (blob.size === 0) throw new Error();
+        return { blob };
       });
-      if (controller.signal.aborted) return;
-      if ([401, 403, 404].includes(response.status)) return deny(response.status);
-      if (response.status !== 200 || !response.headers.get("content-type")?.startsWith("text/csv")) throw new Error();
-      const blob = await response.blob();
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || !result) return;
+      if (result.deniedStatus !== undefined) return deny(result.deniedStatus);
+      const objectUrl = URL.createObjectURL(result.blob);
       const anchor = document.createElement("a");
-      anchor.href = URL.createObjectURL(blob);
+      anchor.href = objectUrl;
       anchor.download = "unievent-" + eventId + ".csv";
+      document.body.append(anchor);
       anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+      anchor.remove();
+      window.setTimeout(() => {
+        if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(objectUrl);
+      }, 1000);
       setDownload("done");
     } catch {
       if (!controller.signal.aborted) setDownload("failed");
@@ -117,7 +168,8 @@ function Dashboard({ eventId }: { eventId: string }) {
   if (denied) return <AccessError status={denied} />;
   return <section className="stack" data-screen="SC-F08-01">
     <Link className="back-link" href="/workspace/reports">← Báo cáo sự kiện</Link>
-    {data && <div><p className="scope-label">Người tổ chức · {data.club.name}</p><h1>{data.title}</h1></div>}
+    {data ? <div><p className="scope-label">Người tổ chức · {data.club.name}</p><h1>{data.title}</h1></div>
+      : <div><p className="scope-label">Người tổ chức</p><h1>Báo cáo chi tiết sự kiện</h1></div>}
     <h2>Tổng quan tham dự</h2>
     {failed ? <Feedback kind="error">{data ? "Mất kết nối hoặc không thể cập nhật số liệu." : "Không thể lấy số liệu."}</Feedback>
       : !data ? <Feedback>Đang tải số liệu…</Feedback>

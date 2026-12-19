@@ -78,7 +78,9 @@ try {
   const results = [];
   for (let i = 1; i <= 20; i++) {
     const id = prefix + '-' + i;
-    // One atomic state fixture per unique displayed count.
+    // Bracket the commit and the second rendered frame with one monotonic
+    // clock. Including INSERT and automation latency gives an upper bound.
+    const started = performance.now();
     await db.query(
       `WITH u AS (
       INSERT INTO users(id,code,email,display_name,status,email_verified_at)
@@ -106,21 +108,21 @@ try {
       )
       .then((h) => h.jsonValue())
       .catch(() => null);
-    // The second frame precedes this query. Both timestamps use the DB clock,
-    // so this upper bound includes browser automation and query latency.
+    const ms = Math.ceil(performance.now() - started);
+    // Preserve DB evidence separately. Wall time can step backwards in a VM.
     const {
       rows: [trace],
     } = await db.query(
       `SELECT xmin::text AS tx, pg_xact_commit_timestamp(xmin) AS committed,
       clock_timestamp() AS observed_by,
-      ceil(extract(epoch from clock_timestamp()-pg_xact_commit_timestamp(xmin))*1000)::int AS ms
+      ceil(extract(epoch from clock_timestamp()-pg_xact_commit_timestamp(xmin))*1000)::int AS db_elapsed_ms
       FROM tickets WHERE id=$1`,
       [id],
     );
-    if (trace.ms === null) throw Error('Enable track_commit_timestamp');
+    if (trace.committed === null) throw Error('Enable track_commit_timestamp');
     const pass =
-      observed === String(initial + i) && trace.ms >= 0 && trace.ms <= 5000;
-    console.log(JSON.stringify({ i, observed, ...trace, pass }));
+      observed === String(initial + i) && ms >= 0 && ms <= 5000;
+    console.log(JSON.stringify({ i, observed, ...trace, ms, pass }));
     results.push(pass);
   }
   if (results.includes(false)) process.exitCode = 1;

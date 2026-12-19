@@ -1,5 +1,8 @@
+import { ForbiddenException } from '@nestjs/common';
+import type { AuditService } from '../audit.service.js';
+import type { PrismaService } from '../prisma.service.js';
 import { csvFor } from './csv.js';
-import { checkInRate } from './reports.service.js';
+import { checkInRate, ReportsService } from './reports.service.js';
 
 const ticket = {
   id: 'T1',
@@ -69,4 +72,46 @@ it('fails the entire export on an unconfirmed paid ticket', () => {
       { ...ticket, reservation: { ...ticket.reservation, priceVnd: 50000 } },
     ]),
   ).toThrow('payment');
+});
+
+it('rejects list when no active in-scope club assignment exists', async () => {
+  const tx = {
+    roleAssignment: { findMany: vi.fn().mockResolvedValue([]) },
+    event: { findMany: vi.fn() },
+  };
+  const db = {
+    $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+  } as unknown as PrismaService;
+  const service = new ReportsService(db, {} as AuditService);
+  await expect(service.list('usr_revoked')).rejects.toThrow(ForbiddenException);
+  expect(tx.event.findMany).not.toHaveBeenCalled();
+});
+
+it('throws instead of inventing zero when a confirming receipt has no amount', async () => {
+  const tx = {
+    roleAssignment: {
+      findMany: vi.fn().mockResolvedValue([{ scopeId: 'org_club_a' }]),
+    },
+    event: {
+      findFirst: vi.fn().mockResolvedValue({
+        id: 'evt_1',
+        title: 'Event',
+        club: { name: 'Club A' },
+      }),
+    },
+    ticket: { count: vi.fn().mockResolvedValue(1) },
+    paymentReceipt: {
+      aggregate: vi.fn().mockResolvedValue({
+        _sum: { amountVnd: null },
+        _count: { _all: 1, amountVnd: 0 },
+      }),
+    },
+  };
+  const db = {
+    $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+  } as unknown as PrismaService;
+  const service = new ReportsService(db, {} as AuditService);
+  await expect(service.dashboard('usr_organiser_club_a', 'evt_1')).rejects.toThrow(
+    'Missing confirmed amount',
+  );
 });

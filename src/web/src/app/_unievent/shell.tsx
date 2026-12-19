@@ -192,7 +192,9 @@ export function PublicEventSource({ sample, children }: { sample: ReactNode; chi
 export function PublicHeader() {
   const { auth } = useUniEvent();
   const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
-  const apiLinks = links.filter(({ href }) => href === "/proposals" || href === "/reviews" || href === "/admin/roles");
+  const apiLinks = links.filter(({ href }) =>
+    href === "/proposals" || href === "/reviews" || href === "/admin/roles" ||
+    (auth.state === "ready" && !auth.sample && href === "/workspace/reports"));
   return <header className="site-header">
     <nav aria-label="Điều hướng chính" className="site-nav">
       <Link className="site-name" href="/"><span className="brand-mark" aria-hidden="true">U</span>UniEvent</Link>
