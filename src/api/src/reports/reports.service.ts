@@ -1,6 +1,7 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit.service.js';
+import { isReceiptEligibleForConfirmedGross } from '../payments/br20-commit-evidence.policy.js';
 import { PrismaService } from '../prisma.service.js';
 import { csvFor } from './csv.js';
 
@@ -66,7 +67,9 @@ export class ReportsService {
         where: { reservation, attendance: { checkedInAt: { not: null } } },
       });
       // Only the selected receipt counts, even after an external refund or before issuance.
-      const receipts = await tx.paymentReceipt.aggregate({
+      // BR-20 / BR-22: receipts without durable BEFORE_EXPIRY proof (in flight or pending
+      // commit-time evidence) contribute 0 VND, so the shared policy filters them in code.
+      const receipts = await tx.paymentReceipt.findMany({
         where: {
           confirmedBy: {
             ...reservation,
@@ -74,15 +77,19 @@ export class ReportsService {
             status: { in: ['CONFIRMED', 'ISSUED'] },
           },
         },
-        _sum: { amountVnd: true },
-        _count: { _all: true, amountVnd: true },
+        select: { amountVnd: true, evidence: true },
       });
-      if (receipts._count._all !== receipts._count.amountVnd)
-        throw new Error('Missing confirmed amount');
+      let revenue = 0;
+      for (const receipt of receipts) {
+        if (receipt.amountVnd === null)
+          throw new Error('Missing confirmed amount');
+        if (isReceiptEligibleForConfirmedGross(receipt.evidence))
+          revenue += receipt.amountVnd;
+      }
       return {
         ...event,
         issued,
-        revenue: receipts._sum.amountVnd ?? 0,
+        revenue,
         rate: checkInRate(checked, issued),
         at: new Date().toISOString(),
       };

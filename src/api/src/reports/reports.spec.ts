@@ -101,10 +101,7 @@ it('throws instead of inventing zero when a confirming receipt has no amount', a
     },
     ticket: { count: vi.fn().mockResolvedValue(1) },
     paymentReceipt: {
-      aggregate: vi.fn().mockResolvedValue({
-        _sum: { amountVnd: null },
-        _count: { _all: 1, amountVnd: 0 },
-      }),
+      findMany: vi.fn().mockResolvedValue([{ amountVnd: null, evidence: null }]),
     },
   };
   const db = {
