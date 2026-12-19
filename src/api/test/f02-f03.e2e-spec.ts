@@ -109,6 +109,39 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
   const validJpeg = `data:image/jpeg;base64,${buildValidBaselineJpeg().toString('base64')}`;
 
   const api = () => request(app.getHttpServer());
+  async function expectDeniedPublication(
+    id: string,
+    organiser: string,
+    code: 'EVENT_NOT_APPROVED' | 'MISSING_TICKET_TYPES',
+  ) {
+    const snapshot = () => prisma.event.findUniqueOrThrow({
+      where: { id },
+      include: {
+        ticketTypes: { orderBy: { id: 'asc' } },
+        reviewRounds: { orderBy: { roundNumber: 'asc' }, include: { decision: true } },
+      },
+    });
+    const history = `/api/proposals/${id}/history`;
+    const before = await snapshot();
+    const previous = await api().get(history).set('Cookie', organiser).expect(200);
+    const result = await api()
+      .post(`/api/proposals/${id}/publish`)
+      .set('Origin', WEB_ORIGIN)
+      .set('Cookie', organiser)
+      .expect(code === 'EVENT_NOT_APPROVED' ? 409 : 400);
+    expect(result.body.code).toBe(code);
+    if (code === 'MISSING_TICKET_TYPES') {
+      expect(result.body.errors?.ticketTypes).toContain('Ticket Type');
+    }
+    expect(await snapshot()).toEqual(before);
+    const current = await api().get(history).set('Cookie', organiser).expect(200);
+    expect(current.body).toEqual(previous.body);
+    await api().get(history).expect(401);
+    await api().get(`/api/events/${id}`).expect(404);
+    const catalogue = await api().get('/api/events').expect(200);
+    expect(catalogue.body).not.toContainEqual(expect.objectContaining({ id }));
+  }
+
 
   async function signIn(userCode: string): Promise<string> {
     const res = await api()
@@ -642,13 +675,6 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         .expect(200);
       expect(chgRes.body.status).toBe(EventStatus.CHANGES_REQUESTED);
 
-      // Publish while Changes Requested rejected (TC-F02-13)
-      await api()
-        .post(`/api/proposals/${eventId}/publish`)
-        .set('Origin', WEB_ORIGIN)
-        .set('Cookie', org1Cookie)
-        .expect(409);
-
       // Configure via F04 so F03 review and F02 publishing exercise the same ticket data.
       for (const ticket of [
         { name: 'Free Ticket', priceVnd: 0, quantity: 20, hours: 48 },
@@ -669,6 +695,9 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
           .expect(201);
       }
       await api().get(`/api/events/${eventId}/ticket-types`).expect(404);
+
+      // TC-F02-13: valid F04 tickets cannot replace approval.
+      await expectDeniedPublication(eventId, org1Cookie, 'EVENT_NOT_APPROVED');
 
       // Approver detail shows configured tickets (TC-F03-03)
       const detailWithTickets = await api()
@@ -1045,7 +1074,7 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
       }
       clock.setNow(new Date(t0));
 
-      // TC-F02-13: Approved Event with missing tickets or invalid ticket config rejected on publish
+      // TC-F02-13: Approved Event with missing tickets rejected on publish
       const noTicketEvt = await prisma.event.create({
         data: {
           clubId: 'org_club_a',
@@ -1058,16 +1087,12 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
           capacity: 50,
           poster: '/fixtures/event-poster.png',
           status: EventStatus.APPROVED,
+          reviewRounds: { create: roundFixtures },
           createdById: 'usr_organiser_club_a',
         },
       });
       createdIds.push(noTicketEvt.id);
-      await api()
-        .post(`/api/proposals/${noTicketEvt.id}/publish`)
-        .set('Origin', WEB_ORIGIN)
-        .set('Cookie', org1Cookie)
-        .expect(400);
-      await api().get(`/api/events/${noTicketEvt.id}`).expect(404);
+      await expectDeniedPublication(noTicketEvt.id, org1Cookie, 'MISSING_TICKET_TYPES');
 
       // Same-title search isolation across Unit A and Unit B (TC-F03-13)
       const sharedTitle = `Shared Forum ${randomUUID()}`;
@@ -2130,6 +2155,11 @@ describe('F02 Proposals and F03 Approval Workflow (e2e)', () => {
         expect(afterEvt.location).toBe('Hall A');
         expect(await prisma.reviewRound.count({ where: { eventId: evt.id } })).toBe(roundsBefore);
         expect(await prisma.ticketType.count({ where: { eventId: evt.id } })).toBe(ticketsBefore);
+      }
+
+      // TC-F02-13: Unapproved states reject publication with 409 EVENT_NOT_APPROVED and stay hidden from Guests
+      for (const evt of [draftA, submittedA, changesA, rejectedA]) {
+        await expectDeniedPublication(evt.id, orgACookie, 'EVENT_NOT_APPROVED');
       }
 
       // TC-F03-01: Queue strictly scoped to Unit A Submitted proposals (excludes Unit B & non-Submitted Unit A states)

@@ -556,6 +556,28 @@ describe('ProposalsService', () => {
       { now: () => now } as ClockService,
     );
 
+    for (const status of [
+      EventStatus.DRAFT,
+      EventStatus.SUBMITTED,
+      EventStatus.CHANGES_REQUESTED,
+      EventStatus.REJECTED,
+    ]) {
+      tx.event.findUnique.mockResolvedValueOnce({ ...approved, status, ticketTypes: [ticket] });
+      await expect(service.publishProposal(organiserUser, 'evt_1'), status).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'EVENT_NOT_APPROVED' },
+      });
+    }
+
+    tx.event.findUnique.mockResolvedValueOnce({ ...approved, ticketTypes: [] });
+    await expect(service.publishProposal(organiserUser, 'evt_1')).rejects.toMatchObject({
+      status: 400,
+      response: {
+        code: 'MISSING_TICKET_TYPES',
+        errors: { ticketTypes: expect.stringContaining('At least one valid Ticket Type') },
+      },
+    });
+
     // Supply each invalid configuration through the read boundary without persisting it.
     for (const [invalidTicket, expectedError] of [
       [{ ...ticket, quantity: 61 }, 'exceeds Event capacity'],
