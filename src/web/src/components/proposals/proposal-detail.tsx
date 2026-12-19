@@ -22,6 +22,19 @@ type State =
   | { status: "error"; message: string }
   | { status: "ready"; proposal: ProposalItem };
 
+function formatApiErrorMessage(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) {
+    return fallback;
+  }
+  const fieldDetails = Object.values(error.fieldErrors).filter(
+    (msg) => typeof msg === "string" && msg.trim().length > 0,
+  );
+  if (fieldDetails.length > 0) {
+    return fieldDetails.join(" ");
+  }
+  return error.message;
+}
+
 export default function ProposalDetail({ eventId }: { eventId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [confirmSubmit, setConfirmSubmit] = useState(false);
@@ -100,9 +113,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
     } catch (error) {
       setConfirmSubmit(false);
       setActionError(
-        error instanceof ApiError
-          ? error.message
-          : "Không thể gửi đề xuất. Vui lòng thử lại.",
+        formatApiErrorMessage(error, "Không thể gửi đề xuất. Vui lòng thử lại."),
       );
     } finally {
       setIsMutating(false);
@@ -128,9 +139,10 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
       );
     } catch (error) {
       setActionError(
-        error instanceof ApiError
-          ? error.message
-          : "Không thể công bố sự kiện. Vui lòng thử lại.",
+        formatApiErrorMessage(
+          error,
+          "Không thể công bố sự kiện. Vui lòng thử lại.",
+        ),
       );
     } finally {
       setIsMutating(false);

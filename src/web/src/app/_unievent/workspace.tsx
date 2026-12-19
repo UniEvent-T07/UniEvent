@@ -7,6 +7,7 @@ import { fixtureMode, hasRole } from "./fixtures";
 import type { Session } from "./fixtures";
 import { ProposalDetail, ProposalEditor, ProposalList, ReviewDetail, ReviewList } from "./proposals";
 import { PaymentExceptions } from "./payment-exceptions";
+import { LiveReport, LiveReportIndex } from './live-report';
 import { Report, ReportIndex } from "./reporting";
 import { Scanner } from "./scanner";
 import { AccessRequired, Feedback, WorkspaceShell, useUniEvent } from "./shell";
@@ -15,14 +16,15 @@ import { Forbidden } from "./ui";
 const administration = ["roles", "organisations", "accounts", "audit"];
 
 export function Workspace({ path, club }: { path: string[]; club?: string }) {
+  const { auth } = useUniEvent();
   return <AccessRequired>{(session) => <WorkspaceShell session={session}>
-    {fixtureMode && <p className="scope-label workspace-fixture">Dữ liệu mẫu · thao tác chỉ áp dụng trong tab này</p>}
+    {fixtureMode && (path[0] !== "reports" || (auth.state === "ready" && auth.sample)) && <p className="scope-label workspace-fixture">Dữ liệu mẫu · thao tác chỉ áp dụng trong tab này</p>}
     <WorkspaceContent path={path} club={club} session={session} />
   </WorkspaceShell>}</AccessRequired>;
 }
 
 function WorkspaceContent({ path, club, session }: { path: string[]; club?: string; session: Session }) {
-  const { fixtures } = useUniEvent();
+  const { fixtures, auth } = useUniEvent();
   const [section, id, tab] = path;
   if (!section) return <div className="stack"><h1>Khu vực làm việc</h1><Link href="/me">Mở tài khoản và các quyền được cấp</Link></div>;
   if (path.length > 3) return <Missing />;
@@ -32,6 +34,10 @@ function WorkspaceContent({ path, club, session }: { path: string[]; club?: stri
     administration.includes(section) || section === "payment-exceptions" ? "ADMINISTRATOR" : null;
   if (!role) return <Missing />;
   if (!hasRole(session, role)) return <Forbidden />;
+  if (section === "reports" && auth.state === "ready" && !auth.sample) {
+    if (tab) return <Missing />;
+    return id ? <LiveReport key={session.id} eventId={id} /> : <LiveReportIndex key={session.id} />;
+  }
   if (!fixtureMode) return <Feedback>API cho khu vực này đang chờ tích hợp.</Feedback>;
   if (!fixtures) return <Feedback>Đang tải dữ liệu mẫu…</Feedback>;
 

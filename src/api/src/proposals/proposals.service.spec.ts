@@ -556,6 +556,28 @@ describe('ProposalsService', () => {
       { now: () => now } as ClockService,
     );
 
+    for (const status of [
+      EventStatus.DRAFT,
+      EventStatus.SUBMITTED,
+      EventStatus.CHANGES_REQUESTED,
+      EventStatus.REJECTED,
+    ]) {
+      tx.event.findUnique.mockResolvedValueOnce({ ...approved, status, ticketTypes: [ticket] });
+      await expect(service.publishProposal(organiserUser, 'evt_1'), status).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'EVENT_NOT_APPROVED' },
+      });
+    }
+
+    tx.event.findUnique.mockResolvedValueOnce({ ...approved, ticketTypes: [] });
+    await expect(service.publishProposal(organiserUser, 'evt_1')).rejects.toMatchObject({
+      status: 400,
+      response: {
+        code: 'MISSING_TICKET_TYPES',
+        errors: { ticketTypes: expect.stringContaining('At least one valid Ticket Type') },
+      },
+    });
+
     // Supply each invalid configuration through the read boundary without persisting it.
     for (const [invalidTicket, expectedError] of [
       [{ ...ticket, quantity: 61 }, 'exceeds Event capacity'],
@@ -717,5 +739,106 @@ describe('ProposalsService', () => {
       expect('approverId' in (rounds[1].decision as Record<string, unknown>)).toBe(false);
       expect('approver' in (rounds[1].decision as Record<string, unknown>)).toBe(false);
     }
+  });
+
+  it('re-verifies active Club and Approval Unit under FOR SHARE lock inside createDraft transaction (BR-05, BR-10)', async () => {
+    const now = new Date('2026-12-10T10:00:00.000Z');
+    const validBody = {
+      clubId: 'org_club_a',
+      title: 'Concurrent Draft',
+      description: 'Desc',
+      eventStart: new Date(now.getTime() + 72 * 3_600_000).toISOString(),
+      eventEnd: new Date(now.getTime() + 74 * 3_600_000).toISOString(),
+      location: 'Hall A',
+      capacity: 50,
+      poster: '/fixtures/event-poster.png',
+    };
+    vi.mocked(eventValidation.validateEventFields).mockResolvedValue({
+      title: validBody.title,
+      description: validBody.description,
+      eventStart: new Date(validBody.eventStart),
+      eventEnd: new Date(validBody.eventEnd),
+      location: validBody.location,
+      capacity: validBody.capacity,
+      poster: validBody.poster,
+    });
+
+    const activeRoute = {
+      id: 'org_club_a',
+      type: OrganisationType.CLUB,
+      status: OrganisationStatus.ACTIVE,
+      approvalUnitId: 'org_unit_a',
+      approvalUnit: {
+        id: 'org_unit_a',
+        type: OrganisationType.APPROVAL_UNIT,
+        status: OrganisationStatus.ACTIVE,
+      },
+    };
+
+    // Case 1: Club becomes DISABLED while validateEventFields runs before transaction lock
+    const txClubDisabled = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'org_club_a' }, { id: 'org_unit_a' }]),
+      organisation: {
+        findUnique: vi.fn().mockResolvedValue({
+          ...activeRoute,
+          status: OrganisationStatus.DISABLED,
+        }),
+      },
+      event: { create: vi.fn() },
+    };
+    const recordAudit1 = vi.fn();
+    const audit1 = { record: recordAudit1 } as unknown as AuditService;
+    const service1 = new ProposalsService(
+      {
+        organisation: { findUnique: vi.fn().mockResolvedValue(activeRoute) },
+        $transaction: vi.fn((fn: (t: typeof txClubDisabled) => Promise<unknown>) =>
+          fn(txClubDisabled),
+        ),
+      } as unknown as PrismaService,
+      audit1,
+      { now: () => now } as ClockService,
+    );
+
+    await expect(service1.createDraft(organiserUser, validBody)).rejects.toThrow(
+      ForbiddenException,
+    );
+    expect(txClubDisabled.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(txClubDisabled.event.create).not.toHaveBeenCalled();
+    expect(recordAudit1).not.toHaveBeenCalled();
+
+    // Case 2: Approval Unit becomes DISABLED while validateEventFields runs before transaction lock
+    const txUnitDisabled = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'org_club_a' }, { id: 'org_unit_a' }]),
+      organisation: {
+        findUnique: vi.fn().mockResolvedValue({
+          ...activeRoute,
+          approvalUnit: {
+            ...activeRoute.approvalUnit,
+            status: OrganisationStatus.DISABLED,
+          },
+        }),
+      },
+      event: { create: vi.fn() },
+    };
+    const recordAudit2 = vi.fn();
+    const audit2 = { record: recordAudit2 } as unknown as AuditService;
+    const service2 = new ProposalsService(
+      {
+        organisation: { findUnique: vi.fn().mockResolvedValue(activeRoute) },
+        $transaction: vi.fn((fn: (t: typeof txUnitDisabled) => Promise<unknown>) =>
+          fn(txUnitDisabled),
+        ),
+      } as unknown as PrismaService,
+      audit2,
+      { now: () => now } as ClockService,
+    );
+
+    await expect(service2.createDraft(organiserUser, validBody)).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'INVALID_APPROVAL_ROUTE' },
+    });
+    expect(txUnitDisabled.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(txUnitDisabled.event.create).not.toHaveBeenCalled();
+    expect(recordAudit2).not.toHaveBeenCalled();
   });
 });

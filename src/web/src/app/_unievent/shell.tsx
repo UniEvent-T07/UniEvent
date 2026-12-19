@@ -197,7 +197,8 @@ export function PublicHeader() {
     href === "/reviews" ||
     href === "/admin/roles" ||
     href === "/my-tickets" ||
-    href === "/payment-exceptions"
+    href === "/payment-exceptions" ||
+    (auth.state === "ready" && !auth.sample && href === "/workspace/reports")
   );
   return <header className="site-header">
     <nav aria-label="Điều hướng chính" className="site-nav">

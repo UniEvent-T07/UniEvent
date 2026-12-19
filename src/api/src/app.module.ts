@@ -8,6 +8,7 @@ import { EventsSharedModule } from './events/events-shared.module.js';
 import { PaymentsModule } from './payments/payments.module.js';
 import { PrismaModule } from './prisma.module.js';
 import { ProposalsModule } from './proposals/proposals.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 import { ReservationsModule } from './reservations/reservations.module.js';
 import { TicketTypesModule } from './ticket-types/ticket-types.module.js';
 import { TicketsModule } from './tickets/tickets.module.js';
@@ -21,6 +22,7 @@ import { TicketsModule } from './tickets/tickets.module.js';
     ProposalsModule,
     ApprovalsModule,
     TicketTypesModule,
+    ReportsModule,
     ReservationsModule,
     TicketsModule,
     PaymentsModule,

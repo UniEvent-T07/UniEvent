@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
+import { authHref, authReturnTarget } from "../../_unievent/auth-links";
 import {
   ReservationApiError,
   fetchReservation,
@@ -191,7 +192,14 @@ export default function OrderCheckoutView({
       <section className="panel signed-out" data-screen="SC-F05-02">
         <h2>Cần đăng nhập để xem đơn đặt vé</h2>
         <p>Vui lòng đăng nhập bằng tài khoản Người tham dự đã tạo đơn này.</p>
-        <Link href="/dev-login">Đi tới trang đăng nhập</Link>
+        <Link
+          href={authHref(
+            "/login",
+            authReturnTarget(`/orders/${reservationId}`),
+          )}
+        >
+          Đi tới trang đăng nhập
+        </Link>
       </section>
     );
   }
