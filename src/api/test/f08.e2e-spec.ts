@@ -499,6 +499,106 @@ it('TC-F08-19: separates issued tickets from confirmed revenue and an unpaid hol
   }
 }, 15000);
 
+it('TC-F08-20: counts only BR-20 eligible confirming receipts in revenue', async () => {
+  const event = await db.event.create({
+    data: {
+      clubId: 'org_club_a',
+      approvalUnitId: 'org_unit_a',
+      title: 'F08 BR-20 gross',
+      description: 'F08',
+      poster: '/test',
+      status: 'PUBLISHED',
+      capacity: 10,
+      location: 'Hall',
+      eventStart: new Date(Date.now() + 86400000),
+      eventEnd: new Date(Date.now() + 90000000),
+    },
+  });
+  const prefix = event.id + '-';
+  const ids = { startsWith: prefix };
+  const target = { ticketType: { eventId: event.id } };
+  const priceVnd = 100000;
+  const evidences = [
+    { rule: 'R11_CONFIRMING', br20Evidence: { verdict: 'BEFORE_EXPIRY' } },
+    {
+      rule: 'R11_PENDING_COMMIT_TIME_EVIDENCE',
+      br20Evidence: { verdict: 'PENDING_COMMIT_TIME_EVIDENCE' },
+    },
+    { rule: 'R11_CONFIRMING' },
+  ];
+  try {
+    await db.ticketType.create({
+      data: {
+        id: prefix + 'type',
+        eventId: event.id,
+        name: 'Paid',
+        priceVnd,
+        quantity: evidences.length,
+        perAccountLimit: 1,
+        salesStart: new Date(Date.now() - 3600000),
+        salesEnd: new Date(Date.now() + 3600000),
+      },
+    });
+    for (const [i, evidence] of evidences.entries()) {
+      const id = prefix + i;
+      await db.user.create({
+        data: {
+          id,
+          code: id,
+          email: id + '@unievent.example',
+          displayName: id,
+          status: 'ACTIVE',
+          emailVerifiedAt: new Date(),
+        },
+      });
+      await db.reservation.create({
+        data: {
+          id,
+          attendeeId: id,
+          ticketTypeId: prefix + 'type',
+          priceVnd,
+          requestCode: id,
+          invoiceCode: id,
+          expiresAt: new Date(Date.now() + 900000),
+          status: 'HOLDING',
+        },
+      });
+      await db.allocation.create({
+        data: { ticketTypeId: prefix + 'type', reservationId: id },
+      });
+      await db.paymentReceipt.create({
+        data: {
+          id,
+          reservationId: id,
+          providerReference: id,
+          invoiceCode: id,
+          amountVnd: priceVnd,
+          currency: 'VND',
+          reconciliationStatus: 'MATCHED',
+          evidence,
+        },
+      });
+      await db.reservation.update({
+        where: { id },
+        data: { confirmingPaymentReceiptId: id, status: 'CONFIRMED' },
+      });
+    }
+    // Only the BEFORE_EXPIRY receipt counts; pending and in-flight receipts add 0 VND.
+    expect((await dashboard(event.id).expect(200)).body).toMatchObject({
+      issued: 0,
+      revenue: priceVnd,
+    });
+  } finally {
+    await db.allocation.deleteMany({ where: target });
+    await db.$executeRaw`WITH removed AS (
+        DELETE FROM payment_receipts WHERE id LIKE ${prefix + '%'}
+      ) DELETE FROM reservations WHERE id LIKE ${prefix + '%'}`;
+    await db.user.deleteMany({ where: { id: ids } });
+    await db.ticketType.deleteMany({ where: { eventId: event.id } });
+    await db.event.delete({ where: { id: event.id } });
+  }
+}, 15000);
+
 async function withFreeTickets(
   title: string,
   count: number,
