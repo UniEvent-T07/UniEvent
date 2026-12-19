@@ -112,6 +112,9 @@ export function formatAttendanceForbiddenMessage(
   context: "events" | "event" | "scan" | "reconcile",
 ): string {
   const raw = error.message.trim();
+  if (error.status === 401) {
+    return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại bằng tài khoản Người soát vé.";
+  }
   const isGenericGuardMessage =
     raw.length === 0 || /^forbidden$/i.test(raw) || /^forbidden resource$/i.test(raw);
   if (error.status === 403 && isGenericGuardMessage) {

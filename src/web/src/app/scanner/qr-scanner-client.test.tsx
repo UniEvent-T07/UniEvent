@@ -27,6 +27,7 @@ const sampleEvent = {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -286,6 +287,87 @@ describe("QrScannerClient (SC-F07-01)", () => {
     const banner = await screen.findByTestId("scan-result-banner");
     expect(banner.getAttribute("data-outcome")).toBe("VALID");
     expect(vi.mocked(jsQR)).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  });
+
+  it("falls back cleanly to canvas + jsQR when BarcodeDetector exists but throws NotSupportedError", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          serverNow: "2026-12-15T09:50:00.000Z",
+          events: [sampleEvent],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          scanId: "scan_fallback_1",
+          serverTraceId: "trc_fallback_1",
+          eventId: "evt_published_paid",
+          ticketId: "tkt_issued_unchecked",
+          operation: "CHECK_IN",
+          outcome: "VALID",
+          reason: "CHECKED_IN_OK",
+          state: "CHECKED_IN",
+          recordedAt: "2026-12-15T09:50:05.000Z",
+          checkedInAt: "2026-12-15T09:50:05.000Z",
+          checkedOutAt: null,
+          serverNow: "2026-12-15T09:50:05.000Z",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          serverNow: "2026-12-15T09:50:06.000Z",
+          event: sampleEvent,
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValueOnce({
+          getTracks: () => [{ stop: vi.fn() }],
+        }),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+
+    const fakeImageData = {
+      data: new Uint8ClampedArray(640 * 480 * 4),
+      width: 640,
+      height: 480,
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: vi.fn(),
+      getImageData: vi.fn().mockReturnValue(fakeImageData),
+    } as unknown as CanvasRenderingContext2D);
+
+    const detectReject = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException("qr_code not supported", "NotSupportedError"));
+    vi.stubGlobal(
+      "BarcodeDetector",
+      class MockBarcodeDetector {
+        detect = detectReject;
+      },
+    );
+    vi.mocked(jsQR).mockReturnValueOnce({
+      data: "UE1.tkt_issued_unchecked.evt_published_paid.sig",
+    } as ReturnType<typeof jsQR>);
+
+    render(<QrScannerClient />);
+    await screen.findByText(/Published Paid Event/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Mở camera" }));
+    const readBtn = await screen.findByRole("button", { name: "Đọc QR từ camera" });
+    fireEvent.click(readBtn);
+
+    const banner = await screen.findByTestId("scan-result-banner");
+    expect(banner.getAttribute("data-outcome")).toBe("VALID");
+    expect(detectReject).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(jsQR)).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
   });
 
   it("TC-F07-11: explains denied camera permission cleanly and allows manual QR fallback", async () => {
@@ -423,26 +505,36 @@ describe("QrScannerClient (SC-F07-01)", () => {
       expect(screen.getByText(/15\/17 lượt đã ghi/)).toBeTruthy();
     });
 
-    // Copy JSON verifies all 17 entries (including NETWORK_ERROR) are preserved without 15-row truncation
+    // Copy JSON verifies all 17 entries are exported in chronological order (sequence 1..17)
     fireEvent.click(
       screen.getByRole("button", { name: "Sao chép bằng chứng JSON (NFR-01)" }),
     );
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const exported = JSON.parse(writeText.mock.calls[0][0] as string) as Array<{
+      scanId: string;
       networkOutcome: string;
       recordedTimeDisplayed: string | null;
     }>;
     expect(exported).toHaveLength(17);
-    expect(exported[0].networkOutcome).toBe("NETWORK_ERROR");
-    expect(exported[1].networkOutcome).toBe("OK");
-    expect(exported[1].recordedTimeDisplayed).toBe("2026-12-15T16:00:00.000+07:00");
+    expect(exported[0].scanId).toBe("scan_batch_1");
+    expect(exported[0].networkOutcome).toBe("OK");
+    expect(exported[0].recordedTimeDisplayed).toBe("2026-12-15T16:00:00.000+07:00");
+    expect(exported[16].networkOutcome).toBe("NETWORK_ERROR");
 
-    // Download JSON fallback works without clipboard
+    // Download JSON fallback defers URL.revokeObjectURL (safe for iOS Safari)
+    const setTimeoutSpy = vi.spyOn(window, "setTimeout");
     fireEvent.click(
       screen.getByRole("button", { name: "Tải file JSON (NFR-01)" }),
     );
     expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    const revokeTimerCall = setTimeoutSpy.mock.calls.find(
+      (call) => call[1] === 1000,
+    );
+    expect(revokeTimerCall).toBeTruthy();
+    (revokeTimerCall?.[0] as () => void)();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-evidence");
+    setTimeoutSpy.mockRestore();
 
     // Reconcile durable server state
     fireEvent.click(

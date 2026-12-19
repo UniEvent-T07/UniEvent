@@ -86,9 +86,13 @@ async function decodeQrFromVideo(
   ).BarcodeDetector;
 
   if (DetectorCtor) {
-    const detector = new DetectorCtor({ formats: ["qr_code"] });
-    const detected = await detector.detect(video);
-    return detected[0]?.rawValue?.trim() || null;
+    try {
+      const detector = new DetectorCtor({ formats: ["qr_code"] });
+      const detected = await detector.detect(video);
+      return detected[0]?.rawValue?.trim() || null;
+    } catch {
+      // Fall through to <canvas> + jsQR if BarcodeDetector lacks qr_code support or throws.
+    }
   }
 
   // Fallback for browsers without BarcodeDetector (notably iPhone Safari) via <canvas> + jsQR.
@@ -560,10 +564,11 @@ export default function QrScannerClient({
       );
       return;
     }
+    const chronological = [...evidenceLog].reverse();
     try {
-      await navigator.clipboard.writeText(JSON.stringify(evidenceLog, null, 2));
+      await navigator.clipboard.writeText(JSON.stringify(chronological, null, 2));
       setExportStatus(
-        `Đã sao chép bằng chứng JSON cho đủ ${evidenceLog.length} lượt quét.`,
+        `Đã sao chép bằng chứng JSON cho đủ ${chronological.length} lượt quét.`,
       );
     } catch {
       setExportStatus(
@@ -574,7 +579,8 @@ export default function QrScannerClient({
 
   function handleDownloadEvidenceJson() {
     if (evidenceLog.length === 0) return;
-    const blob = new Blob([JSON.stringify(evidenceLog, null, 2)], {
+    const chronological = [...evidenceLog].reverse();
+    const blob = new Blob([JSON.stringify(chronological, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
@@ -584,9 +590,10 @@ export default function QrScannerClient({
     document.body.appendChild(anchor);
     anchor.click();
     anchor.remove();
-    URL.revokeObjectURL(url);
+    // Defer revocation so iOS Safari finishes reading the Blob URL asynchronously.
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     setExportStatus(
-      `Đã tải file bằng chứng JSON gồm ${evidenceLog.length} lượt quét.`,
+      `Đã tải file bằng chứng JSON gồm ${chronological.length} lượt quét.`,
     );
   }
 

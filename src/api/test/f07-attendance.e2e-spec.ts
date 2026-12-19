@@ -258,6 +258,35 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
     try {
       const cookieA = await signIn(noRow.checkerA);
 
+      // Verify GET /api/attendance/events and GET /api/attendance/events/:eventId return 200 with accurate initial counts
+      const listBefore = await client()
+        .get('/api/attendance/events')
+        .set('Cookie', cookieA)
+        .expect(200);
+      expect(listBefore.body.events).toEqual([
+        expect.objectContaining({
+          id: noRow.eventId,
+          clubName: expect.any(String),
+          location: 'Gate A',
+          status: EventStatus.PUBLISHED,
+          counts: {
+            issuedTickets: 1,
+            checkedInTickets: 0,
+            checkedOutTickets: 0,
+          },
+        }),
+      ]);
+
+      const detailBefore = await client()
+        .get(`/api/attendance/events/${noRow.eventId}`)
+        .set('Cookie', cookieA)
+        .expect(200);
+      expect(detailBefore.body.event.counts).toEqual({
+        issuedTickets: 1,
+        checkedInTickets: 0,
+        checkedOutTickets: 0,
+      });
+
       // TC-F07-06: check-out before check-in -> INVALID with zero DB write
       clock.fixedNow = tCheckIn;
       const earlyOut = await client()
@@ -295,6 +324,16 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
       expect(checkInRes.body.recordedAt).toBe(tCheckIn.toISOString());
       expect(checkInRes.body.scanId).toBe('scan-in-1');
 
+      const detailAfterIn = await client()
+        .get(`/api/attendance/events/${noRow.eventId}`)
+        .set('Cookie', cookieA)
+        .expect(200);
+      expect(detailAfterIn.body.event.counts).toEqual({
+        issuedTickets: 1,
+        checkedInTickets: 1,
+        checkedOutTickets: 0,
+      });
+
       // Check-out preserves original checkInAt and writes checkOutAt
       clock.fixedNow = tCheckOut;
       const checkOutRes = await client()
@@ -311,6 +350,16 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
       expect(checkOutRes.body.state).toBe('CHECKED_OUT');
       expect(checkOutRes.body.checkedInAt).toBe(tCheckIn.toISOString());
       expect(checkOutRes.body.checkedOutAt).toBe(tCheckOut.toISOString());
+
+      const listAfterOut = await client()
+        .get('/api/attendance/events')
+        .set('Cookie', cookieA)
+        .expect(200);
+      expect(listAfterOut.body.events[0].counts).toEqual({
+        issuedTickets: 1,
+        checkedInTickets: 1,
+        checkedOutTickets: 1,
+      });
 
       // Compatibility empty-row fixture
       const cookieEmpty = await signIn(emptyRow.checkerA);
@@ -677,12 +726,16 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
   }, 25_000);
 
   it('TC-F07-12, TC-F07-13 & DB constraint: rolls back cleanly on pre-commit fault, reconciles durable state read-only, and enforces checkout >= checkin in PostgreSQL', async () => {
+    const tIn = new Date('2026-12-20T09:30:00.000Z');
     const f = await createIsolatedTicketFixture({
       withEmptyAttendanceRow: false,
     });
+    const fOut = await createIsolatedTicketFixture({
+      checkedInAt: tIn,
+      checkedOutAt: null,
+    });
     try {
       const cookie = await signIn(f.checkerA);
-      const tIn = new Date('2026-12-20T09:30:00.000Z');
       clock.fixedNow = tIn;
 
       // TC-F07-12: pre-commit fault injection rolls back AttendanceRecord creation
@@ -716,7 +769,7 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
         .expect(200);
       expect(ok.body.outcome).toBe('VALID');
 
-      // TC-F07-13 Variant A (CHECK_IN): read-only reconcile reports committed CHECKED_IN + checkedInAt,
+      // TC-F07-13 Variant A (CHECK_IN on independent fixture f): read-only reconcile reports committed CHECKED_IN + checkedInAt,
       // and an intentional repeat CHECK_IN scan afterwards returns ALREADY_USED preserving original checkedInAt
       const reconciledIn = await client()
         .post(`/api/attendance/events/${f.eventId}/reconcile`)
@@ -744,26 +797,27 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
       expect(repeatAfterInReconcile.body.outcome).toBe('ALREADY_USED');
       expect(repeatAfterInReconcile.body.recordedAt).toBe(tIn.toISOString());
 
-      // TC-F07-13 Variant B (CHECK_OUT): commit check-out, reconcile read-only, then repeat CHECK_OUT -> ALREADY_USED
+      // TC-F07-13 Variant B (CHECK_OUT on independent fixture fOut): commit check-out, reconcile read-only, then repeat CHECK_OUT -> ALREADY_USED
+      const cookieOut = await signIn(fOut.checkerA);
       const tOut = new Date('2026-12-20T11:15:00.000Z');
       clock.fixedNow = tOut;
       const outOk = await client()
-        .post(`/api/attendance/events/${f.eventId}/scan`)
-        .set('Cookie', cookie)
+        .post(`/api/attendance/events/${fOut.eventId}/scan`)
+        .set('Cookie', cookieOut)
         .set('Origin', WEB_ORIGIN)
-        .send({ operation: 'CHECK_OUT', qrPayload: f.qrToken })
+        .send({ operation: 'CHECK_OUT', qrPayload: fOut.qrToken })
         .expect(200);
       expect(outOk.body.outcome).toBe('VALID');
 
       const reconciledOut = await client()
-        .post(`/api/attendance/events/${f.eventId}/reconcile`)
-        .set('Cookie', cookie)
+        .post(`/api/attendance/events/${fOut.eventId}/reconcile`)
+        .set('Cookie', cookieOut)
         .set('Origin', WEB_ORIGIN)
-        .send({ qrPayload: f.qrToken })
+        .send({ qrPayload: fOut.qrToken })
         .expect(200);
       expect(reconciledOut.body).toMatchObject({
-        eventId: f.eventId,
-        ticketId: f.ticketId,
+        eventId: fOut.eventId,
+        ticketId: fOut.ticketId,
         validSignature: true,
         belongsToEvent: true,
         state: 'CHECKED_OUT',
@@ -773,10 +827,10 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
 
       clock.fixedNow = new Date(tOut.getTime() + 60_000);
       const repeatAfterOutReconcile = await client()
-        .post(`/api/attendance/events/${f.eventId}/scan`)
-        .set('Cookie', cookie)
+        .post(`/api/attendance/events/${fOut.eventId}/scan`)
+        .set('Cookie', cookieOut)
         .set('Origin', WEB_ORIGIN)
-        .send({ operation: 'CHECK_OUT', qrPayload: f.qrToken })
+        .send({ operation: 'CHECK_OUT', qrPayload: fOut.qrToken })
         .expect(200);
       expect(repeatAfterOutReconcile.body.outcome).toBe('ALREADY_USED');
       expect(repeatAfterOutReconcile.body.recordedAt).toBe(tOut.toISOString());
@@ -819,6 +873,7 @@ describe('F07 QR Check-in and Check-out Scanner (e2e — TC-F07-01 to TC-F07-13)
       ).rejects.toThrow('attendance_records_checkout_requires_checkin_check');
     } finally {
       await cleanupFixture(f);
+      await cleanupFixture(fOut);
     }
-  });
+  }, 20_000);
 });
