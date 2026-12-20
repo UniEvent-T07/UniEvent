@@ -5,6 +5,27 @@ import { authHref, authReturnTarget } from "./auth-links";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import {
+  AlertTriangle,
+  BarChart3,
+  Building2,
+  CalendarDays,
+  ClipboardCheck,
+  FileText,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Menu,
+  PanelLeft,
+  QrCode,
+  ScrollText,
+  ShieldCheck,
+  Ticket,
+  UserCircle,
+  Users,
+  X,
+} from "lucide-react";
+import { BrandMark } from "../../components/ui/brand-mark";
 import { roleLabels, scopeLabels } from "../role-assignment";
 import { createFixtures, fixtureMode, hasRole } from "./fixtures";
 import type { Fixtures, Session } from "./fixtures";
@@ -12,12 +33,16 @@ import { createSalesFixtures } from "./sales-fixtures";
 
 const fixturesKey = "unievent.pa51.fixtures.v1";
 const sessionKey = "unievent.pa51.session.v1";
-type Auth = { state: "loading" | "guest" | "unavailable" | "expired" } |
-  { state: "ready"; session: Session; sample: boolean };
+type Auth =
+  | { state: "loading" | "guest" | "unavailable" | "expired" }
+  | { state: "ready"; session: Session; sample: boolean };
 type Update = (current: Fixtures) => void;
 type Context = {
-  auth: Auth; fixtures: Fixtures | null; signInSample: (id: string) => Session | undefined;
-  signOut: () => Promise<void>; retrySession: () => void;
+  auth: Auth;
+  fixtures: Fixtures | null;
+  signInSample: (id: string) => Session | undefined;
+  signOut: () => Promise<void>;
+  retrySession: () => void;
   update: (action: string | null, target: string, apply: Update) => string;
 };
 const UniEventContext = createContext<Context | null>(null);
@@ -28,10 +53,14 @@ export function useUniEvent() {
   return context;
 }
 
+export function useOptionalUniEvent() {
+  return useContext(UniEventContext);
+}
+
 function readStorage<T>(key: string): T | undefined {
   try {
     const value = sessionStorage.getItem(key);
-    return value ? JSON.parse(value) as T : undefined;
+    return value ? (JSON.parse(value) as T) : undefined;
   } catch {
     return undefined;
   }
@@ -43,6 +72,13 @@ function writeStorage(key: string, value: unknown) {
   } catch {
     // The preview remains usable in memory when storage is unavailable.
   }
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
 export function UniEventProvider({ children }: { children: ReactNode }) {
@@ -61,23 +97,36 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
       if (!active) return;
       const stored = readStorage<Fixtures>(fixturesKey);
       const seed = createFixtures();
-      const data = stored && !stored.sales ? {
-        ...stored,
-        accounts: [...stored.accounts, ...seed.accounts.filter((account) =>
-          !stored.accounts.some((existing) => existing.id === account.id))],
-        events: stored.events.map((event) => ({
-          ...event,
-          tickets: event.tickets.map((ticket) =>
-            ticket.id === "tt_locked" || ticket.id === "tt_free_open" ? { ...ticket, allocated: 0 } : ticket),
-        })),
-        sales: createSalesFixtures(),
-      } : stored ?? seed;
+      const data =
+        stored && !stored.sales
+          ? {
+              ...stored,
+              accounts: [
+                ...stored.accounts,
+                ...seed.accounts.filter(
+                  (account) =>
+                    !stored.accounts.some((existing) => existing.id === account.id),
+                ),
+              ],
+              events: stored.events.map((event) => ({
+                ...event,
+                tickets: event.tickets.map((ticket) =>
+                  ticket.id === "tt_locked" || ticket.id === "tt_free_open"
+                    ? { ...ticket, allocated: 0 }
+                    : ticket,
+                ),
+              })),
+              sales: createSalesFixtures(),
+            }
+          : stored ?? seed;
       if (data !== stored) writeStorage(fixturesKey, data);
       latest.current = data;
       setFixtures(data);
       setSampleId(readStorage<string>(sessionKey) ?? null);
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -85,7 +134,10 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     async function loadSession() {
       try {
-        const response = await fetch("/api/auth/me", { cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/auth/me", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         if (controller.signal.aborted) return;
         if (response.status === 401) {
           setApiAuth({ state: signedIn.current ? "expired" : "guest" });
@@ -104,13 +156,19 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [pathname, attempt, sampleId]);
 
-  const sample = fixtures?.accounts.find((account) => account.id === sampleId && account.verified && !account.locked);
+  const sample = fixtures?.accounts.find(
+    (account) => account.id === sampleId && account.verified && !account.locked,
+  );
   const auth: Auth = sampleId
-    ? sample ? { state: "ready", session: sample, sample: true } : { state: "expired" }
+    ? sample
+      ? { state: "ready", session: sample, sample: true }
+      : { state: "expired" }
     : apiAuth;
 
   function signInSample(id: string) {
-    const account = latest.current?.accounts.find((item) => item.id === id && item.verified && !item.locked);
+    const account = latest.current?.accounts.find(
+      (item) => item.id === id && item.verified && !item.locked,
+    );
     if (!fixtureMode || !account) return;
     setSampleId(id);
     writeStorage(sessionKey, id);
@@ -130,12 +188,19 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   }
 
   function update(action: string | null, target: string, apply: Update) {
-    if (!latest.current || auth.state !== "ready") return "Phiên hoặc dữ liệu mẫu không còn khả dụng.";
+    if (!latest.current || auth.state !== "ready")
+      return "Phiên hoặc dữ liệu mẫu không còn khả dụng.";
     try {
       const next = structuredClone(latest.current);
       apply(next);
-      if (action) next.audit.unshift({ id: crypto.randomUUID(), at: new Date().toISOString(),
-        actor: auth.session.displayName, action, target });
+      if (action)
+        next.audit.unshift({
+          id: crypto.randomUUID(),
+          at: new Date().toISOString(),
+          actor: auth.session.displayName,
+          action,
+          target,
+        });
       latest.current = next;
       writeStorage(fixturesKey, next);
       setFixtures(next);
@@ -145,136 +210,658 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  return <UniEventContext.Provider value={{
-    auth, fixtures, signInSample, signOut, update, retrySession: () => setAttempt((value) => value + 1),
-  }}>{children}</UniEventContext.Provider>;
+  return (
+    <UniEventContext.Provider
+      value={{
+        auth,
+        fixtures,
+        signInSample,
+        signOut,
+        update,
+        retrySession: () => setAttempt((value) => value + 1),
+      }}
+    >
+      {children}
+    </UniEventContext.Provider>
+  );
 }
+
+export type RoleLinkItem = {
+  href: string;
+  name: string;
+  visible: boolean;
+  group: "personal" | "organiser" | "approver" | "checker" | "admin";
+};
 
 export function roleLinks(session: Session, sample: boolean) {
   return [
-    { href: sample ? "/workspace/my-tickets" : "/my-tickets", name: "Vé của tôi", visible: hasRole(session, "ATTENDEE") },
-    { href: sample ? "/workspace/proposals" : "/proposals", name: "Đề xuất và sự kiện", visible: hasRole(session, "ORGANISER") },
-    { href: "/workspace/reports", name: "Báo cáo sự kiện", visible: hasRole(session, "ORGANISER") },
-    { href: sample ? "/workspace/reviews" : "/reviews", name: "Hàng đợi duyệt", visible: hasRole(session, "APPROVER") },
-    { href: sample ? "/workspace/checker" : "/scanner", name: "Soát vé", visible: hasRole(session, "CHECKER") },
-    { href: sample ? "/workspace/roles" : "/admin/roles", name: "Cấp quyền", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: sample ? "/workspace/organisations" : "/admin/organisations", name: "Tổ chức", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: sample ? "/workspace/accounts" : "/admin/accounts", name: "Quản lý tài khoản", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: sample ? "/workspace/audit" : "/admin/audit", name: "Nhật ký thao tác", visible: hasRole(session, "ADMINISTRATOR") },
-    { href: sample ? "/workspace/payment-exceptions" : "/payment-exceptions", name: "Ngoại lệ thanh toán", visible: hasRole(session, "ADMINISTRATOR") },
+    {
+      href: sample ? "/workspace/my-tickets" : "/my-tickets",
+      name: "Vé của tôi",
+      visible: hasRole(session, "ATTENDEE"),
+      group: "personal" as const,
+    },
+    {
+      href: sample ? "/workspace/proposals" : "/proposals",
+      name: "Đề xuất và sự kiện",
+      visible: hasRole(session, "ORGANISER"),
+      group: "organiser" as const,
+    },
+    {
+      href: "/workspace/reports",
+      name: "Báo cáo sự kiện",
+      visible: hasRole(session, "ORGANISER"),
+      group: "organiser" as const,
+    },
+    {
+      href: sample ? "/workspace/reviews" : "/reviews",
+      name: "Hàng đợi duyệt",
+      visible: hasRole(session, "APPROVER"),
+      group: "approver" as const,
+    },
+    {
+      href: sample ? "/workspace/checker" : "/scanner",
+      name: "Soát vé",
+      visible: hasRole(session, "CHECKER"),
+      group: "checker" as const,
+    },
+    {
+      href: sample ? "/workspace/roles" : "/admin/roles",
+      name: "Cấp quyền",
+      visible: hasRole(session, "ADMINISTRATOR"),
+      group: "admin" as const,
+    },
+    {
+      href: sample ? "/workspace/organisations" : "/admin/organisations",
+      name: "Tổ chức",
+      visible: hasRole(session, "ADMINISTRATOR"),
+      group: "admin" as const,
+    },
+    {
+      href: sample ? "/workspace/accounts" : "/admin/accounts",
+      name: "Quản lý tài khoản",
+      visible: hasRole(session, "ADMINISTRATOR"),
+      group: "admin" as const,
+    },
+    {
+      href: sample ? "/workspace/audit" : "/admin/audit",
+      name: "Nhật ký thao tác",
+      visible: hasRole(session, "ADMINISTRATOR"),
+      group: "admin" as const,
+    },
+    {
+      href: sample ? "/workspace/payment-exceptions" : "/payment-exceptions",
+      name: "Ngoại lệ thanh toán",
+      visible: hasRole(session, "ADMINISTRATOR"),
+      group: "admin" as const,
+    },
   ].filter((link) => link.visible);
+}
+
+function NavIcon({ href }: { href: string }) {
+  const props = { size: 17, strokeWidth: 1.9, "aria-hidden": true as const };
+  if (href === "/me") return <UserCircle {...props} />;
+  if (href.includes("my-tickets")) return <Ticket {...props} />;
+  if (href.includes("proposals")) return <FileText {...props} />;
+  if (href.includes("reports")) return <BarChart3 {...props} />;
+  if (href.includes("reviews")) return <ClipboardCheck {...props} />;
+  if (href.includes("scanner") || href.includes("checker")) return <QrCode {...props} />;
+  if (href.includes("roles")) return <ShieldCheck {...props} />;
+  if (href.includes("organisations")) return <Building2 {...props} />;
+  if (href.includes("accounts")) return <Users {...props} />;
+  if (href.includes("audit")) return <ScrollText {...props} />;
+  if (href.includes("payment-exceptions")) return <AlertTriangle {...props} />;
+  return <LayoutDashboard {...props} />;
 }
 
 export function signInDestination(session: Session, sample = true) {
   const roles = new Set(session.roles.map(({ role }) => role));
   if (roles.size === 1 && roles.has("ATTENDEE")) return "/";
-  if (roles.size === 1 && roles.has("CHECKER")) return sample ? "/workspace/checker" : "/scanner";
+  if (roles.size === 1 && roles.has("CHECKER"))
+    return sample ? "/workspace/checker" : "/scanner";
   return "/me";
 }
 
 export function HeaderLogin() {
   const pathname = usePathname();
   const params = useSearchParams();
-  const next = pathname === "/register" || pathname === "/login"
-    ? params.get("next")
-    : pathname + (params.size ? "?" + params.toString() : "");
-  return <Link href={authHref("/login", authReturnTarget(next))}>Đăng nhập</Link>;
+  const next =
+    pathname === "/register" || pathname === "/login"
+      ? params.get("next")
+      : pathname + (params.size ? "?" + params.toString() : "");
+  const active = pathname === "/login";
+  return (
+    <Link
+      href={authHref("/login", authReturnTarget(next))}
+      className={`ue-header-login-btn ${active ? "is-active" : ""}`}
+      aria-current={active ? "page" : undefined}
+    >
+      <LogIn size={16} aria-hidden="true" />
+      <span>Đăng nhập</span>
+    </Link>
+  );
 }
 
 // A Setup v0 session must see the same published events as the proposal API.
-export function PublicEventSource({ sample, children }: { sample: ReactNode; children: ReactNode }) {
+export function PublicEventSource({
+  sample,
+  children,
+}: {
+  sample: ReactNode;
+  children: ReactNode;
+}) {
   const { auth } = useUniEvent();
   if (!fixtureMode) return children;
-  if (auth.state === "loading") return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
+  if (auth.state === "loading")
+    return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
   return auth.state === "ready" && !auth.sample ? children : sample;
 }
 
 export function PublicHeader() {
   const { auth } = useUniEvent();
+  const pathname = usePathname();
+  const [openNavPath, setOpenNavPath] = useState("");
+  const mobileBtnRef = useRef<HTMLButtonElement>(null);
+  const mobileOpen = pathname === openNavPath;
+
   const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
-  const apiLinks = links.filter(({ href }) =>
-    href === "/proposals" ||
-    href === "/reviews" ||
-    href.startsWith("/admin/") ||
-    href === "/my-tickets" ||
-    href === "/payment-exceptions" ||
-    href === "/scanner" ||
-    (auth.state === "ready" && !auth.sample && href === "/workspace/reports")
+  const apiLinks = links.filter(
+    ({ href }) =>
+      href === "/proposals" ||
+      href === "/reviews" ||
+      href.startsWith("/admin/") ||
+      href === "/my-tickets" ||
+      href === "/payment-exceptions" ||
+      href === "/scanner" ||
+      (auth.state === "ready" && !auth.sample && href === "/workspace/reports"),
   );
-  return <header className="site-header">
-    <nav aria-label="Điều hướng chính" className="site-nav">
-      <Link className="site-name" href="/"><span className="brand-mark" aria-hidden="true">U</span>UniEvent</Link>
-      <div className="nav-links">
-        <Link href="/">Sự kiện</Link>
-        {process.env.NODE_ENV !== "production" && auth.state !== "ready" &&
-          <Link href="/dev-login">Đăng nhập thử</Link>}
-        {auth.state === "ready" ? <>
-          {auth.session.demo && <strong>Demo</strong>}
-          {apiLinks.map(({ href, name }) => <Link key={href} href={href}>{name}</Link>)}
-          {!apiLinks.length && links.length > 0 && <Link href={links[0].href}>Khu vực làm việc</Link>}
-          <Link href="/me">Tài khoản</Link>
-        </> : <Suspense fallback={<span>Đăng nhập</span>}><HeaderLogin /></Suspense>}
+
+  const isEventsActive = pathname === "/" || pathname.startsWith("/events/");
+  const isWorkspaceRoute =
+    pathname === "/me" ||
+    pathname.startsWith("/workspace") ||
+    pathname === "/proposals";
+  const isWorkspaceActive =
+    pathname.startsWith("/workspace") || pathname === "/proposals";
+  const isAccountActive = pathname === "/me";
+
+  function isLinkActive(href: string) {
+    return pathname === href || pathname.startsWith(href + "/");
+  }
+
+  const hasExtraMobileNav =
+    auth.state === "ready" &&
+    !isWorkspaceRoute &&
+    (apiLinks.length > 0 || links.length > 0);
+  const workspaceEntryHref = apiLinks[0]?.href ?? links[0]?.href;
+
+  return (
+    <header
+      className="site-header"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && mobileOpen) {
+          event.preventDefault();
+          setOpenNavPath("");
+          mobileBtnRef.current?.focus();
+        }
+      }}
+    >
+      <nav aria-label="Điều hướng chính" className="site-nav">
+        <Link className="site-name" href="/" onClick={() => setOpenNavPath("")}>
+          <BrandMark size={32} />
+          <span className="ue-wordmark">
+            <strong>UniEvent</strong>
+            <span className="ue-wordmark-sub">VNU-HCMUS</span>
+          </span>
+        </Link>
+
+        {/* Desktop navigation */}
+        <div className="nav-links ue-desktop-nav">
+          <Link
+            href="/"
+            className="ue-nav-pill"
+            aria-current={isEventsActive ? "page" : undefined}
+          >
+            <CalendarDays size={16} aria-hidden="true" />
+            <span>Sự kiện</span>
+          </Link>
+
+          {auth.state === "ready" ? (
+            <>
+              {isWorkspaceRoute && workspaceEntryHref ? (
+                <Link
+                  href={workspaceEntryHref}
+                  className="ue-nav-pill"
+                  aria-current={isWorkspaceActive ? "page" : undefined}
+                >
+                  <LayoutDashboard size={16} aria-hidden="true" />
+                  <span>Khu vực làm việc</span>
+                </Link>
+              ) : (
+                <>
+                  {apiLinks.map(({ href, name }) => (
+                    <Link
+                      key={href}
+                      href={href}
+                      className="ue-nav-pill"
+                      aria-current={isLinkActive(href) ? "page" : undefined}
+                    >
+                      <span>{name}</span>
+                    </Link>
+                  ))}
+                  {!apiLinks.length && links.length > 0 && (
+                    <Link
+                      href={links[0].href}
+                      className="ue-nav-pill"
+                      aria-current={isWorkspaceActive ? "page" : undefined}
+                    >
+                      <LayoutDashboard size={16} aria-hidden="true" />
+                      <span>Khu vực làm việc</span>
+                    </Link>
+                  )}
+                </>
+              )}
+              <Link
+                href="/me"
+                className="ue-account-chip"
+                aria-current={isAccountActive ? "page" : undefined}
+              >
+                <span className="ue-avatar-sm" aria-hidden="true">
+                  {initialsOf(auth.session.displayName)}
+                </span>
+                <span>Tài khoản</span>
+                {auth.session.demo && <strong className="ue-demo-tag">Demo</strong>}
+              </Link>
+            </>
+          ) : (
+            <Suspense fallback={<span className="ue-header-login-btn">Đăng nhập</span>}>
+              <HeaderLogin />
+            </Suspense>
+          )}
+        </div>
+
+        {/* Mobile compact right actions */}
+        <div className="ue-mobile-header-actions">
+          {auth.state !== "ready" ? (
+            <>
+              <Link
+                href="/"
+                className="ue-mobile-compact-link"
+                aria-current={isEventsActive ? "page" : undefined}
+              >
+                Sự kiện
+              </Link>
+              <Suspense fallback={<span className="ue-header-login-btn">Đăng nhập</span>}>
+                <HeaderLogin />
+              </Suspense>
+            </>
+          ) : (
+            <>
+              {isWorkspaceRoute && (
+                <Link
+                  href="/"
+                  className="ue-mobile-compact-link"
+                  aria-current={isEventsActive ? "page" : undefined}
+                >
+                  Sự kiện
+                </Link>
+              )}
+              <Link
+                href="/me"
+                className="ue-avatar-btn"
+                aria-label="Tài khoản"
+                aria-current={isAccountActive ? "page" : undefined}
+                onClick={() => setOpenNavPath("")}
+              >
+                {initialsOf(auth.session.displayName)}
+              </Link>
+              {hasExtraMobileNav && (
+                <button
+                  ref={mobileBtnRef}
+                  type="button"
+                  className="ue-icon-menu-btn"
+                  aria-expanded={mobileOpen}
+                  aria-controls="mobile-site-nav"
+                  aria-label={mobileOpen ? "Đóng menu điều hướng" : "Mở menu điều hướng"}
+                  onClick={() => setOpenNavPath(mobileOpen ? "" : pathname)}
+                >
+                  {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </nav>
+
+      {/* Mobile slide-down menu for authenticated users outside WorkspaceShell */}
+      {auth.state === "ready" && mobileOpen && !isWorkspaceRoute && (
+        <div id="mobile-site-nav" className="ue-mobile-nav-panel">
+          <div className="ue-mobile-nav-inner">
+            <div className="ue-mobile-user-meta">
+              <span className="ue-avatar-sm" aria-hidden="true">
+                {initialsOf(auth.session.displayName)}
+              </span>
+              <div>
+                <strong>{auth.session.displayName}</strong>
+                <span>{auth.sample ? "Phiên dữ liệu mẫu" : "Phiên đã đăng nhập"}</span>
+              </div>
+            </div>
+            <Link
+              href="/"
+              className="ue-mobile-nav-item"
+              aria-current={isEventsActive ? "page" : undefined}
+              onClick={() => setOpenNavPath("")}
+            >
+              <CalendarDays size={17} aria-hidden="true" />
+              <span>Sự kiện</span>
+            </Link>
+            {apiLinks.map(({ href, name }) => (
+              <Link
+                key={href}
+                href={href}
+                className="ue-mobile-nav-item"
+                aria-current={isLinkActive(href) ? "page" : undefined}
+                onClick={() => setOpenNavPath("")}
+              >
+                <NavIcon href={href} />
+                <span>{name}</span>
+              </Link>
+            ))}
+            {!apiLinks.length && links.length > 0 && (
+              <Link
+                href={links[0].href}
+                className="ue-mobile-nav-item"
+                aria-current={isWorkspaceActive ? "page" : undefined}
+                onClick={() => setOpenNavPath("")}
+              >
+                <LayoutDashboard size={17} aria-hidden="true" />
+                <span>Khu vực làm việc</span>
+              </Link>
+            )}
+            <Link
+              href="/me"
+              className="ue-mobile-nav-item"
+              aria-current={isAccountActive ? "page" : undefined}
+              onClick={() => setOpenNavPath("")}
+            >
+              <UserCircle size={17} aria-hidden="true" />
+              <span>Tài khoản</span>
+            </Link>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
+
+export function SiteFooter() {
+  return (
+    <footer className="site-footer">
+      <div className="site-footer-inner">
+        <div className="site-footer-brand">
+          <span className="ue-footer-brand-name">
+            <BrandMark size={22} />
+            <strong>UniEvent</strong>
+          </span>
+          <span className="ue-footer-sep" aria-hidden="true">·</span>
+          <span>
+            ĐH Khoa học Tự nhiên, <span className="ue-nowrap">ĐHQG-HCM</span>
+          </span>
+        </div>
+        <p className="site-footer-note">
+          Hệ thống quản lý sự kiện và vé điện tử · Nhóm T07
+        </p>
       </div>
-    </nav>
-  </header>;
+    </footer>
+  );
 }
 
-export function Feedback({ children, kind = "info" }: { children: ReactNode; kind?: "info" | "error" | "success" }) {
-  return <div className={"feedback " + kind} role={kind === "error" ? "alert" : "status"}>{children}</div>;
+export function Feedback({
+  children,
+  kind = "info",
+}: {
+  children: ReactNode;
+  kind?: "info" | "error" | "success";
+}) {
+  return (
+    <div
+      className={"feedback " + kind}
+      role={kind === "error" ? "alert" : "status"}
+    >
+      {children}
+    </div>
+  );
 }
 
-export function AccessRequired({ children }: { children: (session: Session) => ReactNode }) {
+export function AccessRequired({
+  children,
+}: {
+  children: (session: Session) => ReactNode;
+}) {
   const { auth, retrySession } = useUniEvent();
   const pathname = usePathname();
   const router = useRouter();
-  const loginPath = "/login?" + new URLSearchParams({
-    next: pathname, ...(auth.state === "expired" ? { expired: "1" } : {}),
-  });
+  const loginPath =
+    "/login?" +
+    new URLSearchParams({
+      next: pathname,
+      ...(auth.state === "expired" ? { expired: "1" } : {}),
+    });
   useEffect(() => {
     if (auth.state === "expired") router.replace(loginPath);
   }, [auth.state, loginPath, router]);
   if (auth.state === "ready") return children(auth.session);
-  if (auth.state === "loading") return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
-  if (auth.state === "unavailable") return <Feedback kind="error">Không thể tải phiên. <button className="secondary" onClick={retrySession}>Thử lại</button> <Link href="/login">Đăng nhập</Link></Feedback>;
-  return <Feedback>
-    <p>{auth.state === "expired" ? "Phiên đã hết hạn hoặc quyền truy cập đã bị thu hồi." : "Bạn cần đăng nhập để mở trang này."}</p>
-    <Link className="button" href={loginPath}>Đăng nhập</Link>
-  </Feedback>;
+  if (auth.state === "loading")
+    return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
+  if (auth.state === "unavailable")
+    return (
+      <Feedback kind="error">
+        Không thể tải phiên.{" "}
+        <button className="secondary" onClick={retrySession}>
+          Thử lại
+        </button>{" "}
+        <Link href="/login">Đăng nhập</Link>
+      </Feedback>
+    );
+  return (
+    <Feedback>
+      <p>
+        {auth.state === "expired"
+          ? "Phiên đã hết hạn hoặc quyền truy cập đã bị thu hồi."
+          : "Bạn cần đăng nhập để mở trang này."}
+      </p>
+      <Link className="button" href={loginPath}>
+        Đăng nhập
+      </Link>
+    </Feedback>
+  );
 }
 
-export function WorkspaceShell({ children, session }: { children: ReactNode; session: Session }) {
+const GROUP_TITLES: Record<RoleLinkItem["group"], string> = {
+  organiser: "Tổ chức sự kiện",
+  approver: "Phê duyệt",
+  checker: "Soát vé",
+  admin: "Quản trị hệ thống",
+  personal: "Cá nhân",
+};
+
+const GROUP_ORDER: RoleLinkItem["group"][] = [
+  "organiser",
+  "approver",
+  "checker",
+  "admin",
+  "personal",
+];
+
+export function WorkspaceShell({
+  children,
+  session,
+}: {
+  children: ReactNode;
+  session: Session;
+}) {
   const pathname = usePathname();
   const [openMenuPath, setOpenMenuPath] = useState("");
   const menu = useRef<HTMLButtonElement>(null);
   const menuOpen = pathname === openMenuPath;
   const { auth } = useUniEvent();
-  const links = [{ href: "/me", name: "Tài khoản" }, ...roleLinks(session, auth.state === "ready" && auth.sample)];
-  return <div className="workspace" onKeyDown={(event) => {
-    if (event.key === "Escape" && menuOpen) {
-      event.preventDefault();
-      setOpenMenuPath("");
-      menu.current?.focus();
+  const isSample = auth.state === "ready" && auth.sample;
+  const allRoleLinks = roleLinks(session, isSample);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpenMenuPath("");
+        menu.current?.focus();
+      }
     }
-  }}>
-    <button ref={menu} className="workspace-menu secondary" aria-expanded={menuOpen}
-      aria-controls="workspace-navigation" onClick={() => setOpenMenuPath(menuOpen ? "" : pathname)}>Menu</button>
-    <aside id="workspace-navigation" className={menuOpen ? "workspace-sidebar open" : "workspace-sidebar"}>
-      <strong>{session.displayName}</strong>
-      <nav aria-label="Khu vực làm việc">
-        {links.map(({ href, name }) => {
-          const active = pathname === href || pathname.startsWith(href + "/");
-          return <Link key={href} href={href} onClick={() => setOpenMenuPath("")} aria-current={active ? "page" : undefined}>{name}</Link>;
-        })}
-      </nav>
-    </aside>
-    <div className="workspace-content">{children}</div>
-  </div>;
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
+  const uniqueRoleSummary = Array.from(
+    new Set(session.roles.map((r) => roleLabels[r.role])),
+  ).join(" · ");
+
+  const groupedLinks = GROUP_ORDER.map((group) => {
+    const items = [
+      ...allRoleLinks.filter((item) => item.group === group),
+      ...(group === "personal"
+        ? [{ href: "/me", name: "Tài khoản", visible: true, group: "personal" as const }]
+        : []),
+    ];
+    return { group, title: GROUP_TITLES[group], items };
+  }).filter((section) => section.items.length > 0);
+
+  return (
+    <div className="workspace">
+      {/* Mobile workspace bar */}
+      <div className="ue-workspace-mobile-bar">
+        <button
+          ref={menu}
+          type="button"
+          className="secondary"
+          aria-expanded={menuOpen}
+          aria-controls="workspace-navigation"
+          onClick={() => setOpenMenuPath(menuOpen ? "" : pathname)}
+        >
+          <PanelLeft size={17} aria-hidden="true" />
+          <span>Điều hướng</span>
+        </button>
+        <div className="ue-workspace-mobile-user">
+          <strong>{session.displayName}</strong>
+          {uniqueRoleSummary && <span>{uniqueRoleSummary}</span>}
+        </div>
+      </div>
+
+      {/* Backdrop for mobile drawer */}
+      {menuOpen && (
+        <div
+          className="ue-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => {
+            setOpenMenuPath("");
+            menu.current?.focus();
+          }}
+        />
+      )}
+
+      <aside
+        id="workspace-navigation"
+        className={menuOpen ? "workspace-sidebar open" : "workspace-sidebar"}
+        aria-label="Thanh điều hướng khu vực làm việc"
+      >
+        <div className="ue-sidebar-header">
+          <div className="ue-sidebar-identity">
+            <span className="ue-avatar-md" aria-hidden="true">
+              {initialsOf(session.displayName)}
+            </span>
+            <div className="ue-sidebar-user-text">
+              <strong>{session.displayName}</strong>
+              <span>
+                {uniqueRoleSummary || "Tài khoản UniEvent"}
+                {isSample ? " · Mẫu" : ""}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="ue-drawer-close"
+            aria-label="Đóng thanh điều hướng"
+            onClick={() => {
+              setOpenMenuPath("");
+              menu.current?.focus();
+            }}
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+
+        <nav aria-label="Khu vực làm việc" className="ue-sidebar-nav">
+          {groupedLinks.map((section) => (
+            <div key={section.group} className="ue-sidebar-group">
+              <p className="ue-sidebar-group-title">{section.title}</p>
+              <div className="ue-sidebar-group-links">
+                {section.items.map(({ href, name }) => {
+                  const active =
+                    pathname === href || pathname.startsWith(href + "/");
+                  return (
+                    <Link
+                      key={href}
+                      href={href}
+                      className="ue-sidebar-link"
+                      onClick={() => setOpenMenuPath("")}
+                      aria-current={active ? "page" : undefined}
+                    >
+                      <NavIcon href={href} />
+                      <span>{name}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        <div className="ue-sidebar-footer">
+          <Link
+            href="/"
+            className="ue-sidebar-back-public"
+            onClick={() => setOpenMenuPath("")}
+          >
+            <CalendarDays size={15} aria-hidden="true" />
+            <span>Về danh mục sự kiện</span>
+          </Link>
+        </div>
+      </aside>
+
+      <div className="workspace-content">{children}</div>
+    </div>
+  );
+}
+
+export function ManagementPageShell({ children }: { children: ReactNode }) {
+  const ctx = useOptionalUniEvent();
+  if (ctx && ctx.auth.state === "ready") {
+    return <WorkspaceShell session={ctx.auth.session}>{children}</WorkspaceShell>;
+  }
+  return <>{children}</>;
 }
 
 export function AccountPage() {
-  return <section data-screen="SC-F01-02"><AccessRequired>{(session) =>
-    <WorkspaceShell session={session}><AccountDetails session={session} /></WorkspaceShell>
-  }</AccessRequired></section>;
+  return (
+    <section data-screen="SC-F01-02">
+      <AccessRequired>
+        {(session) => (
+          <WorkspaceShell session={session}>
+            <AccountDetails session={session} />
+          </WorkspaceShell>
+        )}
+      </AccessRequired>
+    </section>
+  );
 }
 
 function AccountDetails({ session }: { session: Session }) {
@@ -282,29 +869,80 @@ function AccountDetails({ session }: { session: Session }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  return <>
-    <h1>Tài khoản</h1>
-    <section className="panel stack">
-      <h2>{session.displayName}</h2>
-      {auth.state === "ready" && !auth.sample && !session.demo && <p>Mã tài khoản · <code>{session.id}</code></p>}
-      {auth.state === "ready" && auth.sample && <Feedback>Đang dùng phiên mẫu trong trình duyệt.</Feedback>}
-      <h3>Quyền được cấp</h3>
-      {session.roles.length === 0 ? <p>Tài khoản này chưa được cấp quyền.</p> : <ul className="role-list">
-        {session.roles.map(({ role, scopeType, scopeId }) => <li key={JSON.stringify([role, scopeType, scopeId])}>
-          <strong>{roleLabels[role]}</strong>
-          {scopeType && scopeId && <span>{scopeLabels[scopeType]} · {
-            fixtures?.organisations.find((item) => item.id === scopeId)?.name ??
-            fixtures?.events.find((item) => item.id === scopeId)?.title ?? scopeId
-          }</span>}
-        </li>)}
-      </ul>}
-      {error && <Feedback kind="error">{error}</Feedback>}
-      <div><button disabled={busy} onClick={async () => {
-        setBusy(true);
-        setError("");
-        try { await signOut(); router.replace("/"); }
-        catch { setError("Không thể đăng xuất. Vui lòng thử lại."); setBusy(false); }
-      }}>{busy ? "Đang đăng xuất…" : "Đăng xuất"}</button></div>
-    </section>
-  </>;
+  return (
+    <div className="ue-workspace-section">
+      <header className="ue-page-header">
+        <div className="ue-page-header-row">
+          <div className="ue-page-header-copy">
+            <p className="ue-eyebrow">Hồ sơ phiên làm việc</p>
+            <h1 className="ue-page-title">Tài khoản</h1>
+            <p className="ue-page-subtitle">
+              Thông tin tài khoản hiện hành và các vai trò được phân quyền trên UniEvent.
+            </p>
+          </div>
+        </div>
+      </header>
+      <section className="panel stack">
+        <div className="ue-account-profile-head">
+          <span className="ue-avatar-lg" aria-hidden="true">
+            {initialsOf(session.displayName)}
+          </span>
+          <div>
+            <h2>{session.displayName}</h2>
+            {auth.state === "ready" && !auth.sample && !session.demo && (
+              <p>
+                Mã tài khoản · <code>{session.id}</code>
+              </p>
+            )}
+          </div>
+        </div>
+        {auth.state === "ready" && auth.sample && (
+          <Feedback>Đang dùng phiên mẫu trong trình duyệt.</Feedback>
+        )}
+        <h3>Quyền được cấp</h3>
+        {session.roles.length === 0 ? (
+          <p>Tài khoản này chưa được cấp quyền.</p>
+        ) : (
+          <ul className="role-list">
+            {session.roles.map(({ role, scopeType, scopeId }) => (
+              <li key={JSON.stringify([role, scopeType, scopeId])}>
+                <strong>{roleLabels[role]}</strong>
+                {scopeType && scopeId && (
+                  <span>
+                    {scopeLabels[scopeType]} ·{" "}
+                    {fixtures?.organisations.find((item) => item.id === scopeId)
+                      ?.name ??
+                      fixtures?.events.find((item) => item.id === scopeId)
+                        ?.title ??
+                      scopeId}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {error && <Feedback kind="error">{error}</Feedback>}
+        <div>
+          <button
+            className="secondary"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError("");
+              try {
+                await signOut();
+                router.replace("/");
+              } catch {
+                setError("Không thể đăng xuất. Vui lòng thử lại.");
+                setBusy(false);
+              }
+            }}
+          >
+            <LogOut size={16} aria-hidden="true" />
+            <span>{busy ? "Đang đăng xuất…" : "Đăng xuất"}</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  );
 }
