@@ -398,7 +398,12 @@ export function PublicHeader() {
     auth.state === "ready" &&
     !isWorkspaceRoute &&
     (apiLinks.length > 0 || links.length > 0);
-  const workspaceEntryHref = apiLinks[0]?.href ?? links[0]?.href;
+  const workspaceEntryHref =
+    apiLinks.find((l) => l.href !== "/my-tickets")?.href ??
+    apiLinks[0]?.href ??
+    links[0]?.href;
+  const collapseDesktopApiLinks = !isWorkspaceRoute && apiLinks.length > 3;
+  const myTicketsApiLink = apiLinks.find((l) => l.href === "/my-tickets");
 
   return (
     <header
@@ -442,6 +447,27 @@ export function PublicHeader() {
                   <LayoutDashboard size={16} aria-hidden="true" />
                   <span>Khu vực làm việc</span>
                 </Link>
+              ) : collapseDesktopApiLinks && workspaceEntryHref ? (
+                <>
+                  {myTicketsApiLink && (
+                    <Link
+                      href={myTicketsApiLink.href}
+                      className="ue-nav-pill"
+                      aria-current={isLinkActive(myTicketsApiLink.href) ? "page" : undefined}
+                    >
+                      <Ticket size={16} aria-hidden="true" />
+                      <span>{myTicketsApiLink.name}</span>
+                    </Link>
+                  )}
+                  <Link
+                    href={workspaceEntryHref}
+                    className="ue-nav-pill"
+                    aria-current={isWorkspaceActive ? "page" : undefined}
+                  >
+                    <LayoutDashboard size={16} aria-hidden="true" />
+                    <span>Khu vực làm việc</span>
+                  </Link>
+                </>
               ) : (
                 <>
                   {apiLinks.map(({ href, name }) => (

@@ -4969,6 +4969,18 @@ dialog .actions {
     overflow: visible;
   }
 
+  .ue-table-card:has(.data-table) {
+    border: 1px solid var(--ue-border);
+    background: var(--ue-surface);
+    box-shadow: var(--ue-shadow-xs);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ue-table-card .data-table {
+    min-width: 42rem;
+  }
+
   .ue-proposal-table thead {
     position: absolute;
     height: 1px;
