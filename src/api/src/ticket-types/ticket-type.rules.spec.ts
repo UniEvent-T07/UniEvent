@@ -3,6 +3,7 @@ import {
   assertCapacityWithinLimit,
   assertEarliestSalesStartInFuture,
   assertEventBeforeConfigurationLock,
+  assertTicketTypeObjectPayload,
   computeTicketTypeAvailability,
   getEarliestSalesStart,
   isConfigurationLocked,
@@ -17,6 +18,18 @@ describe('F04 ticket-type domain rules (BR-12, ADR-002)', () => {
   const validEnd = '2026-12-14T10:00:00.000Z';
 
   describe('validateTicketTypeInput', () => {
+    it.each([undefined, null, 'text', 42, []])(
+      'rejects non-object payload %j with 400 INVALID_TICKET_TYPE',
+      (raw) => {
+        expect(() => assertTicketTypeObjectPayload(raw)).toThrow(
+          BadRequestException,
+        );
+        expect(() =>
+          validateTicketTypeInput(raw as never, eventStart),
+        ).toThrow(BadRequestException);
+      },
+    );
+
     it.each([
       { priceVnd: 2147483648 }, { quantity: 2147483648 }, { perAccountLimit: 2147483648 },
       { salesStart: '2026-12-12T10:00:00' },

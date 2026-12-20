@@ -4,7 +4,10 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
   Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -151,8 +154,15 @@ function isUniqueConstraintError(error: unknown): boolean {
   );
 }
 
+const DEFAULT_EXPIRY_SWEEP_INTERVAL_MS = 30_000;
+const MIN_EXPIRY_SWEEP_INTERVAL_MS = 1_000;
+
 @Injectable()
-export class ReservationsService {
+export class ReservationsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(ReservationsService.name);
+  private expiryTimer: ReturnType<typeof setInterval> | null = null;
+  private isExpirySweepRunning = false;
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ConfigService) private readonly config: ConfigService,
@@ -735,5 +745,78 @@ export class ReservationsService {
       expiredCount,
       releasedAllocationCount,
     };
+  }
+
+  onModuleInit(): void {
+    const workerFlag = this.config
+      .get<string>('RESERVATION_EXPIRY_WORKER_ENABLED')
+      ?.trim()
+      .toLowerCase();
+    const isTestEnv =
+      process.env.NODE_ENV === 'test' || process.env.VITEST === 'true';
+    const enabled =
+      workerFlag === 'true'
+        ? true
+        : workerFlag === 'false'
+          ? false
+          : !isTestEnv;
+    if (!enabled) {
+      return;
+    }
+
+    const rawInterval = Number(
+      this.config.get<string>(
+        'RESERVATION_EXPIRY_INTERVAL_MS',
+        String(DEFAULT_EXPIRY_SWEEP_INTERVAL_MS),
+      ),
+    );
+    const intervalMs =
+      Number.isFinite(rawInterval) && rawInterval >= MIN_EXPIRY_SWEEP_INTERVAL_MS
+        ? Math.floor(rawInterval)
+        : DEFAULT_EXPIRY_SWEEP_INTERVAL_MS;
+
+    this.expiryTimer = setInterval(() => {
+      void this.runScheduledExpirySweep();
+    }, intervalMs);
+    this.expiryTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.expiryTimer) {
+      clearInterval(this.expiryTimer);
+      this.expiryTimer = null;
+    }
+  }
+
+  async runScheduledExpirySweep(): Promise<{
+    skipped: boolean;
+    checkedCount: number;
+    expiredCount: number;
+    releasedAllocationCount: number;
+  }> {
+    if (this.isExpirySweepRunning) {
+      return {
+        skipped: true,
+        checkedCount: 0,
+        expiredCount: 0,
+        releasedAllocationCount: 0,
+      };
+    }
+    this.isExpirySweepRunning = true;
+    try {
+      const result = await this.expireDueReservations();
+      return { skipped: false, ...result };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Scheduled reservation expiry sweep failed: ${detail}`);
+      return {
+        skipped: false,
+        checkedCount: 0,
+        expiredCount: 0,
+        releasedAllocationCount: 0,
+      };
+    } finally {
+      this.isExpirySweepRunning = false;
+    }
   }
 }

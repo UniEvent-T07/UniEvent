@@ -59,8 +59,8 @@ export function validateScanInput(raw: unknown): ScanInputValidationResult {
 
   const qrPayload =
     typeof record.qrPayload === 'string' ? record.qrPayload.trim() : '';
-  if (!qrPayload || qrPayload.length > 512) {
-    fieldErrors.qrPayload = 'Nội dung QR không được trống (tối đa 512 ký tự).';
+  if (!qrPayload || qrPayload.length > 4096) {
+    fieldErrors.qrPayload = 'Nội dung QR không được trống (tối đa 4096 ký tự).';
   }
 
   let scanId: string | undefined;

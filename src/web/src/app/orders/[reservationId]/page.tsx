@@ -12,12 +12,12 @@ export default async function OrderCheckoutPage({
   const returnHint = query.return ?? query.status ?? null;
 
   return (
-    <main className="page">
+    <>
       <h1>Thanh toán &amp; trạng thái đơn giữ vé</h1>
       <OrderCheckoutView
         reservationId={reservationId}
         returnHint={returnHint}
       />
-    </main>
+    </>
   );
 }

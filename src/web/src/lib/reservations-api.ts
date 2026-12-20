@@ -58,7 +58,7 @@ export interface PreparedCheckout {
   invoiceCode: string;
   amountVnd: number;
   checkoutUrl: string;
-  qrPayload: string;
+  qrPayload: string | null;
   bankTransferNote: string;
   signedFields: Record<string, string>;
   returnUrls: {

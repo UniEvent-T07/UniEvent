@@ -50,6 +50,20 @@ function generateRequestCode(): string {
   return `req_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function translateBookingError(error: ReservationApiError): string {
+  if (error.status === 403) {
+    const lower = error.message.trim().toLowerCase();
+    if (lower === "forbidden" || lower.includes("attendee")) {
+      return "Tài khoản hiện tại không có quyền Người tham dự hoặc chưa được phép giữ vé.";
+    }
+    if (lower.includes("inactive") || lower.includes("deactivated")) {
+      return "Không thể giữ vé vì CLB tổ chức hoặc tài khoản đang bị vô hiệu hóa.";
+    }
+    return error.message;
+  }
+  return error.message;
+}
+
 export default function PublicTicketTypes({ eventId }: { eventId: string }) {
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [selectedType, setSelectedType] = useState<PublicTicketTypeItem | null>(
@@ -62,6 +76,16 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
     null,
   );
   const requestCodeRef = useRef<string | null>(null);
+  const confirmationRef = useRef<HTMLElement | null>(null);
+  const createdOrderRef = useRef<HTMLElement | null>(null);
+
+  async function reloadPublicView() {
+    setView({ status: "loading" });
+    const next = await loadPublicTicketView(eventId);
+    if (next) {
+      setView(next);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,6 +100,22 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
     void load();
     return () => controller.abort();
   }, [eventId]);
+
+  useEffect(() => {
+    if (!selectedType) return;
+    const node = confirmationRef.current;
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }, [selectedType]);
+
+  useEffect(() => {
+    if (!createdOrder) return;
+    const node = createdOrderRef.current;
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }, [createdOrder]);
 
   function openConfirmation(tt: PublicTicketTypeItem) {
     requestCodeRef.current = generateRequestCode();
@@ -120,7 +160,7 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
             "Vui lòng đăng nhập bằng tài khoản Người tham dự đã xác minh để giữ vé.",
           );
         } else {
-          setBookingError(error.message);
+          setBookingError(translateBookingError(error));
         }
       } else {
         setBookingError("Không thể gửi yêu cầu giữ vé. Vui lòng thử lại.");
@@ -155,6 +195,11 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
         <p className="error-message" role="alert">
           {view.message}
         </p>
+        <div className="form-actions">
+          <button type="button" onClick={() => void reloadPublicView()}>
+            Thử lại
+          </button>
+        </div>
       </section>
     );
   }
@@ -178,7 +223,12 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
       </section>
 
       {createdOrder && (
-        <section className="panel lock-banner lock-banner-open" role="status">
+        <section
+          ref={createdOrderRef}
+          tabIndex={-1}
+          className="panel lock-banner lock-banner-open"
+          role="status"
+        >
           <h3>
             {createdOrder.status === "ISSUED"
               ? "Đã phát hành vé miễn phí thành công!"
@@ -215,6 +265,8 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
 
       {selectedType && (
         <section
+          ref={confirmationRef}
+          tabIndex={-1}
           className="panel ticket-summary"
           aria-labelledby="confirm-reservation-heading"
         >
