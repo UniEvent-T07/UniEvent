@@ -549,4 +549,36 @@ describe("F03 Review components", () => {
     fireEvent.click(rejectBtn);
     await waitFor(() => expect(document.activeElement).toBe(reasonTextarea));
   });
+
+  it("moves focus to reason textarea after ConfirmModal closes on server reason validation error and hides ReviewHistory search on 401", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(sampleReviewDetail))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            message: "Validation failed",
+            code: "VALIDATION_ERROR",
+            errors: { reason: "Lý do không hợp lệ." },
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ReviewDetail eventId="evt_submitted" />);
+    const reasonTextarea = (await screen.findByLabelText(/Lý do từ chối/)) as HTMLTextAreaElement;
+    fireEvent.change(reasonTextarea, { target: { value: "Initial reason" } });
+    fireEvent.click(screen.getByRole("button", { name: "Từ chối" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Xác nhận quyết định" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(reasonTextarea));
+
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })));
+    render(<ReviewHistory />);
+    const loginLink = await screen.findByRole("link", { name: "Đăng nhập" });
+    expect(loginLink.getAttribute("href")).toBe("/login?next=%2Freviews%2Fhistory");
+    expect(screen.queryByLabelText("Tìm theo tên sự kiện")).toBeNull();
+  });
 });

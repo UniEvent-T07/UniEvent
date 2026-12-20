@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   ApiError,
   EVENT_STATUS_LABELS,
   fetchApiJson,
   formatDateTimeGmt7,
   fromDateTimeLocalInput,
+  localizeEventApiError,
+  localizeEventApiFieldErrors,
   readPosterFile,
   toDateTimeLocalInput,
   type OrganiserClub,
@@ -275,6 +278,8 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     }
     if (!title.trim()) {
       errors.title = "Tiêu đề sự kiện không được để trống.";
+    } else if (title.trim().length > 200) {
+      errors.title = "Tiêu đề sự kiện không được vượt quá 200 ký tự.";
     }
     if (!description.trim()) {
       errors.description = "Mô tả sự kiện không được để trống.";
@@ -305,6 +310,8 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
 
     if (!location.trim()) {
       errors.location = "Địa điểm không được để trống.";
+    } else if (location.trim().length > 300) {
+      errors.location = "Địa điểm không được vượt quá 300 ký tự.";
     }
 
     const parsedCapacity = Number(capacity);
@@ -435,11 +442,17 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     } catch (error) {
       if (isStaleResponse()) return;
       if (error instanceof ApiError) {
-        if (Object.keys(error.fieldErrors).length > 0) {
-          setFieldErrors(error.fieldErrors);
-          focusFirstInvalidField(error.fieldErrors);
+        const localizedFields = localizeEventApiFieldErrors(error.fieldErrors);
+        if (Object.keys(localizedFields).length > 0) {
+          setFieldErrors(localizedFields);
+          focusFirstInvalidField(localizedFields);
         }
-        setFormError(error.message);
+        setFormError(
+          localizeEventApiError(
+            error,
+            "Không thể lưu đề xuất. Vui lòng thử lại.",
+          ),
+        );
       } else {
         setFormError("Không thể lưu đề xuất. Vui lòng thử lại.");
       }
@@ -472,12 +485,23 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
   }
 
   if (loadState.status === "unauthenticated") {
+    const returnPath =
+      isEdit && eventId
+        ? `/proposals/${encodeURIComponent(eventId)}/edit`
+        : "/proposals/new";
     return (
       <div className="panel stack">
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để thao tác đề xuất.
         </p>
-        <Link href="/me">Mở trang tài khoản</Link>
+        <div>
+          <Link
+            className="button-link"
+            href={authHref("/login", authReturnTarget(returnPath))}
+          >
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
@@ -531,7 +555,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
               CLB: <strong>{existing.club.name}</strong> · Tuyến duyệt gốc:{" "}
               <strong>{existing.approvalUnit.name}</strong>
             </p>
-            <h1>{existing.title}</h1>
+            <h2>{existing.title}</h2>
           </div>
           <StatusBadge status={existing.status} />
         </div>
@@ -563,7 +587,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
   const isReadingPoster = selectedPoster.status === "reading";
 
   return (
-    <form className="panel stack form-grid" noValidate onSubmit={handleSubmit}>
+    <form className="panel stack" noValidate onSubmit={handleSubmit}>
       {!isEdit ? (
         <div className="field-group">
           <label htmlFor="proposal-club">Câu lạc bộ</label>
@@ -582,11 +606,24 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
               </option>
             ))}
           </select>
+          {clubs.length === 0 && (
+            <p className="error-message" role="alert">
+              Hiện bạn không có Câu lạc bộ đang hoạt động để tạo đề xuất.
+            </p>
+          )}
           {selectedClubObj?.approvalUnit && (
             <p className="muted-meta">
               Tuyến duyệt cố định: {selectedClubObj.approvalUnit.name}
             </p>
           )}
+          {selectedClubObj &&
+            selectedClubObj.approvalUnit?.status &&
+            selectedClubObj.approvalUnit.status !== "ACTIVE" && (
+              <p className="error-message" role="alert">
+                Đơn vị duyệt gốc của CLB này hiện đang ngưng hoạt động, không thể
+                tạo hoặc gửi đề xuất.
+              </p>
+            )}
           {fieldErrors.clubId && (
             <p id="err-clubId" className="error-message" role="alert">
               {fieldErrors.clubId}
@@ -624,6 +661,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
           id="proposal-title"
           name="title"
           type="text"
+          maxLength={200}
           value={title}
           aria-invalid={Boolean(fieldErrors.title)}
           aria-describedby={fieldErrors.title ? "err-title" : undefined}
@@ -703,6 +741,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             id="proposal-location"
             name="location"
             type="text"
+            maxLength={300}
             value={location}
             aria-invalid={Boolean(fieldErrors.location)}
             aria-describedby={fieldErrors.location ? "err-location" : undefined}

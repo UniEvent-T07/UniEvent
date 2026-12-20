@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   ApiError,
   fetchApiJson,
@@ -79,7 +80,14 @@ export default function ProposalList() {
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để quản lý đề xuất sự kiện.
         </p>
-        <Link href="/me">Mở trang tài khoản</Link>
+        <div>
+          <Link
+            className="button-link"
+            href={authHref("/login", authReturnTarget("/proposals"))}
+          >
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
@@ -141,7 +149,12 @@ export default function ProposalList() {
           <p>Bấm Tạo đề xuất mới để khởi tạo bản nháp sự kiện.</p>
         </div>
       ) : (
-        <div className="panel table-wrap">
+        <div
+          className="panel table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="Danh sách đề xuất sự kiện"
+        >
           <table className="data-table">
             <thead>
               <tr>

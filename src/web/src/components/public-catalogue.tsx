@@ -6,7 +6,7 @@ import {
   EVENT_STATUS_LABELS,
   fetchApiJson,
   formatDateTimeGmt7,
-  formatVnd,
+  formatEventPriceRange,
   type EventStatus,
   type PublicEventItem,
 } from "../lib/events-api";
@@ -90,7 +90,6 @@ export default function PublicCatalogue() {
     <ul className="event-grid">
       {state.events.map((event) => {
         const prices = event.ticketTypes.map((tt) => tt.priceVnd);
-        const minPrice = prices.length > 0 ? Math.min(...prices) : null;
         return (
           <li key={event.id} className="panel event-card">
             <div className="event-card-media">
@@ -109,9 +108,7 @@ export default function PublicCatalogue() {
               <p className="muted-meta">
                 {formatDateTimeGmt7(event.eventStart)} (GMT+7) · {event.location}
               </p>
-              <p className="muted-meta">
-                {minPrice !== null ? `Từ ${formatVnd(minPrice)}` : "Chưa mở vé"}
-              </p>
+              <p className="event-price-tag">{formatEventPriceRange(prices)}</p>
             </div>
           </li>
         );

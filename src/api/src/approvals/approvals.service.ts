@@ -379,6 +379,13 @@ export class ApprovalsService {
       if (!unitIds.includes(event.approvalUnitId)) {
         throw new ForbiddenException();
       }
+      // Match loadReview(): unsubmitted drafts are private and must not leak status/existence
+      if (
+        event.status === EventStatus.DRAFT ||
+        event.reviewRounds.length === 0
+      ) {
+        throw new ForbiddenException();
+      }
       // DT-F03-01 R2: Self-approval is prohibited for an Organiser of the proposing Club
       if (organiserClubs.includes(event.clubId)) {
         throw new ForbiddenException({

@@ -87,7 +87,7 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
 
   return (
     <div className="stack">
-      <Link href="/">← Danh sách sự kiện công khai</Link>
+      <Link className="back-link" href="/">← Danh sách sự kiện công khai</Link>
       <div className="panel stack">
         <p className="muted-meta">{event.club.name}</p>
         <h1>{event.title}</h1>
@@ -121,7 +121,10 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
         <div className="ticket-header-row">
           <h2 id="public-tickets-heading">Loại vé</h2>
           {event.ticketTypes.length > 0 && (
-            <Link href={`/events/${encodeURIComponent(event.id)}/tickets`}>
+            <Link
+              className="button-link"
+              href={`/events/${encodeURIComponent(event.id)}/tickets`}
+            >
               Chọn &amp; giữ vé →
             </Link>
           )}
@@ -129,7 +132,12 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
         {event.ticketTypes.length === 0 ? (
           <p>Sự kiện chưa có loại vé khả dụng.</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Danh sách loại vé sự kiện"
+          >
             <table className="data-table">
               <thead>
                 <tr>
