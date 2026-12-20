@@ -178,7 +178,14 @@ export function HeaderLogin() {
   const next = pathname === "/register" || pathname === "/login"
     ? params.get("next")
     : pathname + (params.size ? "?" + params.toString() : "");
-  return <Link href={authHref("/login", authReturnTarget(next))}>Đăng nhập</Link>;
+  return (
+    <Link
+      href={authHref("/login", authReturnTarget(next))}
+      aria-current={pathname === "/login" ? "page" : undefined}
+    >
+      Đăng nhập
+    </Link>
+  );
 }
 
 // A Setup v0 session must see the same published events as the proposal API.
@@ -191,6 +198,7 @@ export function PublicEventSource({ sample, children }: { sample: ReactNode; chi
 
 export function PublicHeader() {
   const { auth } = useUniEvent();
+  const pathname = usePathname() ?? "";
   const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
   const apiLinks = links.filter(({ href }) =>
     href === "/proposals" ||
@@ -201,18 +209,27 @@ export function PublicHeader() {
     href === "/scanner" ||
     (auth.state === "ready" && !auth.sample && href === "/workspace/reports")
   );
+  const isNavActive = (href: string) =>
+    href === "/"
+      ? pathname === "/" || pathname.startsWith("/events/")
+      : pathname === href || pathname.startsWith(href + "/");
+
   return <header className="site-header">
     <nav aria-label="Điều hướng chính" className="site-nav">
       <Link className="site-name" href="/"><span className="brand-mark" aria-hidden="true">U</span>UniEvent</Link>
       <div className="nav-links">
-        <Link href="/">Sự kiện</Link>
+        <Link href="/" aria-current={isNavActive("/") ? "page" : undefined}>Sự kiện</Link>
         {process.env.NODE_ENV !== "production" && auth.state !== "ready" &&
-          <Link href="/dev-login">Đăng nhập thử</Link>}
+          <Link href="/dev-login" aria-current={isNavActive("/dev-login") ? "page" : undefined}>Đăng nhập thử</Link>}
         {auth.state === "ready" ? <>
-          {auth.session.demo && <strong>Demo</strong>}
-          {apiLinks.map(({ href, name }) => <Link key={href} href={href}>{name}</Link>)}
-          {!apiLinks.length && links.length > 0 && <Link href={links[0].href}>Khu vực làm việc</Link>}
-          <Link href="/me">Tài khoản</Link>
+          {auth.session.demo && <span className="badge waiting">Demo</span>}
+          {apiLinks.map(({ href, name }) => (
+            <Link key={href} href={href} aria-current={isNavActive(href) ? "page" : undefined}>{name}</Link>
+          ))}
+          {!apiLinks.length && links.length > 0 && (
+            <Link href={links[0].href} aria-current={pathname.startsWith("/workspace") ? "page" : undefined}>Khu vực làm việc</Link>
+          )}
+          <Link href="/me" aria-current={isNavActive("/me") ? "page" : undefined}>Tài khoản</Link>
         </> : <Suspense fallback={<span>Đăng nhập</span>}><HeaderLogin /></Suspense>}
       </div>
     </nav>
