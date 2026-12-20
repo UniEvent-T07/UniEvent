@@ -270,7 +270,9 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
                   ? "Sự kiện đã được duyệt — công bố khi đã cấu hình ít nhất 1 loại vé hợp lệ."
                   : proposal.status === "PUBLISHED"
                     ? "Sự kiện đang hiển thị trên danh mục công khai."
-                    : "Đề xuất đang được xử lý theo quy trình duyệt."}
+                    : proposal.status === "REJECTED"
+                      ? "Đề xuất đã bị từ chối và kết thúc quy trình duyệt. Tạo đề xuất mới nếu cần tổ chức lại."
+                      : "Đề xuất đang chờ đơn vị duyệt xem xét."}
             </span>
           </div>
           <div className="button-row">
@@ -322,38 +324,38 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
             <p className="ue-detail-desc">{proposal.description}</p>
             <dl className="ue-info-list">
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <Calendar size={17} />
-                </span>
-                <div>
-                  <dt>Thời gian (GMT+7)</dt>
-                  <dd>
-                    {formatDateTimeGmt7(proposal.eventStart)} –{" "}
-                    {formatDateTimeGmt7(proposal.eventEnd)}
-                  </dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <Calendar size={17} />
+                  </span>
+                  <span>Thời gian (GMT+7)</span>
+                </dt>
+                <dd className="ue-info-value">
+                  {formatDateTimeGmt7(proposal.eventStart)} –{" "}
+                  {formatDateTimeGmt7(proposal.eventEnd)}
+                </dd>
               </div>
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <MapPin size={17} />
-                </span>
-                <div>
-                  <dt>Địa điểm</dt>
-                  <dd>{proposal.location}</dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <MapPin size={17} />
+                  </span>
+                  <span>Địa điểm</span>
+                </dt>
+                <dd className="ue-info-value">{proposal.location}</dd>
               </div>
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <Users size={17} />
-                </span>
-                <div>
-                  <dt>Sức chứa &amp; Người tạo</dt>
-                  <dd>
-                    {proposal.capacity} chỗ ·{" "}
-                    {proposal.createdBy?.displayName ?? "Hệ thống"} (
-                    {formatDateTimeGmt7(proposal.createdAt)})
-                  </dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <Users size={17} />
+                  </span>
+                  <span>Sức chứa &amp; Người tạo</span>
+                </dt>
+                <dd className="ue-info-value">
+                  {proposal.capacity} chỗ ·{" "}
+                  {proposal.createdBy?.displayName ?? "Hệ thống"} (
+                  {formatDateTimeGmt7(proposal.createdAt)})
+                </dd>
               </div>
             </dl>
           </div>
@@ -384,7 +386,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
           {proposal.ticketTypes.length === 0 ? (
             <p className="muted-meta">Chưa cấu hình loại vé.</p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0}>
               <table className="data-table">
                 <thead>
                   <tr>
@@ -426,18 +428,26 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
               <p className="muted-meta">Đề xuất chưa có vòng duyệt nào.</p>
             </div>
           ) : (
-            <div className="ue-table-card">
-              <div className="table-wrap" style={{ border: "none", borderRadius: 0 }}>
-                <table className="data-table">
+            <>
+              <p className="ue-scroll-hint">
+                Cuộn ngang bảng để xem đầy đủ thông tin các vòng duyệt.
+              </p>
+              <div
+                className="ue-table-card ue-history-scroll"
+                tabIndex={0}
+                role="group"
+                aria-label="Bảng cuộn ngang lịch sử vòng duyệt"
+              >
+                <table className="data-table ue-history-table">
                   <thead>
                     <tr>
-                      <th>Vòng</th>
+                      <th className="ue-col-nowrap">Vòng</th>
                       <th>Đơn vị duyệt</th>
                       <th>Người gửi</th>
-                      <th>Thời điểm gửi</th>
-                      <th>Quyết định</th>
-                      <th>Thời điểm quyết định</th>
-                      <th>Lý do / Mô tả</th>
+                      <th className="ue-col-nowrap">Thời điểm gửi</th>
+                      <th className="ue-col-nowrap">Quyết định</th>
+                      <th className="ue-col-nowrap">Thời điểm quyết định</th>
+                      <th className="ue-col-reason">Lý do / Mô tả</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -447,11 +457,15 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
                         outcome ?? "SUBMITTED";
                       return (
                         <tr key={round.id}>
-                          <td><strong>Vòng {round.roundNumber}</strong></td>
+                          <td className="ue-col-nowrap">
+                            <strong>Vòng {round.roundNumber}</strong>
+                          </td>
                           <td>{round.approvalUnit.name}</td>
                           <td>{round.submittedBy.displayName}</td>
-                          <td>{formatDateTimeGmt7(round.submittedAt)}</td>
-                          <td>
+                          <td className="ue-col-nowrap">
+                            {formatDateTimeGmt7(round.submittedAt)}
+                          </td>
+                          <td className="ue-col-nowrap">
                             <EventStatusBadge
                               status={badgeStatus}
                               label={
@@ -461,19 +475,21 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
                               }
                             />
                           </td>
-                          <td>
+                          <td className="ue-col-nowrap">
                             {round.decision
                               ? formatDateTimeGmt7(round.decision.decidedAt)
                               : "—"}
                           </td>
-                          <td>{round.decision?.reason ?? "—"}</td>
+                          <td className="ue-col-reason">
+                            {round.decision?.reason ?? "—"}
+                          </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
-            </div>
+            </>
           )}
         </section>
       </div>

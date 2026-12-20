@@ -10,7 +10,12 @@ import {
   ShieldAlert,
   Ticket,
 } from "lucide-react";
-import { AlertBanner, EmptyState, ErrorState } from "../ui";
+import {
+  AlertBanner,
+  EmptyState,
+  ErrorState,
+  formatTicketTypePriceLabel,
+} from "../ui";
 import { ApiError, formatDateTimeGmt7, formatVnd } from "../../lib/events-api";
 import {
   ATTENDANCE_LABELS,
@@ -207,7 +212,10 @@ export default function MyTicketsList() {
                 <div className="ue-pass-meta">
                   <span className="ue-ticket-tier-meta-row">
                     <Ticket size={14} aria-hidden="true" />
-                    {ticket.ticketType.name} · {formatVnd(ticket.priceVnd)}
+                    {formatTicketTypePriceLabel(
+                      ticket.ticketType.name,
+                      ticket.priceVnd,
+                    )}
                   </span>
                   <span className="ue-ticket-tier-meta-row">
                     <Calendar size={14} aria-hidden="true" />

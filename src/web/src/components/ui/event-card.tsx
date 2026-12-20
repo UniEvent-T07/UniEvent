@@ -11,6 +11,8 @@ export type CatalogueEventCardData = {
   minPrice: number | null;
   priceLabel: string;
   isFree: boolean;
+  hasFreeTickets?: boolean;
+  hasPaidTickets?: boolean;
   ticketStateLabel?: string;
 };
 

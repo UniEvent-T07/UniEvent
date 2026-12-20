@@ -12,7 +12,13 @@ import {
   Ticket,
   Users,
 } from "lucide-react";
-import { EmptyState, ErrorState } from "./ui";
+import {
+  EmptyState,
+  ErrorState,
+  formatEventPriceRange,
+  formatVndAmount,
+  summarizePublicTicketAvailability,
+} from "./ui";
 import {
   ApiError,
   fetchApiJson,
@@ -25,11 +31,6 @@ type State =
   | { status: "not-found" }
   | { status: "error"; message: string }
   | { status: "ready"; event: PublicEventItem };
-
-function formatPriceClean(priceVnd: number): string {
-  if (priceVnd === 0) return "Miễn phí";
-  return `${new Intl.NumberFormat("vi-VN").format(priceVnd)} VND`;
-}
 
 function getTicketStatus(tt: PublicEventItem["ticketTypes"][number]) {
   const now = Date.now();
@@ -148,20 +149,10 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
 
   const { event } = state;
   const prices = event.ticketTypes.map((tt) => tt.priceVnd);
-  const minPrice = prices.length ? Math.min(...prices) : null;
-  const distinctPrices = new Set(prices).size;
-  const priceSummary =
-    minPrice === null
-      ? "Chưa mở vé"
-      : minPrice === 0
-        ? "Miễn phí"
-        : distinctPrices > 1
-          ? `Từ ${formatPriceClean(minPrice)}`
-          : formatPriceClean(minPrice);
-  const totalAvailable = event.ticketTypes.reduce(
-    (sum, tt) => sum + Math.max(0, tt.availableCount),
-    0,
-  );
+  const hasFreeOnly =
+    prices.length > 0 && prices.every((price) => price === 0);
+  const priceSummary = formatEventPriceRange(prices);
+  const availability = summarizePublicTicketAvailability(event.ticketTypes);
   const ticketsHref = `/events/${encodeURIComponent(event.id)}/tickets`;
 
   return (
@@ -190,6 +181,36 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
               {event.club.name}
             </span>
             <h1 className="ue-detail-title">{event.title}</h1>
+
+            <div className="ue-mobile-quick-meta">
+              <span>
+                <Calendar size={14} aria-hidden="true" />
+                {formatDateTimeGmt7(event.eventStart)} (GMT+7)
+              </span>
+              <span>
+                <MapPin size={14} aria-hidden="true" />
+                {event.location}
+              </span>
+            </div>
+
+            {event.ticketTypes.length > 0 && (
+              <div className="ue-mobile-quick-cta">
+                <div className="ue-mobile-quick-cta-copy">
+                  <span
+                    className={`ue-price-summary-val ${hasFreeOnly ? "is-free" : ""}`}
+                  >
+                    {priceSummary}
+                  </span>
+                  <span className="muted-meta">{availability.summaryText}</span>
+                </div>
+                <Link className="button ue-full-cta" href={ticketsHref}>
+                  <Ticket size={16} aria-hidden="true" />
+                  Chọn &amp; giữ vé
+                  <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              </div>
+            )}
+
             <p className="ue-detail-desc">{event.description}</p>
           </article>
         </div>
@@ -198,43 +219,43 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
           <div className="ue-info-card">
             <dl className="ue-info-list">
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <Calendar size={18} />
-                </span>
-                <div>
-                  <dt>Thời gian (GMT+7)</dt>
-                  <dd>
-                    {formatDateTimeGmt7(event.eventStart)} –{" "}
-                    {formatDateTimeGmt7(event.eventEnd)}
-                  </dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <Calendar size={18} />
+                  </span>
+                  <span>Thời gian (GMT+7)</span>
+                </dt>
+                <dd className="ue-info-value">
+                  {formatDateTimeGmt7(event.eventStart)} –{" "}
+                  {formatDateTimeGmt7(event.eventEnd)}
+                </dd>
               </div>
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <MapPin size={18} />
-                </span>
-                <div>
-                  <dt>Địa điểm</dt>
-                  <dd>{event.location}</dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <MapPin size={18} />
+                  </span>
+                  <span>Địa điểm</span>
+                </dt>
+                <dd className="ue-info-value">{event.location}</dd>
               </div>
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <Building2 size={18} />
-                </span>
-                <div>
-                  <dt>Đơn vị tổ chức</dt>
-                  <dd>{event.club.name}</dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <Building2 size={18} />
+                  </span>
+                  <span>Đơn vị tổ chức</span>
+                </dt>
+                <dd className="ue-info-value">{event.club.name}</dd>
               </div>
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <Users size={18} />
-                </span>
-                <div>
-                  <dt>Sức chứa</dt>
-                  <dd>{event.capacity} chỗ</dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <Users size={18} />
+                  </span>
+                  <span>Sức chứa</span>
+                </dt>
+                <dd className="ue-info-value">{event.capacity} chỗ</dd>
               </div>
             </dl>
 
@@ -242,18 +263,14 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
               <div className="ue-price-summary-row">
                 <span className="ue-price-summary-label">Giá vé</span>
                 <span
-                  className={`ue-price-summary-val ${minPrice === 0 ? "is-free" : ""}`}
+                  className={`ue-price-summary-val ${hasFreeOnly ? "is-free" : ""}`}
                 >
                   {priceSummary}
                 </span>
               </div>
               {event.ticketTypes.length > 0 ? (
                 <>
-                  <p className="muted-meta">
-                    {totalAvailable > 0
-                      ? `Còn ${totalAvailable} suất khả dụng trên ${event.ticketTypes.length} loại vé.`
-                      : "Hiện chưa còn suất khả dụng trực tuyến."}
-                  </p>
+                  <p className="muted-meta">{availability.summaryText}</p>
                   <Link className="button ue-full-cta" href={ticketsHref}>
                     <Ticket size={16} aria-hidden="true" />
                     Chọn &amp; giữ vé
@@ -261,7 +278,7 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
                   </Link>
                 </>
               ) : (
-                <p className="muted-meta">Sự kiện chưa có loại vé khả dụng.</p>
+                <p className="muted-meta">{availability.summaryText}</p>
               )}
             </div>
           </div>
@@ -313,7 +330,7 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
                   <div
                     className={`ue-ticket-tier-price ${tt.priceVnd === 0 ? "is-free" : ""}`}
                   >
-                    {formatPriceClean(tt.priceVnd)}
+                    {formatVndAmount(tt.priceVnd)}
                   </div>
                   <div className="ue-availability-bar">
                     <div className="ue-availability-labels">

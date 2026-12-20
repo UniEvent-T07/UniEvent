@@ -1,3 +1,4 @@
+import { ApiRouteGuard } from "@/app/_unievent/shell";
 import MyTicketDetailView from "@/components/payments/my-ticket-detail";
 
 export default async function MyTicketDetailPage({
@@ -6,5 +7,9 @@ export default async function MyTicketDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <MyTicketDetailView ticketId={id} />;
+  return (
+    <ApiRouteGuard>
+      <MyTicketDetailView ticketId={id} />
+    </ApiRouteGuard>
+  );
 }

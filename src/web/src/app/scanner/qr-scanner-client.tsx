@@ -358,6 +358,7 @@ export default function QrScannerClient({
       const t0Iso = new Date().toISOString();
       submittingRef.current = true;
       setSubmitting(true);
+      setLatestScan(null);
       setAuthorityError(null);
       setReconcileResult(null);
       setExportStatus(null);
@@ -453,6 +454,7 @@ export default function QrScannerClient({
             return;
           }
           if (error.status >= 400 && error.status < 500) {
+            setLatestScan(null);
             setAuthorityError(error.message);
             return;
           }
@@ -772,29 +774,13 @@ export default function QrScannerClient({
             </div>
           )}
 
-          <div className="ue-scanner-viewport">
-            <video
-              ref={videoRef}
-              hidden={!cameraActive}
-              autoPlay
-              muted
-              playsInline
-              aria-label="Khung hình camera quét mã QR"
-            />
-            <div className="ue-scanner-reticle" aria-hidden="true" />
-            {!cameraActive && (
-              <span className="ue-scanner-idle-pill">
-                <CameraOff size={14} aria-hidden="true" />
-                Camera đang tắt
-              </span>
-            )}
-          </div>
-
           <div className="ue-scanner-actions">
             <button
               type="button"
               className={cameraActive ? "secondary" : undefined}
-              disabled={isBusy || Boolean(pendingReconcile)}
+              disabled={
+                cameraActive ? false : isBusy || Boolean(pendingReconcile)
+              }
               onClick={() => {
                 setCameraError(null);
                 setCameraActive((prev) => !prev);
@@ -825,6 +811,26 @@ export default function QrScannerClient({
                     ? "Đang xác thực…"
                     : "Đọc QR từ camera"}
               </button>
+            )}
+          </div>
+
+          <div
+            className={`ue-scanner-viewport ${cameraActive ? "" : "is-idle"}`}
+          >
+            <video
+              ref={videoRef}
+              hidden={!cameraActive}
+              autoPlay
+              muted
+              playsInline
+              aria-label="Khung hình camera quét mã QR"
+            />
+            <div className="ue-scanner-reticle" aria-hidden="true" />
+            {!cameraActive && (
+              <span className="ue-scanner-idle-pill">
+                <CameraOff size={14} aria-hidden="true" />
+                Camera đang tắt
+              </span>
             )}
           </div>
 
@@ -1073,7 +1079,12 @@ export default function QrScannerClient({
                   {exportStatus}
                 </small>
               )}
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                tabIndex={0}
+                role="group"
+                aria-label="Bảng lịch sử quét gần đây"
+              >
                 <table className="data-table">
                   <thead>
                     <tr>

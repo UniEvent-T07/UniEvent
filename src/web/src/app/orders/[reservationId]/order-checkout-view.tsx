@@ -2,21 +2,26 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import {
   ArrowLeft,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   ExternalLink,
   QrCode,
   RefreshCw,
   ShieldAlert,
+  Ticket,
   XCircle,
 } from "lucide-react";
-import { AlertBanner, EmptyState, ErrorState, PageHeader } from "../../../components/ui";
+import {
+  AlertBanner,
+  CopyFieldRow,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+} from "../../../components/ui";
 import { authHref, authReturnTarget } from "../../_unievent/auth-links";
 import {
   ReservationApiError,
@@ -87,57 +92,6 @@ function QrPreview({ value, alt }: { value: string; alt: string }) {
   );
 }
 
-function CopyFieldRow({
-  label,
-  value,
-  copyText,
-  mono = false,
-}: {
-  label: string;
-  value: string;
-  copyText: string;
-  mono?: boolean;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard?.writeText(copyText);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  return (
-    <div className="ue-copy-row">
-      <div className="ue-copy-meta">
-        <span className="ue-copy-label">{label}</span>
-        <span className={`ue-copy-value ${mono ? "mono" : ""}`}>{value}</span>
-      </div>
-      <button
-        type="button"
-        className="secondary ue-copy-btn"
-        onClick={() => void handleCopy()}
-        aria-label={`Sao chép ${label.toLowerCase()}`}
-      >
-        {copied ? (
-          <>
-            <Check size={14} aria-hidden="true" />
-            Đã chép
-          </>
-        ) : (
-          <>
-            <Copy size={14} aria-hidden="true" />
-            Sao chép
-          </>
-        )}
-      </button>
-    </div>
-  );
-}
-
 function returnNoticeText(returnHint: string | null): string | null {
   if (!returnHint) return null;
   const normalized = returnHint.toLowerCase();
@@ -167,6 +121,7 @@ export default function OrderCheckoutView({
   const [isPreparing, setIsPreparing] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const qrStageRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -196,6 +151,19 @@ export default function OrderCheckoutView({
     return () => window.clearInterval(timer);
   }, [isHolding]);
 
+  const liveSecondsForGuard =
+    view.status === "ready"
+      ? Math.max(0, view.data.remainingSeconds - elapsedSeconds)
+      : 0;
+  const checkoutStillAllowed =
+    view.status === "ready" &&
+    view.data.status === "HOLDING" &&
+    view.data.canCheckout &&
+    !view.data.isRefundReleased &&
+    !view.data.isPendingCommitEvidence &&
+    liveSecondsForGuard > 0;
+  const activeCheckout = checkoutStillAllowed ? checkout : null;
+
   async function refreshStatus() {
     setIsRefreshing(true);
     setActionError("");
@@ -205,7 +173,7 @@ export default function OrderCheckoutView({
       setElapsedSeconds(0);
       if (next.status === "ready") {
         setActionNotice("Đã cập nhật trạng thái chính thức từ máy chủ.");
-        if (!next.data.canCheckout) {
+        if (!next.data.canCheckout || next.data.status !== "HOLDING") {
           setCheckout(null);
         }
       }
@@ -225,6 +193,15 @@ export default function OrderCheckoutView({
       setActionNotice(
         `Đã khởi tạo phiên SePay VietQR cho đúng hóa đơn ${result.checkout.invoiceCode}.`,
       );
+      window.requestAnimationFrame(() => {
+        const prefersReducedMotion =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        qrStageRef.current?.scrollIntoView?.({
+          behavior: prefersReducedMotion ? "auto" : "smooth",
+          block: "start",
+        });
+      });
     } catch (error) {
       if (error instanceof ReservationApiError) {
         setActionError(error.message);
@@ -446,10 +423,33 @@ export default function OrderCheckoutView({
                   <QrCode size={16} aria-hidden="true" />
                   {isPreparing
                     ? "Đang ký phiên SePay…"
-                    : checkout
+                    : activeCheckout
                       ? "Tạo lại phiên SePay VietQR (cùng hóa đơn)"
                       : "Mở thanh toán SePay VietQR"}
                 </button>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() => void refreshStatus()}
+                  disabled={isRefreshing}
+                >
+                  <RefreshCw size={15} aria-hidden="true" />
+                  {isRefreshing
+                    ? "Đang kiểm tra…"
+                    : "Kiểm tra trạng thái từ máy chủ"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {displayStatus === "HOLDING" && !order.canCheckout && (
+            <div className="stack">
+              <AlertBanner kind="warning">
+                {order.hasOpenPaymentException
+                  ? "Đơn này đang có khoản thanh toán chờ đối soát nên tạm khóa khởi tạo phiên VietQR mới. Không chuyển khoản thêm khi chưa có kết quả đối soát."
+                  : "Đơn giữ vé hiện không đủ điều kiện khởi tạo phiên thanh toán theo trạng thái máy chủ. Không chuyển khoản thêm; hãy kiểm tra lại trạng thái từ máy chủ."}
+              </AlertBanner>
+              <div className="form-actions">
                 <button
                   type="button"
                   className="button-secondary"
@@ -519,44 +519,60 @@ export default function OrderCheckoutView({
           )}
         </section>
 
-        <aside className="stack">
-          {checkout && displayStatus === "HOLDING" ? (
+        <aside
+          className={`stack ${
+            (activeCheckout && displayStatus === "HOLDING" && order.canCheckout) ||
+            (displayStatus === "ISSUED" && order.ticket)
+              ? "ue-checkout-qr-aside"
+              : ""
+          }`}
+        >
+          {activeCheckout && displayStatus === "HOLDING" && order.canCheckout ? (
             <section
+              ref={qrStageRef}
               className="ue-qr-stage"
               aria-labelledby="sepay-qr-heading"
             >
-              <h2 id="sepay-qr-heading">
-                Hướng dẫn chuyển khoản SePay VietQR (
-                {checkout.mode === "LIVE" ? "Sandbox/Live" : "Mô phỏng CI"})
-              </h2>
+              <div className="ue-qr-stage-head">
+                <h2 id="sepay-qr-heading">
+                  Hướng dẫn chuyển khoản SePay VietQR (
+                  {activeCheckout.mode === "LIVE" ? "Sandbox/Live" : "Mô phỏng CI"})
+                </h2>
+                {order.expiresAt && (
+                  <span className="ue-countdown-pill" aria-live="off">
+                    <Clock size={14} aria-hidden="true" />
+                    Còn lại {formatCountdown(liveRemainingSeconds)}
+                  </span>
+                )}
+              </div>
               <QrPreview
-                value={checkout.qrPayload}
-                alt={`Mã QR thanh toán SePay cho hóa đơn ${checkout.invoiceCode}`}
+                value={activeCheckout.qrPayload}
+                alt={`Mã QR thanh toán SePay cho hóa đơn ${activeCheckout.invoiceCode}`}
               />
               <div className="stack" style={{ width: "100%" }}>
                 <CopyFieldRow
                   label="Số tiền chính xác"
-                  value={formatVnd(checkout.amountVnd)}
-                  copyText={String(checkout.amountVnd)}
+                  value={formatVnd(activeCheckout.amountVnd)}
+                  copyText={String(activeCheckout.amountVnd)}
                 />
                 <CopyFieldRow
                   label="Nội dung chuyển khoản / Mã hóa đơn"
-                  value={checkout.bankTransferNote}
-                  copyText={checkout.bankTransferNote}
+                  value={activeCheckout.bankTransferNote}
+                  copyText={activeCheckout.bankTransferNote}
                   mono
                 />
               </div>
               <p className="muted-meta">
-                Phương thức: <strong>{checkout.paymentMethod}</strong> · Tiền
-                tệ: <strong>{checkout.currency}</strong>
+                Phương thức: <strong>{activeCheckout.paymentMethod}</strong> · Tiền
+                tệ: <strong>{activeCheckout.currency}</strong>
               </p>
-              {checkout.mode === "LIVE" && (
+              {activeCheckout.mode === "LIVE" && (
                 <form
                   method="POST"
-                  action={checkout.checkoutUrl}
+                  action={activeCheckout.checkoutUrl}
                   style={{ width: "100%" }}
                 >
-                  {Object.entries(checkout.signedFields).map(([key, val]) => (
+                  {Object.entries(activeCheckout.signedFields).map(([key, val]) => (
                     <input key={key} type="hidden" name={key} value={val} />
                   ))}
                   <button type="submit" className="ue-full-cta">
@@ -593,7 +609,7 @@ export default function OrderCheckoutView({
                 </p>
               </div>
             </section>
-          ) : (
+          ) : displayStatus === "HOLDING" && order.canCheckout ? (
             <section className="ue-info-card">
               <h3>Hướng dẫn thanh toán an toàn</h3>
               <ol className="ue-step-list">
@@ -628,6 +644,47 @@ export default function OrderCheckoutView({
                 Hệ thống không tự động đánh dấu đã thanh toán chỉ từ tham số
                 trình duyệt.
               </p>
+            </section>
+          ) : (
+            <section className="ue-info-card">
+              <h3>
+                {displayStatus === "EXPIRED"
+                  ? "Đơn giữ vé đã hết hạn"
+                  : order.isRefundReleased
+                    ? "Đơn đã hoàn tiền ngoài hệ thống"
+                    : displayStatus === "CONFIRMED"
+                      ? "Thanh toán đã được xác nhận"
+                      : displayStatus === "PENDING_COMMIT_EVIDENCE"
+                        ? "Đơn đang chờ đối soát"
+                        : "Thanh toán tạm thời không khả dụng"}
+              </h3>
+              <p className="muted-meta">
+                {displayStatus === "EXPIRED"
+                  ? "Không chuyển khoản cho mã hóa đơn đã hết hạn. Nếu sự kiện vẫn còn suất mở bán, hãy tạo đơn giữ chỗ mới từ trang vé sự kiện."
+                  : order.isRefundReleased
+                    ? "Đơn này đã được ghi nhận hoàn tiền ngoài hệ thống và suất vé đã được giải phóng. Không chuyển khoản lại cho mã hóa đơn này."
+                    : displayStatus === "CONFIRMED"
+                      ? "Máy chủ đã ghi nhận thanh toán hợp lệ — không chuyển khoản thêm. Kiểm tra lại trạng thái hoặc mở Vé của tôi để xem mã QR sau khi phát hành."
+                      : displayStatus === "PENDING_COMMIT_EVIDENCE"
+                        ? "Không chuyển khoản thêm cho mã hóa đơn này. Giữ lại mã hóa đơn để theo dõi kết quả đối soát từ quản trị viên."
+                        : "Trạng thái hiện tại không cho phép tạo phiên thanh toán mới. Không chuyển khoản thêm cho đến khi máy chủ xác nhận lại."}
+              </p>
+              <div className="form-actions">
+                {displayStatus === "EXPIRED" ? (
+                  <Link
+                    className="button"
+                    href={`/events/${encodeURIComponent(order.event.id)}/tickets`}
+                  >
+                    <Ticket size={15} aria-hidden="true" />
+                    Chọn vé tạo đơn mới
+                  </Link>
+                ) : (
+                  <Link className="button secondary" href="/my-tickets">
+                    <Ticket size={15} aria-hidden="true" />
+                    Mở Vé của tôi
+                  </Link>
+                )}
+              </div>
             </section>
           )}
         </aside>

@@ -12,12 +12,14 @@ import {
   CalendarDays,
   ClipboardCheck,
   FileText,
+  FlaskConical,
   LayoutDashboard,
   LogIn,
   LogOut,
   Menu,
   PanelLeft,
   QrCode,
+  RefreshCw,
   ScrollText,
   ShieldCheck,
   Ticket,
@@ -40,7 +42,9 @@ type Update = (current: Fixtures) => void;
 type Context = {
   auth: Auth;
   fixtures: Fixtures | null;
+  sampleInvalid: boolean;
   signInSample: (id: string) => Session | undefined;
+  clearSampleSession: () => void;
   signOut: () => Promise<void>;
   retrySession: () => void;
   update: (action: string | null, target: string, apply: Update) => string;
@@ -71,6 +75,14 @@ function writeStorage(key: string, value: unknown) {
     sessionStorage.setItem(key, JSON.stringify(value));
   } catch {
     // The preview remains usable in memory when storage is unavailable.
+  }
+}
+
+function removeStorage(key: string) {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Ignore when storage is unavailable.
   }
 }
 
@@ -160,6 +172,7 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   const sample = fixtures?.accounts.find(
     (account) => account.id === sampleId && account.verified && !account.locked,
   );
+  const sampleInvalid = Boolean(sampleId && fixtures && !sample);
   const auth: Auth = sampleId
     ? sample
       ? { state: "ready", session: sample, sample: true }
@@ -176,10 +189,19 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     return account;
   }
 
+  function clearSampleSession() {
+    removeStorage(sessionKey);
+    setSampleId(null);
+    setApiAuth({ state: "loading" });
+    setAttempt((value) => value + 1);
+  }
+
   async function signOut() {
     if (sampleId) {
-      writeStorage(sessionKey, null);
+      removeStorage(sessionKey);
       setSampleId(null);
+      setApiAuth({ state: "loading" });
+      setAttempt((value) => value + 1);
       return;
     }
     const response = await fetch("/api/auth/logout", { method: "POST" });
@@ -216,7 +238,9 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
       value={{
         auth,
         fixtures,
+        sampleInvalid,
         signInSample,
+        clearSampleSession,
         signOut,
         update,
         retrySession: () => setAttempt((value) => value + 1),
@@ -343,6 +367,47 @@ export function HeaderLogin() {
   );
 }
 
+export function toFixtureEquivalentPath(path: string | null): string | null {
+  if (!path) return null;
+  const cleanPath = path.split("?")[0];
+  if (cleanPath === "/admin/roles") return "/workspace/roles";
+  if (cleanPath === "/admin/organisations") return "/workspace/organisations";
+  if (cleanPath === "/admin/accounts") return "/workspace/accounts";
+  if (cleanPath === "/admin/audit") return "/workspace/audit";
+  if (cleanPath === "/payment-exceptions") return "/workspace/payment-exceptions";
+  if (cleanPath.startsWith("/payment-exceptions/")) {
+    return `/workspace${cleanPath}`;
+  }
+  if (cleanPath === "/proposals") return "/workspace/proposals";
+  if (cleanPath === "/proposals/new") return "/workspace/proposals/new";
+  if (cleanPath.startsWith("/proposals/")) {
+    return `/workspace${cleanPath}`;
+  }
+  const ticketTypesMatch = /^\/organiser\/events\/([^/]+)\/ticket-types$/.exec(
+    cleanPath,
+  );
+  if (ticketTypesMatch) {
+    return `/workspace/proposals/${ticketTypesMatch[1]}/tickets`;
+  }
+  const checkersMatch = /^\/organiser\/events\/([^/]+)\/checkers$/.exec(
+    cleanPath,
+  );
+  if (checkersMatch) {
+    return `/workspace/proposals/${checkersMatch[1]}/staff`;
+  }
+  if (cleanPath === "/reviews" || cleanPath.startsWith("/reviews/")) {
+    return `/workspace${cleanPath}`;
+  }
+  if (cleanPath === "/scanner") return "/workspace/checker";
+  if (cleanPath === "/my-tickets" || cleanPath.startsWith("/my-tickets/")) {
+    return `/workspace${cleanPath}`;
+  }
+  if (cleanPath.startsWith("/orders/")) return `/workspace${cleanPath}`;
+  const eventTicketsMatch = /^\/events\/([^/]+)\/tickets$/.exec(cleanPath);
+  if (eventTicketsMatch) return `/events/${eventTicketsMatch[1]}`;
+  return null;
+}
+
 // A Setup v0 session must see the same published events as the proposal API.
 export function PublicEventSource({
   sample,
@@ -351,11 +416,50 @@ export function PublicEventSource({
   sample: ReactNode;
   children: ReactNode;
 }) {
-  const { auth } = useUniEvent();
+  const { auth, retrySession, clearSampleSession, sampleInvalid } = useUniEvent();
   if (!fixtureMode) return children;
   if (auth.state === "loading")
     return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
-  return auth.state === "ready" && !auth.sample ? children : sample;
+  if (auth.state === "ready" && !auth.sample) return children;
+  return (
+    <>
+      {auth.state === "unavailable" && (
+        <div className="ue-alert ue-alert-warning" role="status">
+          <div className="ue-alert-body ue-alert-inline-row">
+            <span>
+              Không thể kiểm tra phiên máy chủ. Đang hiển thị danh mục dữ liệu mẫu
+              cục bộ.
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={retrySession}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>Thử lại</span>
+            </button>
+          </div>
+        </div>
+      )}
+      {auth.state === "expired" && sampleInvalid && (
+        <div className="ue-alert ue-alert-warning" role="status">
+          <div className="ue-alert-body ue-alert-inline-row">
+            <span>
+              Phiên dữ liệu mẫu đã lưu không còn hợp lệ hoặc tài khoản đã bị khóa.
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={clearSampleSession}
+            >
+              <span>Thoát phiên mẫu</span>
+            </button>
+          </div>
+        </div>
+      )}
+      {sample}
+    </>
+  );
 }
 
 export function PublicHeader() {
@@ -540,11 +644,13 @@ export function PublicHeader() {
               <Link
                 href="/me"
                 className="ue-avatar-btn"
-                aria-label="Tài khoản"
                 aria-current={isAccountActive ? "page" : undefined}
                 onClick={() => setOpenNavPath("")}
               >
-                {initialsOf(auth.session.displayName)}
+                <span aria-hidden="true">
+                  {initialsOf(auth.session.displayName)}
+                </span>
+                <span className="sr-only">Tài khoản</span>
               </Link>
               {hasExtraMobileNav && (
                 <button
@@ -727,30 +833,102 @@ const GROUP_ORDER: RoleLinkItem["group"][] = [
 export function WorkspaceShell({
   children,
   session,
+  sampleData,
 }: {
   children: ReactNode;
   session: Session;
+  sampleData?: boolean;
 }) {
   const pathname = usePathname();
   const [openMenuPath, setOpenMenuPath] = useState("");
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
   const menu = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const restoreFocusRef = useRef(false);
   const menuOpen = pathname === openMenuPath;
+  const drawerDialogOpen = menuOpen && isMobileViewport;
   const { auth } = useUniEvent();
-  const isSample = auth.state === "ready" && auth.sample;
-  const allRoleLinks = roleLinks(session, isSample);
+  const isSampleSession = auth.state === "ready" && auth.sample;
+  const showingSample = sampleData ?? isSampleSession;
+  const allRoleLinks = roleLinks(session, isSampleSession);
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia("(max-width: 1024px)");
+    const sync = () => {
+      setIsMobileViewport(mq.matches);
+      if (!mq.matches) setOpenMenuPath("");
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!drawerDialogOpen) return;
+
+    const backgroundNodes = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".skip-link, header.site-header, footer.site-footer, .ue-workspace-mobile-bar, .workspace-content",
+      ),
+    );
+    const prevInert = backgroundNodes.map((node) => node.inert);
+    for (const node of backgroundNodes) {
+      node.inert = true;
+    }
+
+    const triggerEl = menu.current;
+    closeBtnRef.current?.focus();
+
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
+        restoreFocusRef.current = true;
         setOpenMenuPath("");
-        menu.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab" || !sidebarRef.current) return;
+      const focusables = Array.from(
+        sidebarRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => {
+        if (el.hasAttribute("hidden") || el.getAttribute("aria-hidden") === "true") {
+          return false;
+        }
+        const style = window.getComputedStyle(el);
+        return style.display !== "none" && style.visibility !== "hidden";
+      });
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !sidebarRef.current.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !sidebarRef.current.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     }
+
     document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen]);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      backgroundNodes.forEach((node, idx) => {
+        node.inert = prevInert[idx] ?? false;
+      });
+      if (restoreFocusRef.current) {
+        restoreFocusRef.current = false;
+        triggerEl?.focus();
+      }
+    };
+  }, [drawerDialogOpen]);
 
   const uniqueRoleSummary = Array.from(
     new Set(session.roles.map((r) => roleLabels[r.role])),
@@ -774,7 +952,7 @@ export function WorkspaceShell({
           ref={menu}
           type="button"
           className="secondary ue-workspace-drawer-trigger"
-          aria-expanded={menuOpen}
+          aria-expanded={drawerDialogOpen}
           aria-controls="workspace-navigation"
           onClick={() => setOpenMenuPath(menuOpen ? "" : pathname)}
         >
@@ -786,27 +964,30 @@ export function WorkspaceShell({
           {uniqueRoleSummary && (
             <span>
               {uniqueRoleSummary}
-              {isSample ? " · Dữ liệu mẫu" : ""}
+              {showingSample ? " · Dữ liệu mẫu" : ""}
             </span>
           )}
         </div>
       </div>
 
       {/* Backdrop for mobile drawer */}
-      {menuOpen && (
+      {drawerDialogOpen && (
         <div
           className="ue-drawer-backdrop"
           aria-hidden="true"
           onClick={() => {
+            restoreFocusRef.current = true;
             setOpenMenuPath("");
-            menu.current?.focus();
           }}
         />
       )}
 
       <aside
+        ref={sidebarRef}
         id="workspace-navigation"
-        className={menuOpen ? "workspace-sidebar open" : "workspace-sidebar"}
+        role={drawerDialogOpen ? "dialog" : undefined}
+        aria-modal={drawerDialogOpen ? true : undefined}
+        className={drawerDialogOpen ? "workspace-sidebar open" : "workspace-sidebar"}
         aria-label="Thanh điều hướng khu vực làm việc"
       >
         <div className="ue-sidebar-header">
@@ -818,17 +999,18 @@ export function WorkspaceShell({
               <strong>{session.displayName}</strong>
               <span>
                 {uniqueRoleSummary || "Tài khoản UniEvent"}
-                {isSample ? " · Mẫu" : ""}
+                {showingSample ? " · Mẫu" : ""}
               </span>
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             className="ue-drawer-close"
             aria-label="Đóng thanh điều hướng"
             onClick={() => {
+              restoreFocusRef.current = true;
               setOpenMenuPath("");
-              menu.current?.focus();
             }}
           >
             <X size={18} aria-hidden="true" />
@@ -878,12 +1060,96 @@ export function WorkspaceShell({
   );
 }
 
-export function ManagementPageShell({ children }: { children: ReactNode }) {
+function SampleModeApiBlock() {
+  const pathname = usePathname();
+  const { clearSampleSession } = useUniEvent();
+  const sampleHref = toFixtureEquivalentPath(pathname) ?? "/me";
+
+  return (
+    <section
+      className="ue-form-section"
+      role="alert"
+      data-testid="sample-mode-api-block"
+    >
+      <div className="ue-account-profile-head">
+        <span className="ue-kpi-icon ue-kpi-icon-teal" aria-hidden="true">
+          <FlaskConical size={20} />
+        </span>
+        <div>
+          <h1>Đang dùng phiên dữ liệu mẫu</h1>
+          <p className="muted-meta">
+            Cách ly dữ liệu mẫu khỏi API máy chủ thật
+          </p>
+        </div>
+      </div>
+      <p>
+        Màn hình API thật này đã bị chặn trước khi gửi yêu cầu để đảm bảo phiên
+        dữ liệu mẫu không đọc hoặc ghi nhầm dữ liệu trên máy chủ.
+      </p>
+      <div className="actions">
+        <Link className="button" href={sampleHref}>
+          Mở màn hình dữ liệu mẫu tương ứng
+        </Link>
+        <button
+          type="button"
+          className="secondary"
+          onClick={clearSampleSession}
+        >
+          <LogOut size={16} aria-hidden="true" />
+          <span>Thoát phiên mẫu để dùng API thật</span>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function ApiRouteGuard({ children }: { children: ReactNode }) {
   const ctx = useOptionalUniEvent();
-  if (ctx && ctx.auth.state === "ready") {
-    return <WorkspaceShell session={ctx.auth.session}>{children}</WorkspaceShell>;
+  if (!ctx) return <>{children}</>;
+  if (fixtureMode && ctx.auth.state === "loading") {
+    return (
+      <div className="panel" data-testid="session-loading">
+        <p role="status">Đang kiểm tra phiên đăng nhập…</p>
+      </div>
+    );
+  }
+  if (ctx.auth.state === "ready" && ctx.auth.sample) {
+    return <SampleModeApiBlock />;
   }
   return <>{children}</>;
+}
+
+export function ManagementPageShell({ children }: { children: ReactNode }) {
+  const ctx = useOptionalUniEvent();
+  if (!ctx) return <>{children}</>;
+  if (ctx.auth.state === "loading") {
+    return (
+      <div className="panel" data-testid="session-loading">
+        <p role="status">Đang kiểm tra phiên đăng nhập…</p>
+      </div>
+    );
+  }
+  if (ctx.auth.state === "ready" && ctx.auth.sample) {
+    return (
+      <WorkspaceShell session={ctx.auth.session} sampleData>
+        <SampleModeApiBlock />
+      </WorkspaceShell>
+    );
+  }
+  if (ctx.auth.state === "ready") {
+    return (
+      <WorkspaceShell session={ctx.auth.session}>
+        <div key={ctx.auth.session.id} className="ue-session-boundary">
+          {children}
+        </div>
+      </WorkspaceShell>
+    );
+  }
+  return (
+    <div key={ctx.auth.state} className="ue-session-boundary">
+      {children}
+    </div>
+  );
 }
 
 export function AccountPage() {

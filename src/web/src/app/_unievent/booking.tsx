@@ -10,10 +10,8 @@ import {
   ArrowRight,
   Building2,
   Calendar,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   FlaskConical,
   MapPin,
   QrCode,
@@ -23,6 +21,7 @@ import {
 } from "lucide-react";
 import {
   AlertBanner,
+  CopyFieldRow,
   EmptyState,
   PageHeader,
 } from "../../components/ui";
@@ -59,57 +58,6 @@ export function SampleQr({ value, alt }: { value: string; alt: string }) {
         height={220}
         unoptimized
       />
-    </div>
-  );
-}
-
-function CopySnippetRow({
-  label,
-  value,
-  copyText,
-  mono = false,
-}: {
-  label: string;
-  value: string;
-  copyText: string;
-  mono?: boolean;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard?.writeText(copyText);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
-  }
-
-  return (
-    <div className="ue-copy-row">
-      <div className="ue-copy-meta">
-        <span className="ue-copy-label">{label}</span>
-        <span className={`ue-copy-value ${mono ? "mono" : ""}`}>{value}</span>
-      </div>
-      <button
-        type="button"
-        className="secondary ue-copy-btn"
-        onClick={() => void handleCopy()}
-        aria-label={`Sao chép ${label.toLowerCase()}`}
-      >
-        {copied ? (
-          <>
-            <Check size={14} aria-hidden="true" />
-            Đã chép
-          </>
-        ) : (
-          <>
-            <Copy size={14} aria-hidden="true" />
-            Sao chép
-          </>
-        )}
-      </button>
     </div>
   );
 }
@@ -520,7 +468,10 @@ export function Checkout({
         </section>
 
         {!unavailable && status === "HOLDING" && (
-          <aside className="ue-qr-stage" aria-label="Mã QR thanh toán mẫu">
+          <aside
+            className="ue-qr-stage ue-checkout-qr-aside"
+            aria-label="Mã QR thanh toán mẫu"
+          >
             <span className="ue-mode-pill">
               <FlaskConical size={13} aria-hidden="true" />
               VietQR minh họa · Dữ liệu mẫu
@@ -530,12 +481,12 @@ export function Checkout({
               alt="Mã QR checkout mẫu, không dùng để chuyển khoản"
             />
             <div className="stack" style={{ width: "100%" }}>
-              <CopySnippetRow
+              <CopyFieldRow
                 label="Số tiền chuyển khoản"
                 value={formatMoney(order.amount)}
                 copyText={String(order.amount)}
               />
-              <CopySnippetRow
+              <CopyFieldRow
                 label="Nội dung chuyển khoản"
                 value={order.invoice}
                 copyText={order.invoice}
@@ -805,7 +756,7 @@ function TicketDetail({
         <div className="ue-pass-qr-col">
           <SampleQr value={ticket.qr} alt="QR vé đã phát" />
           <div style={{ width: "100%" }}>
-            <CopySnippetRow
+            <CopyFieldRow
               label="Mã quét mẫu"
               value={ticket.qr}
               copyText={ticket.qr}
@@ -821,52 +772,52 @@ function TicketDetail({
           <h2>Thông tin vé</h2>
           <dl className="ue-info-list">
             <div className="ue-info-item">
-              <span className="ue-info-icon" aria-hidden="true">
-                <TicketIcon size={18} />
-              </span>
-              <div>
-                <dt>Loại vé &amp; Giá chốt</dt>
-                <dd>
-                  {typeName.toLowerCase() ===
-                  formatMoney(order.amount).toLowerCase()
-                    ? typeName
-                    : `${typeName} · ${formatMoney(order.amount)}`}
-                </dd>
-              </div>
+              <dt className="ue-info-term">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <TicketIcon size={18} />
+                </span>
+                <span>Loại vé &amp; Giá chốt</span>
+              </dt>
+              <dd className="ue-info-value">
+                {typeName.toLowerCase() ===
+                formatMoney(order.amount).toLowerCase()
+                  ? typeName
+                  : `${typeName} · ${formatMoney(order.amount)}`}
+              </dd>
             </div>
             {event && (
               <>
                 <div className="ue-info-item">
-                  <span className="ue-info-icon" aria-hidden="true">
-                    <Calendar size={18} />
-                  </span>
-                  <div>
-                    <dt>Thời gian (GMT+7)</dt>
-                    <dd>
-                      {formatDate(event.start)} – {formatDate(event.end)}
-                    </dd>
-                  </div>
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Calendar size={18} />
+                    </span>
+                    <span>Thời gian (GMT+7)</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {formatDate(event.start)} – {formatDate(event.end)}
+                  </dd>
                 </div>
                 <div className="ue-info-item">
-                  <span className="ue-info-icon" aria-hidden="true">
-                    <MapPin size={18} />
-                  </span>
-                  <div>
-                    <dt>Địa điểm</dt>
-                    <dd>{event.location}</dd>
-                  </div>
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <MapPin size={18} />
+                    </span>
+                    <span>Địa điểm</span>
+                  </dt>
+                  <dd className="ue-info-value">{event.location}</dd>
                 </div>
               </>
             )}
             {clubName && (
               <div className="ue-info-item">
-                <span className="ue-info-icon" aria-hidden="true">
-                  <Building2 size={18} />
-                </span>
-                <div>
-                  <dt>CLB tổ chức</dt>
-                  <dd>{clubName}</dd>
-                </div>
+                <dt className="ue-info-term">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <Building2 size={18} />
+                  </span>
+                  <span>CLB tổ chức</span>
+                </dt>
+                <dd className="ue-info-value">{clubName}</dd>
               </div>
             )}
           </dl>

@@ -264,29 +264,11 @@ export function Scanner({
             </div>
           </div>
 
-          <div className="ue-scanner-viewport">
-            <video
-              ref={video}
-              hidden={!camera}
-              autoPlay
-              muted
-              playsInline
-              aria-label="Hình ảnh camera quét QR"
-            />
-            <div className="ue-scanner-reticle" aria-hidden="true" />
-            {!camera && (
-              <span className="ue-scanner-idle-pill">
-                <CameraOff size={14} aria-hidden="true" />
-                Khung camera đang tắt
-              </span>
-            )}
-          </div>
-
           <div className="ue-scanner-actions">
             <button
               type="button"
               className={camera ? "secondary" : undefined}
-              disabled={busy || Boolean(unknown)}
+              disabled={camera ? false : busy || Boolean(unknown)}
               onClick={() => {
                 setCameraError("");
                 setCamera(!camera);
@@ -313,6 +295,24 @@ export function Scanner({
                 <ScanLine size={16} aria-hidden="true" />
                 {busy ? "Đang đọc QR…" : "Đọc QR từ camera"}
               </button>
+            )}
+          </div>
+
+          <div className={`ue-scanner-viewport ${camera ? "" : "is-idle"}`}>
+            <video
+              ref={video}
+              hidden={!camera}
+              autoPlay
+              muted
+              playsInline
+              aria-label="Hình ảnh camera quét QR"
+            />
+            <div className="ue-scanner-reticle" aria-hidden="true" />
+            {!camera && (
+              <span className="ue-scanner-idle-pill">
+                <CameraOff size={14} aria-hidden="true" />
+                Khung camera đang tắt
+              </span>
             )}
           </div>
 

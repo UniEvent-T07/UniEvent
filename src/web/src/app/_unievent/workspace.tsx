@@ -24,18 +24,19 @@ const administration = ["roles", "organisations", "accounts", "audit"];
 
 export function Workspace({ path, club }: { path: string[]; club?: string }) {
   const { auth } = useUniEvent();
+  const usesFixtureData =
+    fixtureMode &&
+    (path[0] !== "reports" || (auth.state === "ready" && auth.sample));
   return (
     <AccessRequired>
       {(session) => (
-        <WorkspaceShell session={session}>
-          {fixtureMode &&
-            (path[0] !== "reports" ||
-              (auth.state === "ready" && auth.sample)) && (
-              <div className="ue-fixture-strip" role="status">
-                <FlaskConical size={14} aria-hidden="true" />
-                <span>Dữ liệu mẫu · chỉ lưu trong tab này</span>
-              </div>
-            )}
+        <WorkspaceShell session={session} sampleData={usesFixtureData}>
+          {usesFixtureData && (
+            <div className="ue-fixture-strip" role="status">
+              <FlaskConical size={14} aria-hidden="true" />
+              <span>Dữ liệu mẫu · chỉ lưu trong tab này</span>
+            </div>
+          )}
           <WorkspaceContent path={path} club={club} session={session} />
         </WorkspaceShell>
       )}

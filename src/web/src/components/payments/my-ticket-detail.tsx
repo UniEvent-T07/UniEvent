@@ -5,16 +5,21 @@ import { useEffect, useState } from "react";
 import {
   Building2,
   Calendar,
-  Check,
   CheckCircle2,
   Clock,
-  Copy,
   Mail,
   MapPin,
   Ticket,
 } from "lucide-react";
-import { AlertBanner, EmptyState, ErrorState, PageHeader } from "../ui";
-import { ApiError, formatDateTimeGmt7, formatVnd } from "../../lib/events-api";
+import {
+  AlertBanner,
+  CopyFieldRow,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  formatTicketTypePriceLabel,
+} from "../ui";
+import { ApiError, formatDateTimeGmt7 } from "../../lib/events-api";
 import {
   ATTENDANCE_LABELS,
   fetchMyTicketDetail,
@@ -33,7 +38,6 @@ type State =
 export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,16 +76,6 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
   function handleRetry() {
     setState({ status: "loading" });
     setReloadCount((n) => n + 1);
-  }
-
-  async function handleCopyId(id: string) {
-    try {
-      await navigator.clipboard?.writeText(id);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      setCopied(false);
-    }
   }
 
   return (
@@ -180,29 +174,14 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
                   alt={`Mã QR vé ${state.ticket.id} cho sự kiện ${state.ticket.event.title}`}
                 />
               </div>
-              <div className="ue-copy-row" style={{ width: "100%" }}>
-                <div className="ue-copy-meta">
-                  <span className="ue-copy-label">Mã vé</span>
-                  <span className="ue-copy-value mono">{state.ticket.id}</span>
-                </div>
-                <button
-                  type="button"
-                  className="secondary ue-copy-btn"
-                  onClick={() => void handleCopyId(state.ticket.id)}
-                  aria-label="Sao chép mã vé"
-                >
-                  {copied ? (
-                    <>
-                      <Check size={14} aria-hidden="true" />
-                      Đã chép
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={14} aria-hidden="true" />
-                      Sao chép
-                    </>
-                  )}
-                </button>
+              <div style={{ width: "100%" }}>
+                <CopyFieldRow
+                  label="Mã vé"
+                  value={state.ticket.id}
+                  copyText={state.ticket.id}
+                  mono
+                  ariaLabel="Sao chép mã vé"
+                />
               </div>
               <p className="muted-meta">
                 Xuất trình mã QR này cho người soát vé tại cổng. Mã QR chỉ chứa
@@ -214,72 +193,78 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
               <h2>Thông tin vé điện tử</h2>
               <dl className="ue-info-list">
                 <div className="ue-info-item">
-                  <span className="ue-info-icon" aria-hidden="true">
-                    <Ticket size={18} />
-                  </span>
-                  <div>
-                    <dt>Loại vé &amp; Giá vé đã chốt</dt>
-                    <dd>
-                      {state.ticket.ticketType.name} ·{" "}
-                      {formatVnd(state.ticket.priceVnd)}
-                    </dd>
-                  </div>
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Ticket size={18} />
+                    </span>
+                    <span>Loại vé &amp; Giá vé đã chốt</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {formatTicketTypePriceLabel(
+                      state.ticket.ticketType.name,
+                      state.ticket.priceVnd,
+                    )}
+                  </dd>
                 </div>
                 <div className="ue-info-item">
-                  <span className="ue-info-icon" aria-hidden="true">
-                    <Calendar size={18} />
-                  </span>
-                  <div>
-                    <dt>Thời gian sự kiện (GMT+7)</dt>
-                    <dd>
-                      {formatDateTimeGmt7(state.ticket.event.eventStart)} –{" "}
-                      {formatDateTimeGmt7(state.ticket.event.eventEnd)}
-                    </dd>
-                  </div>
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Calendar size={18} />
+                    </span>
+                    <span>Thời gian sự kiện (GMT+7)</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {formatDateTimeGmt7(state.ticket.event.eventStart)} –{" "}
+                    {formatDateTimeGmt7(state.ticket.event.eventEnd)}
+                  </dd>
                 </div>
                 <div className="ue-info-item">
-                  <span className="ue-info-icon" aria-hidden="true">
-                    <MapPin size={18} />
-                  </span>
-                  <div>
-                    <dt>Địa điểm</dt>
-                    <dd>{state.ticket.event.location}</dd>
-                  </div>
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <MapPin size={18} />
+                    </span>
+                    <span>Địa điểm</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {state.ticket.event.location}
+                  </dd>
                 </div>
                 <div className="ue-info-item">
-                  <span className="ue-info-icon" aria-hidden="true">
-                    <Building2 size={18} />
-                  </span>
-                  <div>
-                    <dt>CLB tổ chức</dt>
-                    <dd>{state.ticket.event.clubName}</dd>
-                  </div>
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Building2 size={18} />
+                    </span>
+                    <span>CLB tổ chức</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {state.ticket.event.clubName}
+                  </dd>
                 </div>
                 <div className="ue-info-item">
-                  <span className="ue-info-icon" aria-hidden="true">
-                    <Clock size={18} />
-                  </span>
-                  <div>
-                    <dt>Phát hành &amp; Tham dự (GMT+7)</dt>
-                    <dd>
-                      {formatDateTimeGmt7(state.ticket.issuedAt)} ·{" "}
-                      {ATTENDANCE_LABELS[state.ticket.attendanceState]}
-                    </dd>
-                  </div>
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Clock size={18} />
+                    </span>
+                    <span>Phát hành &amp; Tham dự (GMT+7)</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {formatDateTimeGmt7(state.ticket.issuedAt)} ·{" "}
+                    {ATTENDANCE_LABELS[state.ticket.attendanceState]}
+                  </dd>
                 </div>
                 {state.ticket.latestEmailDispatch && (
                   <div className="ue-info-item">
-                    <span className="ue-info-icon" aria-hidden="true">
-                      <Mail size={18} />
-                    </span>
-                    <div>
-                      <dt>Trạng thái gửi email</dt>
-                      <dd>
-                        {state.ticket.latestEmailDispatch.status === "ACCEPTED"
-                          ? "Đã khởi tạo gửi email"
-                          : "Gửi email thất bại (vé vẫn hợp lệ trong Vé của tôi)"}
-                      </dd>
-                    </div>
+                    <dt className="ue-info-term">
+                      <span className="ue-info-icon" aria-hidden="true">
+                        <Mail size={18} />
+                      </span>
+                      <span>Trạng thái gửi email</span>
+                    </dt>
+                    <dd className="ue-info-value">
+                      {state.ticket.latestEmailDispatch.status === "ACCEPTED"
+                        ? "Đã khởi tạo gửi email"
+                        : "Gửi email thất bại (vé vẫn hợp lệ trong Vé của tôi)"}
+                    </dd>
                   </div>
                 )}
               </dl>

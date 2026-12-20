@@ -25,13 +25,21 @@ import {
   BrandMark,
   EmptyState,
   EventCatalogueView,
+  formatEventPriceRange,
   getTicketWindowLabel,
+  summarizePublicTicketAvailability,
   type CatalogueEventCardData,
 } from "../../components/ui";
-import { fixtureMode, formatDate, formatMoney } from "./fixtures";
+import { fixtureMode, formatDate } from "./fixtures";
 import type { Event, Session } from "./fixtures";
-import { EventTickets } from "./booking";
-import { Feedback, signInDestination, useUniEvent } from "./shell";
+import { EventTickets, useClock } from "./booking";
+import { remainingTickets } from "./sales-fixtures";
+import {
+  Feedback,
+  signInDestination,
+  toFixtureEquivalentPath,
+  useUniEvent,
+} from "./shell";
 
 export function EventPoster({
   event,
@@ -62,18 +70,11 @@ export function Catalogue() {
   const cards: CatalogueEventCardData[] = published.map((event) => {
     const prices = event.tickets.map((ticket) => ticket.price);
     const minPrice = prices.length ? Math.min(...prices) : null;
-    const distinctPrices = new Set(prices).size;
+    const hasFreeTickets = prices.some((price) => price === 0);
+    const hasPaidTickets = prices.some((price) => price > 0);
     const clubName = fixtures?.organisations.find(
       (org) => org.id === event.clubId,
     )?.name;
-    const priceLabel =
-      minPrice === null
-        ? "Chưa mở vé"
-        : minPrice === 0
-          ? "Miễn phí"
-          : distinctPrices > 1
-            ? `Từ ${formatMoney(minPrice)}`
-            : formatMoney(minPrice);
     return {
       id: event.id,
       title: event.title,
@@ -82,8 +83,10 @@ export function Catalogue() {
       location: event.location,
       clubName,
       minPrice,
-      priceLabel,
-      isFree: minPrice === 0,
+      priceLabel: formatEventPriceRange(prices),
+      isFree: hasFreeTickets && !hasPaidTickets,
+      hasFreeTickets,
+      hasPaidTickets,
       ticketStateLabel: getTicketWindowLabel(event.tickets),
     };
   });
@@ -105,6 +108,7 @@ export function PublicEvent({
   initialTicket?: string;
 }) {
   const { fixtures } = useUniEvent();
+  const now = useClock();
   const event = fixtures?.events.find(
     (item) => item.id === eventId && item.status === "Published",
   );
@@ -112,16 +116,20 @@ export function PublicEvent({
     ? fixtures?.organisations.find((item) => item.id === event.clubId)?.name
     : undefined;
   const prices = event?.tickets.map((ticket) => ticket.price) ?? [];
-  const minPrice = prices.length ? Math.min(...prices) : null;
-  const distinctPrices = new Set(prices).size;
-  const priceSummary =
-    minPrice === null
-      ? "Chưa mở vé"
-      : minPrice === 0
-        ? "Miễn phí"
-        : distinctPrices > 1
-          ? `Từ ${formatMoney(minPrice)}`
-          : formatMoney(minPrice);
+  const hasFreeOnly =
+    prices.length > 0 && prices.every((price) => price === 0);
+  const priceSummary = formatEventPriceRange(prices);
+  const availability =
+    event && fixtures
+      ? summarizePublicTicketAvailability(
+          event.tickets.map((ticket) => ({
+            salesStart: ticket.salesStart,
+            salesEnd: ticket.salesEnd,
+            availableCount: remainingTickets(fixtures.sales, ticket, now),
+          })),
+          now,
+        )
+      : null;
 
   return (
     <section data-screen="SC-F01-03" className="ue-event-detail-shell">
@@ -174,6 +182,40 @@ export function PublicEvent({
                   </span>
                 )}
                 <h1 className="ue-detail-title">{event.title}</h1>
+
+                <div className="ue-mobile-quick-meta">
+                  <span>
+                    <Calendar size={14} aria-hidden="true" />
+                    {formatDate(event.start)} (GMT+7)
+                  </span>
+                  <span>
+                    <MapPin size={14} aria-hidden="true" />
+                    {event.location}
+                  </span>
+                </div>
+
+                {event.tickets.length > 0 && (
+                  <div className="ue-mobile-quick-cta">
+                    <div className="ue-mobile-quick-cta-copy">
+                      <span
+                        className={`ue-price-summary-val ${hasFreeOnly ? "is-free" : ""}`}
+                      >
+                        {priceSummary}
+                      </span>
+                      {availability && (
+                        <span className="muted-meta">
+                          {availability.summaryText}
+                        </span>
+                      )}
+                    </div>
+                    <a className="button ue-full-cta" href="#event-tickets">
+                      <Ticket size={16} aria-hidden="true" />
+                      Xem loại vé &amp; giữ chỗ
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </a>
+                  </div>
+                )}
+
                 <p className="ue-detail-desc">{event.description}</p>
               </article>
             </div>
@@ -182,44 +224,44 @@ export function PublicEvent({
               <div className="ue-info-card">
                 <dl className="ue-info-list">
                   <div className="ue-info-item">
-                    <span className="ue-info-icon" aria-hidden="true">
-                      <Calendar size={18} />
-                    </span>
-                    <div>
-                      <dt>Thời gian (GMT+7)</dt>
-                      <dd>
-                        {formatDate(event.start)} – {formatDate(event.end)}
-                      </dd>
-                    </div>
+                    <dt className="ue-info-term">
+                      <span className="ue-info-icon" aria-hidden="true">
+                        <Calendar size={18} />
+                      </span>
+                      <span>Thời gian (GMT+7)</span>
+                    </dt>
+                    <dd className="ue-info-value">
+                      {formatDate(event.start)} – {formatDate(event.end)}
+                    </dd>
                   </div>
                   <div className="ue-info-item">
-                    <span className="ue-info-icon" aria-hidden="true">
-                      <MapPin size={18} />
-                    </span>
-                    <div>
-                      <dt>Địa điểm</dt>
-                      <dd>{event.location}</dd>
-                    </div>
+                    <dt className="ue-info-term">
+                      <span className="ue-info-icon" aria-hidden="true">
+                        <MapPin size={18} />
+                      </span>
+                      <span>Địa điểm</span>
+                    </dt>
+                    <dd className="ue-info-value">{event.location}</dd>
                   </div>
                   {clubName && (
                     <div className="ue-info-item">
-                      <span className="ue-info-icon" aria-hidden="true">
-                        <Building2 size={18} />
-                      </span>
-                      <div>
-                        <dt>Đơn vị tổ chức</dt>
-                        <dd>{clubName}</dd>
-                      </div>
+                      <dt className="ue-info-term">
+                        <span className="ue-info-icon" aria-hidden="true">
+                          <Building2 size={18} />
+                        </span>
+                        <span>Đơn vị tổ chức</span>
+                      </dt>
+                      <dd className="ue-info-value">{clubName}</dd>
                     </div>
                   )}
                   <div className="ue-info-item">
-                    <span className="ue-info-icon" aria-hidden="true">
-                      <Users size={18} />
-                    </span>
-                    <div>
-                      <dt>Sức chứa</dt>
-                      <dd>{event.capacity} chỗ</dd>
-                    </div>
+                    <dt className="ue-info-term">
+                      <span className="ue-info-icon" aria-hidden="true">
+                        <Users size={18} />
+                      </span>
+                      <span>Sức chứa</span>
+                    </dt>
+                    <dd className="ue-info-value">{event.capacity} chỗ</dd>
                   </div>
                 </dl>
 
@@ -227,11 +269,14 @@ export function PublicEvent({
                   <div className="ue-price-summary-row">
                     <span className="ue-price-summary-label">Giá vé</span>
                     <span
-                      className={`ue-price-summary-val ${minPrice === 0 ? "is-free" : ""}`}
+                      className={`ue-price-summary-val ${hasFreeOnly ? "is-free" : ""}`}
                     >
                       {priceSummary}
                     </span>
                   </div>
+                  {availability && (
+                    <p className="muted-meta">{availability.summaryText}</p>
+                  )}
                   <a className="button ue-full-cta" href="#event-tickets">
                     <Ticket size={16} aria-hidden="true" />
                     Xem loại vé &amp; giữ chỗ
@@ -287,7 +332,8 @@ function MicrosoftIcon() {
 }
 
 function Login() {
-  const { fixtures, signInSample, auth } = useUniEvent();
+  const { fixtures, signInSample, clearSampleSession, sampleInvalid, auth } =
+    useUniEvent();
   const router = useRouter();
   const params = useSearchParams();
   const next = authReturnTarget(params.get("next"));
@@ -311,6 +357,7 @@ function Login() {
   }, [result, auth]);
 
   async function microsoft() {
+    if (sampleInvalid) clearSampleSession();
     setBusy(true);
     setError("");
     try {
@@ -331,6 +378,7 @@ function Login() {
       setError("Hãy đăng xuất khỏi phiên mẫu trước khi đăng nhập.");
       return;
     }
+    if (sampleInvalid) clearSampleSession();
     const data = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
@@ -374,7 +422,9 @@ function Login() {
       setSampleError("Không thể đăng nhập bằng tài khoản này.");
       return;
     }
-    router.replace(next ?? signInDestination(session));
+    const safeSampleTarget =
+      toFixtureEquivalentPath(next) ?? next ?? signInDestination(session);
+    router.replace(safeSampleTarget);
   }
 
   return (
@@ -445,9 +495,26 @@ function Login() {
           </p>
         </div>
 
-        {params.get("expired") === "1" && (
+        {(params.get("expired") === "1" || sampleInvalid) && (
           <AlertBanner kind="warning">
-            Phiên đã hết hạn. Vui lòng đăng nhập lại.
+            <div className="stack compact">
+              <span>
+                {sampleInvalid
+                  ? "Phiên dữ liệu mẫu đã lưu không còn hợp lệ hoặc tài khoản đã bị khóa."
+                  : "Phiên đã hết hạn. Vui lòng đăng nhập lại."}
+              </span>
+              {sampleInvalid && (
+                <div>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={clearSampleSession}
+                  >
+                    Thoát phiên mẫu không hợp lệ
+                  </button>
+                </div>
+              )}
+            </div>
           </AlertBanner>
         )}
 

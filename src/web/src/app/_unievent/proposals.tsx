@@ -113,33 +113,33 @@ function EventSummary({ event }: { event: Event }) {
         <p className="ue-detail-desc">{event.description}</p>
         <dl className="ue-info-list">
           <div className="ue-info-item">
-            <span className="ue-info-icon" aria-hidden="true">
-              <Calendar size={17} />
-            </span>
-            <div>
-              <dt>Thời gian (GMT+7)</dt>
-              <dd>
-                {formatDate(event.start)} – {formatDate(event.end)}
-              </dd>
-            </div>
+            <dt className="ue-info-term">
+              <span className="ue-info-icon" aria-hidden="true">
+                <Calendar size={17} />
+              </span>
+              <span>Thời gian (GMT+7)</span>
+            </dt>
+            <dd className="ue-info-value">
+              {formatDate(event.start)} – {formatDate(event.end)}
+            </dd>
           </div>
           <div className="ue-info-item">
-            <span className="ue-info-icon" aria-hidden="true">
-              <MapPin size={17} />
-            </span>
-            <div>
-              <dt>Địa điểm</dt>
-              <dd>{event.location}</dd>
-            </div>
+            <dt className="ue-info-term">
+              <span className="ue-info-icon" aria-hidden="true">
+                <MapPin size={17} />
+              </span>
+              <span>Địa điểm</span>
+            </dt>
+            <dd className="ue-info-value">{event.location}</dd>
           </div>
           <div className="ue-info-item">
-            <span className="ue-info-icon" aria-hidden="true">
-              <Users size={17} />
-            </span>
-            <div>
-              <dt>Sức chứa</dt>
-              <dd>{event.capacity} chỗ</dd>
-            </div>
+            <dt className="ue-info-term">
+              <span className="ue-info-icon" aria-hidden="true">
+                <Users size={17} />
+              </span>
+              <span>Sức chứa</span>
+            </dt>
+            <dd className="ue-info-value">{event.capacity} chỗ</dd>
           </div>
         </dl>
       </div>

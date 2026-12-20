@@ -215,34 +215,34 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
       <section className="ue-info-card" aria-label="Tóm tắt sự kiện">
         <dl className="ue-info-list">
           <div className="ue-info-item">
-            <span className="ue-info-icon" aria-hidden="true">
-              <Building2 size={18} />
-            </span>
-            <div>
-              <dt>Đơn vị tổ chức</dt>
-              <dd>{event.club.name}</dd>
-            </div>
+            <dt className="ue-info-term">
+              <span className="ue-info-icon" aria-hidden="true">
+                <Building2 size={18} />
+              </span>
+              <span>Đơn vị tổ chức</span>
+            </dt>
+            <dd className="ue-info-value">{event.club.name}</dd>
           </div>
           <div className="ue-info-item">
-            <span className="ue-info-icon" aria-hidden="true">
-              <MapPin size={18} />
-            </span>
-            <div>
-              <dt>Địa điểm</dt>
-              <dd>{event.location}</dd>
-            </div>
+            <dt className="ue-info-term">
+              <span className="ue-info-icon" aria-hidden="true">
+                <MapPin size={18} />
+              </span>
+              <span>Địa điểm</span>
+            </dt>
+            <dd className="ue-info-value">{event.location}</dd>
           </div>
           <div className="ue-info-item">
-            <span className="ue-info-icon" aria-hidden="true">
-              <Calendar size={18} />
-            </span>
-            <div>
-              <dt>Thời gian (GMT+7)</dt>
-              <dd>
-                {formatVietnamDateTime(event.eventStart)} –{" "}
-                {formatVietnamDateTime(event.eventEnd)}
-              </dd>
-            </div>
+            <dt className="ue-info-term">
+              <span className="ue-info-icon" aria-hidden="true">
+                <Calendar size={18} />
+              </span>
+              <span>Thời gian (GMT+7)</span>
+            </dt>
+            <dd className="ue-info-value">
+              {formatVietnamDateTime(event.eventStart)} –{" "}
+              {formatVietnamDateTime(event.eventEnd)}
+            </dd>
           </div>
         </dl>
       </section>

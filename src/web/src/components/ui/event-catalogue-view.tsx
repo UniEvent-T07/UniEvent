@@ -32,6 +32,11 @@ export function EventCatalogueView({
   const [search, setSearch] = useState("");
   const [priceFilter, setPriceFilter] = useState<PriceFilter>("all");
 
+  const matchesFree = (event: CatalogueEventCardData) =>
+    event.hasFreeTickets ?? event.isFree;
+  const matchesPaid = (event: CatalogueEventCardData) =>
+    event.hasPaidTickets ?? (!event.isFree && event.minPrice !== null);
+
   const normalizedQuery = search.trim().toLocaleLowerCase("vi");
   const filteredEvents = events.filter((event) => {
     const matchesSearch =
@@ -40,14 +45,14 @@ export function EventCatalogueView({
         .toLocaleLowerCase("vi")
         .includes(normalizedQuery);
     if (!matchesSearch) return false;
-    if (priceFilter === "free") return event.isFree;
-    if (priceFilter === "paid") return !event.isFree && event.minPrice !== null;
+    if (priceFilter === "free") return matchesFree(event);
+    if (priceFilter === "paid") return matchesPaid(event);
     return true;
   });
 
   const featured = events[0] ?? null;
-  const freeCount = events.filter((e) => e.isFree).length;
-  const paidCount = events.filter((e) => !e.isFree && e.minPrice !== null).length;
+  const freeCount = events.filter(matchesFree).length;
+  const paidCount = events.filter(matchesPaid).length;
 
   return (
     <div className="ue-catalogue" data-screen="SC-F01-03">

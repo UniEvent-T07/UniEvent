@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import {
   EventCatalogueView,
   EventStatusBadge,
+  formatEventPriceRange,
   getTicketWindowLabel,
   type CatalogueEventCardData,
 } from "./ui";
@@ -11,7 +12,6 @@ import {
   EVENT_STATUS_LABELS,
   fetchApiJson,
   formatDateTimeGmt7,
-  formatVnd,
   type EventStatus,
   type PublicEventItem,
 } from "../lib/events-api";
@@ -25,14 +25,6 @@ export function StatusBadge({ status }: { status: EventStatus }) {
   return (
     <EventStatusBadge status={status} label={EVENT_STATUS_LABELS[status]} />
   );
-}
-
-function formatCataloguePrice(prices: number[]): string {
-  if (prices.length === 0) return "Chưa mở vé";
-  const minPrice = Math.min(...prices);
-  if (minPrice === 0) return "Miễn phí";
-  const distinct = new Set(prices).size;
-  return distinct > 1 ? `Từ ${formatVnd(minPrice)}` : formatVnd(minPrice);
 }
 
 export default function PublicCatalogue() {
@@ -72,6 +64,8 @@ export default function PublicCatalogue() {
       ? state.events.map((event) => {
           const prices = event.ticketTypes.map((tt) => tt.priceVnd);
           const minPrice = prices.length > 0 ? Math.min(...prices) : null;
+          const hasFreeTickets = prices.some((price) => price === 0);
+          const hasPaidTickets = prices.some((price) => price > 0);
           return {
             id: event.id,
             title: event.title,
@@ -80,8 +74,10 @@ export default function PublicCatalogue() {
             location: event.location,
             clubName: event.club.name,
             minPrice,
-            priceLabel: formatCataloguePrice(prices),
-            isFree: minPrice === 0,
+            priceLabel: formatEventPriceRange(prices),
+            isFree: hasFreeTickets && !hasPaidTickets,
+            hasFreeTickets,
+            hasPaidTickets,
             ticketStateLabel: getTicketWindowLabel(event.ticketTypes),
           };
         })
