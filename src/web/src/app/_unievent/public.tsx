@@ -573,7 +573,7 @@ function Register() {
   const params = useSearchParams();
   const returnTarget = authReturnTarget(params.get("next"));
   return (
-    <section className="auth-page panel stack">
+    <section className="ue-register-card" data-screen="SC-F01-01">
       <div className="ue-account-profile-head">
         <span className="ue-kpi-icon ue-kpi-icon-teal" aria-hidden="true">
           <ShieldCheck size={20} />
@@ -583,10 +583,27 @@ function Register() {
           <p className="muted-meta">Xác thực bằng tài khoản Microsoft VNU-HCMUS</p>
         </div>
       </div>
+
       <p>
         Chọn đăng nhập bằng Microsoft với tài khoản trường. UniEvent tạo hồ sơ người tham dự trong lần đăng nhập đầu tiên.
       </p>
-      <div>
+
+      <ul className="ue-register-steps">
+        <li>
+          <span className="ue-step-num" aria-hidden="true">1</span>
+          <span>Sử dụng email Microsoft thuộc trường (@student.hcmus.edu.vn hoặc @hcmus.edu.vn).</span>
+        </li>
+        <li>
+          <span className="ue-step-num" aria-hidden="true">2</span>
+          <span>Tài khoản được cấp vai trò Người tham dự mặc định để đặt vé và xem QR điện tử.</span>
+        </li>
+        <li>
+          <span className="ue-step-num" aria-hidden="true">3</span>
+          <span>Vai trò Người tổ chức, Người duyệt hoặc Soát vé do Quản trị viên hoặc CLB phân công theo phạm vi.</span>
+        </li>
+      </ul>
+
+      <div className="actions">
         <Link className="button" href={authHref("/login", returnTarget)}>
           <ArrowLeft size={16} aria-hidden="true" />
           <span>Về đăng nhập</span>

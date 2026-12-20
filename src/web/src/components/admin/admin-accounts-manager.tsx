@@ -4,6 +4,7 @@ import AdministratorNav from "./administrator-nav";
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Lock, Unlock } from "lucide-react";
 import { roleLabels } from "../../app/role-assignment";
 import {
   fetchAdministratorAccounts,
@@ -14,6 +15,7 @@ import {
 } from "../../lib/admin-api";
 import { ApiError } from "../../lib/events-api";
 import ConfirmModal from "../confirm-modal";
+import { EmptyState } from "../ui";
 
 type ViewState =
   | { status: "loading" }
@@ -129,7 +131,7 @@ export default function AdministratorAccountsManager() {
 
   if (view.status === "loading") {
     return (
-      <div className="panel">
+      <div className="ue-form-section">
         <p role="status">Đang tải danh sách tài khoản…</p>
       </div>
     );
@@ -137,29 +139,37 @@ export default function AdministratorAccountsManager() {
 
   if (view.status === "unauthenticated") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để quản lý khóa/mở khóa tài khoản.
         </p>
-        <Link href="/login?next=/admin/accounts">Đăng nhập</Link>
+        <div>
+          <Link className="button" href="/login?next=/admin/accounts">
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "forbidden") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn không có quyền quản trị để mở trang quản lý tài khoản.
         </p>
-        <Link href="/me">Về trang Tài khoản</Link>
+        <div>
+          <Link className="button secondary" href="/me">
+            Về trang Tài khoản
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "error") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           {view.message}
         </p>
@@ -173,15 +183,45 @@ export default function AdministratorAccountsManager() {
   }
 
   const { accounts } = view.data;
+  const activeCount = accounts.filter((a) => a.status === "ACTIVE").length;
+  const lockedCount = accounts.filter((a) => a.status === "LOCKED").length;
 
   return (
     <>
-      <section className="stack" data-screen="SC-F01-06">
+      <section className="ue-workspace-section" data-screen="SC-F01-06">
         <AdministratorNav current="accounts" />
 
-        <h1 ref={headingRef} tabIndex={-1}>
-          Khóa và mở khóa tài khoản
-        </h1>
+        <header className="ue-page-header">
+          <div className="ue-page-header-row">
+            <div className="ue-page-header-copy">
+              <p className="ue-eyebrow">Quản trị viên · Tài khoản</p>
+              <h1 ref={headingRef} tabIndex={-1} className="ue-page-title">
+                Khóa và mở khóa tài khoản
+              </h1>
+              <p className="ue-page-subtitle">
+                Chỉ tài khoản không giữ vai trò Quản trị viên mới được khóa hoặc mở khóa. Khi khóa, mọi phiên đang mở lập tức mất hiệu lực.
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <div
+          className="ue-summary-strip ue-summary-strip-3"
+          aria-label="Tổng quan tài khoản"
+        >
+          <div className="ue-summary-tile">
+            <span className="ue-summary-label">Tổng tài khoản</span>
+            <strong className="ue-summary-value">{accounts.length}</strong>
+          </div>
+          <div className="ue-summary-tile">
+            <span className="ue-summary-label">Đang hoạt động</span>
+            <strong className="ue-summary-value">{activeCount}</strong>
+          </div>
+          <div className="ue-summary-tile">
+            <span className="ue-summary-label">Đã khóa</span>
+            <strong className="ue-summary-value">{lockedCount}</strong>
+          </div>
+        </div>
 
         {actionMessage && (
           <p
@@ -200,29 +240,30 @@ export default function AdministratorAccountsManager() {
         )}
 
         <section
-          className="panel stack"
+          className="stack compact"
           aria-labelledby="admin-accounts-list-heading"
         >
-          <h2 id="admin-accounts-list-heading">Tài khoản thường</h2>
-          <p className="muted-meta">
-            Chỉ tài khoản không giữ vai trò Quản trị viên mới được khóa hoặc mở
-            khóa. Khi khóa, mọi phiên đang mở của tài khoản lập tức mất hiệu lực
-            và không thể dùng lại ngay cả sau khi mở khóa.
-          </p>
+          <h2 id="admin-accounts-list-heading" className="ue-subhead-title">
+            Tài khoản thường
+          </h2>
 
           {accounts.length === 0 ? (
-            <p>Chưa có tài khoản thường nào.</p>
+            <EmptyState
+              title="Chưa có tài khoản thường nào"
+              description="Các tài khoản đăng nhập hệ thống sẽ xuất hiện tại đây."
+            />
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
+            <div className="ue-table-card">
+              <table className="ue-admin-table">
                 <thead>
                   <tr>
-                    <th>Tài khoản</th>
-                    <th>Email</th>
-                    <th>Vai trò</th>
-                    <th>Trạng thái</th>
-                    <th>Phiên hoạt động</th>
-                    <th>Thao tác</th>
+                    <th scope="col">Tài khoản</th>
+                    <th scope="col">Vai trò</th>
+                    <th scope="col">Phiên</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col" className="ue-admin-actions-cell">
+                      Thao tác
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -231,21 +272,24 @@ export default function AdministratorAccountsManager() {
                       new Set(account.roles.map((r) => roleLabels[r.role])),
                     );
                     return (
-                      <tr key={account.id}>
-                        <td>
-                          <strong>{account.displayName}</strong>
-                          <br />
-                          <span className="muted-meta">
-                            <code>{account.id}</code>
-                          </span>
+                      <tr key={account.id} className="ue-admin-row">
+                        <td className="ue-admin-cell-main">
+                          <div className="ue-admin-primary-cell">
+                            <strong>{account.displayName}</strong>
+                            <small>
+                              {account.email} · <code>{account.id}</code>
+                            </small>
+                          </div>
                         </td>
-                        <td>{account.email}</td>
-                        <td>
+                        <td className="ue-admin-cell-meta" data-label="Vai trò">
                           {uniqueRoles.length > 0
                             ? uniqueRoles.join(", ")
                             : "Chưa có vai trò"}
                         </td>
-                        <td>
+                        <td className="ue-admin-cell-meta" data-label="Phiên">
+                          {account.activeSessionCount}
+                        </td>
+                        <td className="ue-admin-cell-badge">
                           <span
                             className={
                               account.status === "ACTIVE"
@@ -262,43 +306,46 @@ export default function AdministratorAccountsManager() {
                                 : "Chưa xác minh"}
                           </span>
                         </td>
-                        <td>{account.activeSessionCount}</td>
-                        <td>
-                          {account.isAdministrator ? (
-                            <span className="muted-meta">
-                              Tài khoản quản trị viên
-                            </span>
-                          ) : account.status === "ACTIVE" ? (
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={isMutating}
-                              aria-label={`Khóa tài khoản ${account.displayName}`}
-                              onClick={(event) => {
-                                triggerRef.current = event.currentTarget;
-                                setActionError("");
-                                setPending({ kind: "lock", account });
-                              }}
-                            >
-                              Khóa tài khoản
-                            </button>
-                          ) : account.status === "LOCKED" ? (
-                            <button
-                              type="button"
-                              className="secondary"
-                              disabled={isMutating}
-                              aria-label={`Mở khóa tài khoản ${account.displayName}`}
-                              onClick={(event) => {
-                                triggerRef.current = event.currentTarget;
-                                setActionError("");
-                                setPending({ kind: "unlock", account });
-                              }}
-                            >
-                              Mở khóa
-                            </button>
-                          ) : (
-                            <span className="muted-meta">Chưa xác minh</span>
-                          )}
+                        <td className="ue-admin-actions-cell">
+                          <div className="ue-admin-actions-wrap">
+                            {account.isAdministrator ? (
+                              <span className="ue-admin-sub">
+                                Tài khoản quản trị viên
+                              </span>
+                            ) : account.status === "ACTIVE" ? (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={isMutating}
+                                aria-label={`Khóa tài khoản ${account.displayName}`}
+                                onClick={(event) => {
+                                  triggerRef.current = event.currentTarget;
+                                  setActionError("");
+                                  setPending({ kind: "lock", account });
+                                }}
+                              >
+                                <Lock size={14} aria-hidden="true" />
+                                <span>Khóa tài khoản</span>
+                              </button>
+                            ) : account.status === "LOCKED" ? (
+                              <button
+                                type="button"
+                                className="secondary"
+                                disabled={isMutating}
+                                aria-label={`Mở khóa tài khoản ${account.displayName}`}
+                                onClick={(event) => {
+                                  triggerRef.current = event.currentTarget;
+                                  setActionError("");
+                                  setPending({ kind: "unlock", account });
+                                }}
+                              >
+                                <Unlock size={14} aria-hidden="true" />
+                                <span>Mở khóa</span>
+                              </button>
+                            ) : (
+                              <span className="ue-admin-sub">Chưa xác minh</span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

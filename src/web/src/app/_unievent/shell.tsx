@@ -381,9 +381,13 @@ export function PublicHeader() {
   const isWorkspaceRoute =
     pathname === "/me" ||
     pathname.startsWith("/workspace") ||
-    pathname === "/proposals";
-  const isWorkspaceActive =
-    pathname.startsWith("/workspace") || pathname === "/proposals";
+    pathname.startsWith("/proposals") ||
+    pathname.startsWith("/reviews") ||
+    pathname.startsWith("/organiser") ||
+    pathname.startsWith("/scanner") ||
+    pathname.startsWith("/admin") ||
+    pathname.startsWith("/payment-exceptions");
+  const isWorkspaceActive = isWorkspaceRoute && pathname !== "/me";
   const isAccountActive = pathname === "/me";
 
   function isLinkActive(href: string) {
@@ -870,11 +874,22 @@ export function AccountPage() {
   );
 }
 
+function AccountRoleIcon({ role }: { role: Session["roles"][number]["role"] }) {
+  const props = { size: 16, strokeWidth: 1.9, "aria-hidden": true as const };
+  if (role === "ADMINISTRATOR") return <ShieldCheck {...props} />;
+  if (role === "ORGANISER") return <FileText {...props} />;
+  if (role === "APPROVER") return <ClipboardCheck {...props} />;
+  if (role === "CHECKER") return <QrCode {...props} />;
+  return <Ticket {...props} />;
+}
+
 function AccountDetails({ session }: { session: Session }) {
   const { auth, fixtures, signOut } = useUniEvent();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const isSample = auth.state === "ready" && auth.sample;
+
   return (
     <div className="ue-workspace-section">
       <header className="ue-page-header">
@@ -886,67 +901,99 @@ function AccountDetails({ session }: { session: Session }) {
               Thông tin tài khoản hiện hành và các vai trò được phân quyền trên UniEvent.
             </p>
           </div>
+          <div className="ue-page-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                setError("");
+                try {
+                  await signOut();
+                  router.replace("/");
+                } catch {
+                  setError("Không thể đăng xuất. Vui lòng thử lại.");
+                  setBusy(false);
+                }
+              }}
+            >
+              <LogOut size={16} aria-hidden="true" />
+              <span>{busy ? "Đang đăng xuất…" : "Đăng xuất"}</span>
+            </button>
+          </div>
         </div>
       </header>
-      <section className="panel stack">
+
+      {error && <Feedback kind="error">{error}</Feedback>}
+
+      <section className="ue-account-profile-card">
         <div className="ue-account-profile-head">
           <span className="ue-avatar-lg" aria-hidden="true">
             {initialsOf(session.displayName)}
           </span>
-          <div>
+          <div className="stack compact">
             <h2>{session.displayName}</h2>
+            <div className="ue-pass-badges">
+              <span className={`badge ${isSample ? "neutral" : "success"}`}>
+                {isSample
+                  ? "Phiên dữ liệu mẫu"
+                  : session.demo
+                    ? "Tài khoản demo"
+                    : "Phiên xác thực"}
+              </span>
+              <span className="badge info">
+                {session.roles.length} quyền đang hiệu lực
+              </span>
+            </div>
             {auth.state === "ready" && !auth.sample && !session.demo && (
-              <p>
+              <p className="muted-meta">
                 Mã tài khoản · <code>{session.id}</code>
               </p>
             )}
           </div>
         </div>
-        {auth.state === "ready" && auth.sample && (
-          <Feedback>Đang dùng phiên mẫu trong trình duyệt.</Feedback>
+
+        {isSample && (
+          <Feedback>
+            Đang dùng phiên dữ liệu mẫu trong tab trình duyệt này. Thao tác chỉ lưu cục bộ và không gửi lên máy chủ.
+          </Feedback>
         )}
-        <h3>Quyền được cấp</h3>
-        {session.roles.length === 0 ? (
-          <p>Tài khoản này chưa được cấp quyền.</p>
-        ) : (
-          <ul className="role-list">
-            {session.roles.map(({ role, scopeType, scopeId }) => (
-              <li key={JSON.stringify([role, scopeType, scopeId])}>
-                <strong>{roleLabels[role]}</strong>
-                {scopeType && scopeId && (
-                  <span>
-                    {scopeLabels[scopeType]} ·{" "}
-                    {fixtures?.organisations.find((item) => item.id === scopeId)
-                      ?.name ??
-                      fixtures?.events.find((item) => item.id === scopeId)
-                        ?.title ??
-                      scopeId}
+
+        <div className="stack compact">
+          <h3>Quyền được cấp</h3>
+          {session.roles.length === 0 ? (
+            <p className="muted-meta">Tài khoản này chưa được cấp quyền.</p>
+          ) : (
+            <ul className="ue-role-grid">
+              {session.roles.map(({ role, scopeType, scopeId }) => (
+                <li
+                  key={JSON.stringify([role, scopeType, scopeId])}
+                  className="ue-role-card"
+                >
+                  <span className="ue-role-card-icon">
+                    <AccountRoleIcon role={role} />
                   </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {error && <Feedback kind="error">{error}</Feedback>}
-        <div>
-          <button
-            className="secondary"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError("");
-              try {
-                await signOut();
-                router.replace("/");
-              } catch {
-                setError("Không thể đăng xuất. Vui lòng thử lại.");
-                setBusy(false);
-              }
-            }}
-          >
-            <LogOut size={16} aria-hidden="true" />
-            <span>{busy ? "Đang đăng xuất…" : "Đăng xuất"}</span>
-          </button>
+                  <div className="ue-role-card-body">
+                    <strong>{roleLabels[role]}</strong>
+                    {scopeType && scopeId ? (
+                      <span>
+                        {scopeLabels[scopeType]} ·{" "}
+                        {fixtures?.organisations.find(
+                          (item) => item.id === scopeId,
+                        )?.name ??
+                          fixtures?.events.find((item) => item.id === scopeId)
+                            ?.title ??
+                          scopeId}
+                      </span>
+                    ) : (
+                      <span>Phạm vi toàn hệ thống</span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </section>
     </div>
