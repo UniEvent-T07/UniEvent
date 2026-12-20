@@ -1,3 +1,5 @@
+import { DemoService } from '../demo/demo.service.js';
+import { databaseContext } from '../demo/database-context.js';
 import {
   BadRequestException,
   ConflictException,
@@ -171,6 +173,7 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     private readonly paymentProvider: PaymentProviderPort,
     @Inject(TICKET_ISSUANCE_PORT)
     private readonly ticketIssuance: TicketIssuancePort,
+    @Inject(DemoService) private readonly demo: DemoService,
     @Optional() @Inject(TX_HOOK) private readonly txHook?: TxHook,
   ) {}
 
@@ -804,8 +807,20 @@ export class ReservationsService implements OnModuleInit, OnModuleDestroy {
     }
     this.isExpirySweepRunning = true;
     try {
-      const result = await this.expireDueReservations();
-      return { skipped: false, ...result };
+      // Never inherit a request client if invoked from a demo request or test.
+      return await databaseContext.run({}, async () => {
+        const primary = await this.expireDueReservations();
+        const demo = await this.demo.withActiveRun(() =>
+          this.expireDueReservations(),
+        );
+        return {
+          skipped: false,
+          checkedCount: primary.checkedCount + (demo?.checkedCount ?? 0),
+          expiredCount: primary.expiredCount + (demo?.expiredCount ?? 0),
+          releasedAllocationCount:
+            primary.releasedAllocationCount + (demo?.releasedAllocationCount ?? 0),
+        };
+      });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Scheduled reservation expiry sweep failed: ${detail}`);

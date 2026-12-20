@@ -11,6 +11,7 @@ import { SessionService } from '../src/auth/session.service.js';
 import { DemoService } from '../src/demo/demo.service.js';
 import { databaseContext } from '../src/demo/database-context.js';
 import { requireLocalDatabaseUrl } from '../prisma/local-database.js';
+import { ReservationsService } from '../src/reservations/reservations.service.js';
 import { TicketQrService } from '../src/tickets/ticket-qr.service.js';
 
 describe('Shared demo runs (real PostgreSQL isolation)', () => {
@@ -379,4 +380,109 @@ describe('Shared demo runs (real PostgreSQL isolation)', () => {
     expect(Number(archived.rows[0].count)).toBe(2);
     expect(Number(current.rows[0].count)).toBe(0);
   });
+
+  it('sweeps expired primary and active demo holds after sales end without writing to archived runs', async () => {
+    const active = (await get('demo/status')).body.runId as string;
+    const reservationId = `worker-${randomUUID()}`;
+    const primaryAllocation = await db.primary.allocation.findFirstOrThrow({
+      where: { reservationId: null, ticketType: { priceVnd: { gt: 0 } } },
+      include: { ticketType: true },
+    });
+    const createdAt = new Date(Date.now() - 20 * 60_000);
+    const expiresAt = new Date(createdAt.getTime() + 15 * 60_000);
+    const salesEnd = new Date(expiresAt.getTime() - 60_000);
+    try {
+      await db.primary.ticketType.update({
+        where: { id: primaryAllocation.ticketTypeId },
+        data: { salesStart: createdAt, salesEnd },
+      });
+      await db.primary.reservation.create({
+        data: {
+          id: reservationId,
+          attendeeId: 'usr_attendee',
+          ticketTypeId: primaryAllocation.ticketTypeId,
+          requestCode: reservationId,
+          status: 'HOLDING',
+          priceVnd: 10000,
+          createdAt,
+          expiresAt,
+        },
+      });
+      await db.primary.allocation.update({
+        where: { id: primaryAllocation.id },
+        data: { reservationId },
+      });
+      for (const run of [initial, active]) {
+        await pool.query(
+          `UPDATE "unievent_demo_${run}".ticket_types SET sales_end=$1 WHERE id=$2`,
+          [salesEnd, `demo_${run}_sale_paid`],
+        );
+        await pool.query(
+          `INSERT INTO "unievent_demo_${run}".reservations
+          (id,attendee_id,ticket_type_id,status,price_vnd,request_code,created_at,expires_at)
+          VALUES ($1,$2,$3,'HOLDING',10000,$1,$4,$5)`,
+          [
+            reservationId,
+            ids[4],
+            `demo_${run}_sale_paid`,
+            createdAt,
+            expiresAt,
+          ],
+        );
+        await pool.query(
+          `UPDATE "unievent_demo_${run}".allocations SET reservation_id=$1 WHERE id=$2`,
+          [reservationId, `demo_${run}_sale_paid_allocation_9`],
+        );
+      }
+      const worker = app.get(ReservationsService);
+      // Even a caller in an archived request context must not redirect the primary sweep.
+      await databaseContext.run({}, () =>
+        demo.withInvoice(`DEMO-${initial}-UEINV-test`, () =>
+          worker.runScheduledExpirySweep(),
+        ),
+      );
+      expect(
+        (
+          await db.primary.reservation.findUniqueOrThrow({
+            where: { id: reservationId },
+          })
+        ).status,
+      ).toBe('EXPIRED');
+      expect(
+        (
+          await db.primary.allocation.findUniqueOrThrow({
+            where: { id: primaryAllocation.id },
+          })
+        ).reservationId,
+      ).toBeNull();
+      const read = (run: string) =>
+        pool.query(
+          `SELECT r.status,a.reservation_id FROM "unievent_demo_${run}".reservations r
+        LEFT JOIN "unievent_demo_${run}".allocations a ON a.id=$2 WHERE r.id=$1`,
+          [reservationId, `demo_${run}_sale_paid_allocation_9`],
+        );
+      expect((await read(active)).rows).toEqual([
+        { status: 'EXPIRED', reservation_id: null },
+      ]);
+      expect((await read(initial)).rows).toEqual([
+        { status: 'HOLDING', reservation_id: reservationId },
+      ]);
+      const again = await worker.runScheduledExpirySweep();
+      expect(again.releasedAllocationCount).toBe(0);
+    } finally {
+      await db.primary.allocation.update({
+        where: { id: primaryAllocation.id },
+        data: { reservationId: null },
+      });
+      await db.primary.reservation.deleteMany({ where: { id: reservationId } });
+      await db.primary.ticketType.update({
+        where: { id: primaryAllocation.ticketTypeId },
+        data: {
+          salesStart: primaryAllocation.ticketType.salesStart,
+          salesEnd: primaryAllocation.ticketType.salesEnd,
+        },
+      });
+    }
+  }, 60000);
+
 });

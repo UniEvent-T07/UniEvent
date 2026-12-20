@@ -1,3 +1,4 @@
+import { AuthModule } from '../auth/auth.module.js';
 import { Module } from '@nestjs/common';
 import { TicketIssuanceService } from '../tickets/ticket-issuance.service.js';
 import { TicketsModule } from '../tickets/tickets.module.js';
@@ -15,7 +16,7 @@ import {
 } from './ticket-issuance.port.js';
 
 @Module({
-  imports: [TicketsModule],
+  imports: [TicketsModule, AuthModule],
   controllers: [ReservationsController],
   providers: [
     MockPaymentAdapter,

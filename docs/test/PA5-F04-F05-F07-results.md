@@ -98,3 +98,9 @@ Mọi kết quả tự động dưới đây chạy trên môi trường kiểm 
 ## 7. Nhật ký sử dụng AI của Kiệt cho PA5
 
 Nhật ký sử dụng AI hợp nhất của Trần Vũ Anh Kiệt đã được đồng bộ trực tiếp vào [docs/ai-usage/PA5.md](../ai-usage/PA5.md) cùng các thành viên khác của nhóm T07 (đối chiếu đủ `47/47 FR · 149 ca · 0 lỗi/cảnh báo`).
+
+## Bổ sung điểm nối worker F05 và lượt demo (#162)
+
+Ngày 20/12/2026, Học sửa worker để quét DB thường trong context rỗng và lượt demo đang hoạt động trong client/schema riêng. Lượt đã lưu trữ không bị quét định kỳ; reset đồng thời giữ schema đã chụp cho sweep đang chạy, sweep tiếp theo đọc lượt mới. Client demo được đóng sau mỗi tác vụ.
+
+Regression PostgreSQL local riêng tại `127.0.0.1:55433/unievent_test` dùng cùng Reservation ID trong primary/active/archived. Kết quả: nhả suất primary và active sau `sales_end`, archived giữ nguyên, quét lại không nhả lặp. Bộ demo **12/12 đạt**, API unit **161/161**, web **134/134**, lint/typecheck/build API và web đạt; đặc tả **47/47 FR, 149 ca, 0 lỗi/cảnh báo**. Lượt E2E rộng đạt 134/135 do cấu hình khóa QR fixture khác Session; chạy lại riêng F05 với cấu hình fixture đúng đạt **6/6**. CI trọn bộ trên commit bổ sung và kiểm tra E1 sau deploy cần ghi nhận riêng, không coi kết quả local là bằng chứng production.

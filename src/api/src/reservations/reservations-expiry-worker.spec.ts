@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ReservationsService } from './reservations.service.js';
+import type { DemoService } from '../demo/demo.service.js';
 import type { PrismaService } from '../prisma.service.js';
 import type { ClockService } from '../events/clock.service.js';
 import type { PaymentProviderPort } from './payment-provider.port.js';
@@ -27,6 +28,7 @@ function makeService(env: Record<string, string | undefined>) {
     clock,
     payment,
     ticketIssuance,
+    { withActiveRun: async () => undefined } as unknown as DemoService,
   );
 }
 
