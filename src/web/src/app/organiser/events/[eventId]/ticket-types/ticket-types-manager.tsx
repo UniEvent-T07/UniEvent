@@ -13,6 +13,10 @@ import {
   fromVietnamLocalInput,
   salesStateLabels,
   toVietnamLocalInput,
+  translateEventStatus,
+  translatePublishReadinessReason,
+  translateTicketTypeError,
+  translateTicketTypeFieldError,
   updateOrganiserTicketType,
   type OrganiserEventTicketTypesResponse,
   type OrganiserTicketTypeItem,
@@ -63,12 +67,12 @@ async function fetchManagerViewState(
         return { status: "unauthorized" };
       }
       if (error.status === 403) {
-        return { status: "forbidden", message: error.message };
+        return { status: "forbidden", message: translateTicketTypeError(error) };
       }
       if (error.status === 404) {
         return { status: "not-found" };
       }
-      return { status: "error", message: error.message };
+      return { status: "error", message: translateTicketTypeError(error) };
     }
     return {
       status: "error",
@@ -162,11 +166,18 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
       nextFieldErrors.perAccountLimit = "Giới hạn mỗi tài khoản phải là số nguyên dương.";
     }
 
+    const parsedSalesStart = fromVietnamLocalInput(form.salesStart);
     if (!form.salesStart) {
       nextFieldErrors.salesStart = "Vui lòng chọn giờ mở bán.";
+    } else if (!parsedSalesStart) {
+      nextFieldErrors.salesStart = "Giờ mở bán không hợp lệ (cần định dạng năm 4 chữ số).";
     }
+
+    const parsedSalesEnd = fromVietnamLocalInput(form.salesEnd);
     if (!form.salesEnd) {
       nextFieldErrors.salesEnd = "Vui lòng chọn giờ đóng bán.";
+    } else if (!parsedSalesEnd) {
+      nextFieldErrors.salesEnd = "Giờ đóng bán không hợp lệ (cần định dạng năm 4 chữ số).";
     }
 
     if (Object.keys(nextFieldErrors).length > 0) {
@@ -180,16 +191,15 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
     setSubmitError("");
     setStatusNotice("");
 
-    const payload = {
-      name: trimmedName,
-      priceVnd: priceNum,
-      quantity: quantityNum,
-      perAccountLimit: limitNum,
-      salesStart: fromVietnamLocalInput(form.salesStart),
-      salesEnd: fromVietnamLocalInput(form.salesEnd),
-    };
-
     try {
+      const payload = {
+        name: trimmedName,
+        priceVnd: priceNum,
+        quantity: quantityNum,
+        perAccountLimit: limitNum,
+        salesStart: parsedSalesStart!,
+        salesEnd: parsedSalesEnd!,
+      };
       if (form.editingId) {
         await updateOrganiserTicketType(eventId, form.editingId, payload);
         setStatusNotice("Đã cập nhật loại vé thành công.");
@@ -201,9 +211,13 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
       await loadData();
     } catch (error) {
       if (error instanceof TicketTypeApiError) {
-        setSubmitError(error.message);
+        setSubmitError(translateTicketTypeError(error));
         if (error.fieldErrors) {
-          setFieldErrors(error.fieldErrors);
+          const translated: Record<string, string> = {};
+          for (const [field, message] of Object.entries(error.fieldErrors)) {
+            translated[field] = translateTicketTypeFieldError(field, message);
+          }
+          setFieldErrors(translated);
         }
       } else {
         setSubmitError("Không thể lưu cấu hình loại vé. Vui lòng thử lại.");
@@ -293,7 +307,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
             <p>
               CLB: <strong>{data.event.club.name}</strong> · Địa điểm:{" "}
               <strong>{data.event.location}</strong> · Trạng thái:{" "}
-              <span className="status-badge">{data.event.status}</span>
+              <span className="status-badge">{translateEventStatus(data.event.status)}</span>
             </p>
             <p>
               Bắt đầu sự kiện (+07:00):{" "}
@@ -350,7 +364,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
             <strong>Điều kiện công bố (BR-12):</strong>
             <ul>
               {data.publishReadiness.reasons.map((reason) => (
-                <li key={reason}>{reason}</li>
+                <li key={reason}>{translatePublishReadinessReason(reason)}</li>
               ))}
             </ul>
           </div>
@@ -376,10 +390,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                 required
                 value={form.name}
                 disabled={isSubmitting}
+                aria-invalid={Boolean(fieldErrors.name)}
+                aria-describedby={fieldErrors.name ? "err-tt-name" : undefined}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
               />
               {fieldErrors.name && (
-                <p className="error-message" role="alert">
+                <p id="err-tt-name" className="error-message" role="alert">
                   {fieldErrors.name}
                 </p>
               )}
@@ -397,10 +413,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                   required
                   value={form.priceVnd}
                   disabled={isSubmitting}
+                  aria-invalid={Boolean(fieldErrors.priceVnd)}
+                  aria-describedby={fieldErrors.priceVnd ? "err-tt-price" : undefined}
                   onChange={(e) => setForm({ ...form, priceVnd: e.target.value })}
                 />
                 {fieldErrors.priceVnd && (
-                  <p className="error-message" role="alert">
+                  <p id="err-tt-price" className="error-message" role="alert">
                     {fieldErrors.priceVnd}
                   </p>
                 )}
@@ -417,10 +435,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                   required
                   value={form.quantity}
                   disabled={isSubmitting}
+                  aria-invalid={Boolean(fieldErrors.quantity)}
+                  aria-describedby={fieldErrors.quantity ? "err-tt-quantity" : undefined}
                   onChange={(e) => setForm({ ...form, quantity: e.target.value })}
                 />
                 {fieldErrors.quantity && (
-                  <p className="error-message" role="alert">
+                  <p id="err-tt-quantity" className="error-message" role="alert">
                     {fieldErrors.quantity}
                   </p>
                 )}
@@ -437,10 +457,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                   required
                   value={form.perAccountLimit}
                   disabled={isSubmitting}
+                  aria-invalid={Boolean(fieldErrors.perAccountLimit)}
+                  aria-describedby={fieldErrors.perAccountLimit ? "err-tt-limit" : undefined}
                   onChange={(e) => setForm({ ...form, perAccountLimit: e.target.value })}
                 />
                 {fieldErrors.perAccountLimit && (
-                  <p className="error-message" role="alert">
+                  <p id="err-tt-limit" className="error-message" role="alert">
                     {fieldErrors.perAccountLimit}
                   </p>
                 )}
@@ -457,10 +479,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                   required
                   value={form.salesStart}
                   disabled={isSubmitting}
+                  aria-invalid={Boolean(fieldErrors.salesStart)}
+                  aria-describedby={fieldErrors.salesStart ? "err-tt-sales-start" : undefined}
                   onChange={(e) => setForm({ ...form, salesStart: e.target.value })}
                 />
                 {fieldErrors.salesStart && (
-                  <p className="error-message" role="alert">
+                  <p id="err-tt-sales-start" className="error-message" role="alert">
                     {fieldErrors.salesStart}
                   </p>
                 )}
@@ -475,10 +499,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                   required
                   value={form.salesEnd}
                   disabled={isSubmitting}
+                  aria-invalid={Boolean(fieldErrors.salesEnd)}
+                  aria-describedby={fieldErrors.salesEnd ? "err-tt-sales-end" : undefined}
                   onChange={(e) => setForm({ ...form, salesEnd: e.target.value })}
                 />
                 {fieldErrors.salesEnd && (
-                  <p className="error-message" role="alert">
+                  <p id="err-tt-sales-end" className="error-message" role="alert">
                     {fieldErrors.salesEnd}
                   </p>
                 )}
@@ -547,8 +573,8 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                     </td>
                     <td>{formatVnd(item.priceVnd)}</td>
                     <td>
-                      {item.quantity} (còn {item.availableCount} · giữ {item.heldCount} · đã phát{" "}
-                      {item.issuedCount})
+                      {item.quantity} (còn {item.availableCount} · giữ {item.heldCount} · chờ phát{" "}
+                      {item.confirmedUnissuedCount} · đã phát {item.issuedCount})
                     </td>
                     <td>{item.perAccountLimit}</td>
                     <td>

@@ -45,7 +45,7 @@ export interface PreparedCheckoutPayload {
   invoiceCode: string;
   amountVnd: number;
   checkoutUrl: string;
-  qrPayload: string;
+  qrPayload: string | null;
   bankTransferNote: string;
   signedFields: Record<string, string>;
   returnUrls: {
@@ -193,9 +193,12 @@ export class SePayGatewayAdapter implements PaymentProviderPort {
         'SePay checkout credentials are not configured.',
       );
     }
-    const checkoutUrl = paymentSetting<string>(this.config, 'SEPAY_CHECKOUT_URL',
-      'https://pay-sandbox.sepay.vn/v1/checkout/init',
-    );
+    const rawCheckoutUrl = paymentSetting<string>(
+      this.config,
+      'SEPAY_CHECKOUT_URL',
+    )?.trim();
+    const checkoutUrl =
+      rawCheckoutUrl || 'https://pay-sandbox.sepay.vn/v1/checkout/init';
     const returnUrls = buildReturnUrls(input.returnBaseUrl, input.reservationId);
 
     const unsignedFields = buildOrderedCheckoutFields(
@@ -213,7 +216,9 @@ export class SePayGatewayAdapter implements PaymentProviderPort {
       invoiceCode: input.invoiceCode,
       amountVnd: input.amountVnd,
       checkoutUrl,
-      qrPayload: `SEPAY|BANK_TRANSFER|${merchant}|${input.invoiceCode}|${input.amountVnd}|VND`,
+      // SePay /v1/checkout/init is a hosted checkout redirect; never synthesize
+      // a non-EMVCo VietQR string under LIVE mode.
+      qrPayload: null,
       bankTransferNote: input.invoiceCode,
       signedFields: {
         ...unsignedFields,
@@ -259,6 +264,9 @@ export class ConfiguredPaymentProvider implements PaymentProviderPort {
 
     if (mode === 'mock') {
       return this.mock.prepareCheckout(input);
+    }
+    if (mode === 'live') {
+      return this.live.prepareCheckout(input);
     }
     return merchant && secret
       ? this.live.prepareCheckout(input)

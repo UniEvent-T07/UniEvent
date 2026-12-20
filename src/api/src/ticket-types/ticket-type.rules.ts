@@ -65,10 +65,22 @@ function parseSafeInteger(value: unknown): number | null {
   return value;
 }
 
+export function assertTicketTypeObjectPayload(
+  payload: unknown,
+): asserts payload is Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new BadRequestException({
+      code: 'INVALID_TICKET_TYPE',
+      message: 'Ticket type configuration payload must be a JSON object.',
+    });
+  }
+}
+
 export function validateTicketTypeInput(
   payload: TicketTypeInputPayload,
   eventStart: Date,
 ): ValidatedTicketTypeInput {
+  assertTicketTypeObjectPayload(payload);
   const fieldErrors: Record<string, string> = {};
 
   const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';

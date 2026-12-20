@@ -116,3 +116,55 @@ it("disables add and edit actions when BR-12 Configuration Lock is active", asyn
   );
   expect((screen.getByRole("button", { name: "Sửa" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it("handles 5-digit year input without freezing submit state, translates Vietnamese labels, shows confirmedUnissuedCount, and wires aria attributes", async () => {
+  const fetchMock = vi.fn().mockResolvedValueOnce(
+    Response.json({
+      ...baseResponse,
+      publishReadiness: {
+        ready: false,
+        reasons: ["At least one valid ticket type is required before publishing."],
+      },
+      ticketTypes: [
+        {
+          ...baseResponse.ticketTypes[0],
+          quantity: 40,
+          heldCount: 3,
+          confirmedUnissuedCount: 2,
+          issuedCount: 5,
+          availableCount: 30,
+        },
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+
+  render(<TicketTypesManager eventId="evt_approved_ready" />);
+
+  expect(await screen.findByText("Đã duyệt")).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Cần cấu hình ít nhất một loại vé hợp lệ trước khi công bố sự kiện/,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/còn 30 · giữ 3 · chờ phát 2 · đã phát 5/),
+  ).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Thêm loại vé" }));
+  fireEvent.change(screen.getByLabelText("Tên loại vé"), { target: { value: "VIP" } });
+  const startInput = screen.getByLabelText(/Giờ mở bán/) as HTMLInputElement;
+  fireEvent.change(startInput, { target: { value: "12026-12-12T17:00" } });
+  fireEvent.change(screen.getByLabelText(/Giờ đóng bán/), {
+    target: { value: "2026-12-14T17:00" },
+  });
+
+  const submitBtn = screen.getByRole("button", { name: "Lưu loại vé" }) as HTMLButtonElement;
+  fireEvent.click(submitBtn);
+
+  expect(await screen.findByText(/năm 4 chữ số/)).toBeTruthy();
+  expect(submitBtn.disabled).toBe(false);
+  expect(startInput.getAttribute("aria-invalid")).toBe("true");
+  expect(startInput.getAttribute("aria-describedby")).toBe("err-tt-sales-start");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});

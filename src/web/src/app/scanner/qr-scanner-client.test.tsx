@@ -260,9 +260,9 @@ describe("QrScannerClient (SC-F07-01)", () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(playMock);
 
     const fakeImageData = {
-      data: new Uint8ClampedArray(640 * 480 * 4),
-      width: 640,
-      height: 480,
+      data: new Uint8ClampedArray(16),
+      width: 1024,
+      height: 576,
     };
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       drawImage: vi.fn(),
@@ -279,6 +279,11 @@ describe("QrScannerClient (SC-F07-01)", () => {
     render(<QrScannerClient />);
     await screen.findByText(/Published Paid Event/);
 
+    const videoEl = screen.getByLabelText("Khung hình camera quét mã QR") as HTMLVideoElement;
+    Object.defineProperty(videoEl, "readyState", { configurable: true, value: 2 });
+    Object.defineProperty(videoEl, "videoWidth", { configurable: true, value: 3840 });
+    Object.defineProperty(videoEl, "videoHeight", { configurable: true, value: 2160 });
+
     fireEvent.click(screen.getByRole("button", { name: "Mở camera" }));
     await waitFor(() => expect(playMock).toHaveBeenCalled());
 
@@ -287,6 +292,9 @@ describe("QrScannerClient (SC-F07-01)", () => {
     const banner = await screen.findByTestId("scan-result-banner");
     expect(banner.getAttribute("data-outcome")).toBe("VALID");
     expect(vi.mocked(jsQR)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(jsQR).mock.calls[0]?.[3]).toEqual({
+      inversionAttempts: "attemptBoth",
+    });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
   });
 
@@ -334,9 +342,9 @@ describe("QrScannerClient (SC-F07-01)", () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
 
     const fakeImageData = {
-      data: new Uint8ClampedArray(640 * 480 * 4),
-      width: 640,
-      height: 480,
+      data: new Uint8ClampedArray(16),
+      width: 1024,
+      height: 576,
     };
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
       drawImage: vi.fn(),
@@ -358,6 +366,11 @@ describe("QrScannerClient (SC-F07-01)", () => {
 
     render(<QrScannerClient />);
     await screen.findByText(/Published Paid Event/);
+
+    const videoEl = screen.getByLabelText("Khung hình camera quét mã QR") as HTMLVideoElement;
+    Object.defineProperty(videoEl, "readyState", { configurable: true, value: 2 });
+    Object.defineProperty(videoEl, "videoWidth", { configurable: true, value: 640 });
+    Object.defineProperty(videoEl, "videoHeight", { configurable: true, value: 480 });
 
     fireEvent.click(screen.getByRole("button", { name: "Mở camera" }));
     const readBtn = await screen.findByRole("button", { name: "Đọc QR từ camera" });
@@ -564,5 +577,173 @@ describe("QrScannerClient (SC-F07-01)", () => {
     expect(
       await screen.findByText(/Published Paid Event · Club A/),
     ).toBeTruthy();
+  });
+
+  it("clears stale VALID banner on 400 scan error, shows /login on 401 reconcile, and clears pendingReconcile on 403", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          serverNow: "2026-12-15T09:50:00.000Z",
+          events: [sampleEvent],
+        }),
+      )
+      // 1st scan: VALID
+      .mockResolvedValueOnce(
+        Response.json({
+          scanId: "scan_ok",
+          serverTraceId: "trc_ok",
+          eventId: "evt_published_paid",
+          ticketId: "tkt_1",
+          operation: "CHECK_IN",
+          outcome: "VALID",
+          reason: "CHECKED_IN_OK",
+          state: "CHECKED_IN",
+          recordedAt: "2026-12-15T09:50:05.000Z",
+          checkedInAt: "2026-12-15T09:50:05.000Z",
+          checkedOutAt: null,
+          serverNow: "2026-12-15T09:50:05.000Z",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          serverNow: "2026-12-15T09:50:06.000Z",
+          event: sampleEvent,
+        }),
+      )
+      // 2nd scan: 400 error -> must clear previous VALID banner
+      .mockResolvedValueOnce(
+        Response.json(
+          { statusCode: 400, message: "Dữ liệu quét QR không hợp lệ." },
+          { status: 400 },
+        ),
+      )
+      // 3rd scan: 500 -> triggers pendingReconcile
+      .mockResolvedValueOnce(
+        Response.json(
+          { statusCode: 500, message: "DB unavailable" },
+          { status: 500 },
+        ),
+      )
+      // Reconcile attempt 1: 401 -> shows /login link
+      .mockResolvedValueOnce(
+        Response.json({ statusCode: 401, message: "Unauthorized" }, { status: 401 }),
+      )
+      // Reconcile attempt 2: 403 -> clears pendingReconcile
+      .mockResolvedValueOnce(
+        Response.json({ statusCode: 403, message: "Forbidden" }, { status: 403 }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<QrScannerClient />);
+    await screen.findByText(/Published Paid Event/);
+
+    const qrInput = screen.getByLabelText(/Nhập mã QR vé đã ký/);
+    fireEvent.change(qrInput, {
+      target: { value: "UE1.tkt_1.evt_published_paid.sig" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Xác thực mã QR" }));
+    expect(await screen.findByTestId("scan-result-banner")).toBeTruthy();
+
+    // 2nd scan -> 400 clears stale VALID banner
+    const submitBtn = await screen.findByRole("button", { name: "Xác thực mã QR" });
+    fireEvent.change(qrInput, { target: { value: "bad-payload" } });
+    fireEvent.click(submitBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId("scan-result-banner")).toBeNull();
+      expect(screen.getByTestId("authority-error").textContent).toContain(
+        "Dữ liệu quét QR không hợp lệ.",
+      );
+    });
+
+    // 3rd scan -> 500 triggers pendingReconcile
+    fireEvent.click(await screen.findByRole("button", { name: "Xác thực mã QR" }));
+    expect(await screen.findByTestId("reconcile-banner")).toBeTruthy();
+
+    // Reconcile 401 -> displays /login link
+    fireEvent.click(
+      screen.getByRole("button", { name: "Kiểm tra trạng thái từ máy chủ" }),
+    );
+    const loginLink = await screen.findByRole("link", {
+      name: "Đi tới trang đăng nhập",
+    });
+    expect(loginLink.getAttribute("href")).toContain("/login");
+
+    // Reconcile 403 -> clears pendingReconcile
+    fireEvent.click(
+      screen.getByRole("button", { name: "Kiểm tra trạng thái từ máy chủ" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("reconcile-banner")).toBeNull();
+      expect(screen.getByTestId("authority-error").textContent).toContain(
+        "không có quyền soát vé",
+      );
+    });
+  });
+
+  it("skips jsQR decode when video is not ready and reuses downscaled <=1024px canvas across reads", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      Response.json({
+        serverNow: "2026-12-15T09:50:00.000Z",
+        events: [sampleEvent],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: vi.fn().mockResolvedValueOnce({
+          getTracks: () => [{ stop: vi.fn() }],
+        }),
+      },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    delete (window as Window & { BarcodeDetector?: unknown }).BarcodeDetector;
+
+    const drawImage = vi.fn();
+    const getImageData = vi.fn().mockReturnValue({
+      data: new Uint8ClampedArray(16),
+      width: 1024,
+      height: 576,
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage,
+      getImageData,
+    } as unknown as CanvasRenderingContext2D);
+    vi.mocked(jsQR).mockReturnValue(null);
+
+    const createElementSpy = vi.spyOn(document, "createElement");
+
+    render(<QrScannerClient />);
+    await screen.findByText(/Published Paid Event/);
+    fireEvent.click(screen.getByRole("button", { name: "Mở camera" }));
+    const readBtn = await screen.findByRole("button", { name: "Đọc QR từ camera" });
+
+    // Unready video (readyState 0, videoWidth 0) must not call jsQR or drawImage
+    fireEvent.click(readBtn);
+    await screen.findByTestId("camera-error");
+    expect(drawImage).not.toHaveBeenCalled();
+
+    // Mark 4K video ready and click twice -> downscales to 1024x576 and reuses single canvas
+    const videoEl = screen.getByLabelText("Khung hình camera quét mã QR") as HTMLVideoElement;
+    Object.defineProperty(videoEl, "readyState", { configurable: true, value: 2 });
+    Object.defineProperty(videoEl, "videoWidth", { configurable: true, value: 3840 });
+    Object.defineProperty(videoEl, "videoHeight", { configurable: true, value: 2160 });
+
+    const canvasCountBefore = createElementSpy.mock.calls.filter(
+      ([tag]) => tag === "canvas",
+    ).length;
+
+    fireEvent.click(readBtn);
+    await waitFor(() => expect(drawImage).toHaveBeenCalledTimes(1));
+    fireEvent.click(readBtn);
+    await waitFor(() => expect(drawImage).toHaveBeenCalledTimes(2));
+
+    const canvasCountAfter = createElementSpy.mock.calls.filter(
+      ([tag]) => tag === "canvas",
+    ).length;
+    expect(canvasCountAfter - canvasCountBefore).toBe(1);
+    expect(drawImage).toHaveBeenCalledWith(videoEl, 0, 0, 1024, 576);
   });
 });

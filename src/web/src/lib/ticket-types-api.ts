@@ -204,14 +204,22 @@ export function toVietnamLocalInput(iso: string): string {
 
 /**
  * Converts `YYYY-MM-DDTHH:mm` entered in Vietnam time (+07:00) back to ISO-8601.
+ * Returns `null` if the value cannot be parsed into a valid 4-digit-year timestamp.
  */
-export function fromVietnamLocalInput(localValue: string): string {
+export function fromVietnamLocalInput(localValue: string): string | null {
   const trimmed = localValue.trim();
   if (!trimmed) {
-    return "";
+    return null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(trimmed)) {
+    return null;
   }
   const withSeconds = trimmed.length === 16 ? `${trimmed}:00` : trimmed;
-  return new Date(`${withSeconds}+07:00`).toISOString();
+  const parsed = new Date(`${withSeconds}+07:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+  return parsed.toISOString();
 }
 
 export const salesStateLabels: Record<TicketSalesState, string> = {
@@ -220,3 +228,125 @@ export const salesStateLabels: Record<TicketSalesState, string> = {
   SOLD_OUT: "Hết vé",
   ENDED: "Đã đóng bán",
 };
+
+export const eventStatusLabels: Record<string, string> = {
+  DRAFT: "Bản nháp",
+  SUBMITTED: "Chờ duyệt",
+  APPROVED: "Đã duyệt",
+  REJECTED: "Bị từ chối",
+  PUBLISHED: "Đã công bố",
+};
+
+export function translateEventStatus(status: string): string {
+  return eventStatusLabels[status] ?? status;
+}
+
+export function translateTicketTypeError(error: TicketTypeApiError): string {
+  switch (error.code) {
+    case "CONFIGURATION_LOCKED":
+      return "Đã khóa cấu hình vé vì đã đến mốc mở bán sớm nhất của sự kiện (BR-12).";
+    case "CAPACITY_EXCEEDED":
+      return "Tổng số lượng vé vượt quá sức chứa tối đa của sự kiện.";
+    case "SALES_START_NOT_FUTURE":
+      return "Giờ mở bán sớm nhất của sự kiện phải nằm trong tương lai.";
+    case "INVALID_TICKET_TYPE":
+      return "Thông tin cấu hình loại vé chưa hợp lệ. Vui lòng kiểm tra lại các trường bên dưới.";
+    case "ALLOCATIONS_IN_USE":
+      return "Không thể giảm số lượng vé xuống thấp hơn số suất đang được giữ hoặc đã phát hành.";
+    default:
+      break;
+  }
+
+  const lower = error.message.toLowerCase();
+  if (error.status === 403) {
+    if (lower.includes("inactive")) {
+      return "Không thể cấu hình loại vé vì CLB tổ chức sự kiện đang bị vô hiệu hóa.";
+    }
+    if (lower.includes("organiser") || lower.includes("forbidden")) {
+      return "Bạn không có quyền Người tổ chức của CLB quản lý sự kiện này.";
+    }
+    return "Bạn không có quyền thao tác với cấu hình loại vé của sự kiện này.";
+  }
+  if (error.status === 404) {
+    return "Không tìm thấy sự kiện hoặc loại vé yêu cầu.";
+  }
+  if (error.status === 401) {
+    return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.";
+  }
+  if (lower.includes("request failed with status")) {
+    return `Yêu cầu thất bại (mã ${error.status}). Vui lòng thử lại.`;
+  }
+  return error.message;
+}
+
+export function translateTicketTypeFieldError(
+  field: string,
+  rawMessage: string,
+): string {
+  const lower = rawMessage.toLowerCase();
+  if (field === "name") {
+    if (lower.includes("required")) return "Tên loại vé không được để trống.";
+    if (lower.includes("at most")) return "Tên loại vé tối đa 120 ký tự.";
+  }
+  if (field === "priceVnd") {
+    if (lower.includes("non-negative")) {
+      return "Giá vé phải là số nguyên VND không âm (0 cho vé miễn phí).";
+    }
+  }
+  if (field === "quantity") {
+    if (lower.includes("positive integer")) return "Số lượng vé phải là số nguyên dương.";
+    if (lower.includes("exceeds event capacity")) {
+      return "Tổng số lượng vé vượt quá sức chứa sự kiện.";
+    }
+  }
+  if (field === "perAccountLimit") {
+    if (lower.includes("positive integer")) {
+      return "Giới hạn mỗi tài khoản phải là số nguyên dương.";
+    }
+  }
+  if (field === "salesStart") {
+    if (lower.includes("iso-8601")) return "Giờ mở bán chưa đúng định dạng thời gian hợp lệ.";
+    if (lower.includes("strictly in the future")) {
+      return "Giờ mở bán phải nằm trong tương lai.";
+    }
+  }
+  if (field === "salesEnd") {
+    if (lower.includes("iso-8601")) return "Giờ đóng bán chưa đúng định dạng thời gian hợp lệ.";
+    if (lower.includes("strictly later")) {
+      return "Giờ đóng bán phải muộn hơn giờ mở bán.";
+    }
+    if (lower.includes("at or before the event start")) {
+      return "Giờ đóng bán không được sau giờ bắt đầu sự kiện.";
+    }
+  }
+  return rawMessage;
+}
+
+export function translatePublishReadinessReason(reason: string): string {
+  const lower = reason.toLowerCase();
+  if (lower.includes("at least one valid ticket type")) {
+    return "Cần cấu hình ít nhất một loại vé hợp lệ trước khi công bố sự kiện.";
+  }
+  if (lower.includes("name must not be blank")) {
+    return "Tên loại vé không được để trống.";
+  }
+  if (lower.includes("invalid vnd price")) {
+    return "Có loại vé có giá VND không hợp lệ.";
+  }
+  if (lower.includes("positive quantity")) {
+    return "Mọi loại vé phải có số lượng lớn hơn 0.";
+  }
+  if (lower.includes("positive per-account limit")) {
+    return "Mọi loại vé phải có giới hạn mỗi tài khoản lớn hơn 0.";
+  }
+  if (lower.includes("sales start before sales end")) {
+    return "Giờ mở bán phải sớm hơn giờ đóng bán.";
+  }
+  if (lower.includes("cannot end after the event starts")) {
+    return "Giờ đóng bán không được muộn hơn giờ bắt đầu sự kiện.";
+  }
+  if (lower.includes("exceeds event capacity")) {
+    return "Tổng số lượng vé đã cấu hình vượt quá sức chứa của sự kiện.";
+  }
+  return reason;
+}

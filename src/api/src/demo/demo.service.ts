@@ -218,6 +218,23 @@ export class DemoService {
     }
   }
 
+  // Snapshot the active run for one background operation. A concurrent reset
+  // keeps this schema alive; the next sweep discovers the new active run.
+  async withActiveRun<T>(action: () => Promise<T>): Promise<T | undefined> {
+    if (!this.enabled) return undefined;
+    const rows = await this.prisma.primary.$queryRaw<
+      Run[]
+    >`SELECT * FROM public.demo_runs WHERE active`;
+    if (!rows[0]) return undefined;
+    const run = rows[0];
+    const client = this.client(run);
+    try {
+      return await databaseContext.run({ client, runId: run.id }, action);
+    } finally {
+      await client.$disconnect();
+    }
+  }
+
   // The normal SePay endpoint routes invoices before processing them. The payment
   // service still independently authenticates the notification. Retired invoices
   // can only affect the archived schema, never the new run or regular resources.

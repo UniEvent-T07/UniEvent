@@ -121,10 +121,42 @@ describe('PaymentProviderPort (SePay & Mock adapters) and QR secret policy', () 
     expect(payload.checkoutUrl).toBe(
       'https://pay-sandbox.sepay.vn/v1/checkout/init',
     );
+    expect(payload.qrPayload).toBeNull();
     expect(payload.signedFields.merchant).toBe('SP-TEST-001');
     expect(payload.signedFields.signature).toBeTruthy();
     expect(JSON.stringify(payload)).not.toContain(secret);
     expect(mock.invocationCount).toBe(0);
+  });
+
+  it('defaults blank SEPAY_CHECKOUT_URL to sandbox and refuses silent mock fallback when PAYMENT_PROVIDER_MODE=live', () => {
+    const blankUrlConfig = createConfig({
+      PAYMENT_PROVIDER_MODE: 'live',
+      SEPAY_MERCHANT_ID: 'SP-TEST-001',
+      SEPAY_SECRET_KEY: 'live-sandbox-secret-987654',
+      SEPAY_CHECKOUT_URL: '   ',
+    });
+    const livePayload = new ConfiguredPaymentProvider(
+      blankUrlConfig,
+      new MockPaymentAdapter(blankUrlConfig),
+      new SePayGatewayAdapter(blankUrlConfig),
+    ).prepareCheckout(sampleInput);
+    expect(livePayload.mode).toBe('LIVE');
+    expect(livePayload.checkoutUrl).toBe(
+      'https://pay-sandbox.sepay.vn/v1/checkout/init',
+    );
+    expect(livePayload.qrPayload).toBeNull();
+
+    const missingCredsLiveConfig = createConfig({
+      PAYMENT_PROVIDER_MODE: 'live',
+    });
+    const providerLiveNoCreds = new ConfiguredPaymentProvider(
+      missingCredsLiveConfig,
+      new MockPaymentAdapter(missingCredsLiveConfig),
+      new SePayGatewayAdapter(missingCredsLiveConfig),
+    );
+    expect(() => providerLiveNoCreds.prepareCheckout(sampleInput)).toThrow(
+      ServiceUnavailableException,
+    );
   });
 
   it('fails closed in production when SePay credentials are missing or mock mode is requested', () => {
