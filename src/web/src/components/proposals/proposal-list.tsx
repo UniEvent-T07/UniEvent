@@ -3,13 +3,20 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  ErrorState,
+  PageHeader,
+  ProposalListView,
+  SkeletonTable,
+  type ProposalListRow,
+} from "../ui";
+import {
   ApiError,
+  EVENT_STATUS_LABELS,
   fetchApiJson,
   formatDateTimeGmt7,
   type OrganiserClub,
   type ProposalItem,
 } from "../../lib/events-api";
-import { StatusBadge } from "../public-catalogue";
 
 type State =
   | { status: "loading" }
@@ -67,44 +74,64 @@ export default function ProposalList() {
 
   if (state.status === "loading") {
     return (
-      <div className="panel">
-        <p role="status">Đang tải danh sách đề xuất…</p>
-      </div>
+      <section className="ue-workspace-section" data-screen="SC-F02-03">
+        <PageHeader
+          eyebrow="Người tổ chức"
+          title="Đề xuất và sự kiện"
+          description="Quản lý bản nháp, theo dõi tiến trình duyệt và công bố sự kiện thuộc phạm vi CLB."
+        />
+        <p className="sr-only" role="status">
+          Đang tải danh sách đề xuất…
+        </p>
+        <SkeletonTable rows={5} />
+      </section>
     );
   }
 
   if (state.status === "unauthenticated") {
     return (
-      <div className="panel stack">
-        <p className="error-message" role="alert">
-          Bạn cần đăng nhập để quản lý đề xuất sự kiện.
-        </p>
-        <Link href="/me">Mở trang tài khoản</Link>
-      </div>
+      <section className="ue-workspace-section" data-screen="SC-F02-03">
+        <PageHeader eyebrow="Người tổ chức" title="Đề xuất và sự kiện" />
+        <ErrorState
+          title="Cần đăng nhập"
+          message="Bạn cần đăng nhập để quản lý đề xuất sự kiện."
+          action={
+            <Link className="button" href="/login?next=/proposals">
+              Đăng nhập
+            </Link>
+          }
+        />
+      </section>
     );
   }
 
   if (state.status === "forbidden") {
     return (
-      <div className="panel stack">
-        <p className="error-message" role="alert">
-          Bạn không có quyền Người tổ chức để xem đề xuất.
-        </p>
-        <Link href="/me">Xem quyền hiện tại</Link>
-      </div>
+      <section className="ue-workspace-section" data-screen="SC-F02-03">
+        <PageHeader eyebrow="Người tổ chức" title="Đề xuất và sự kiện" />
+        <ErrorState
+          title="Không có quyền truy cập"
+          message="Bạn không có quyền Người tổ chức để xem đề xuất."
+          action={
+            <Link className="button secondary" href="/me">
+              Xem quyền hiện tại
+            </Link>
+          }
+        />
+      </section>
     );
   }
 
   if (state.status === "error") {
     return (
-      <div className="panel stack">
-        <p className="error-message" role="alert">
-          {state.message}
-        </p>
-        <button type="button" onClick={handleRetry}>
-          Thử lại
-        </button>
-      </div>
+      <section className="ue-workspace-section" data-screen="SC-F02-03">
+        <PageHeader eyebrow="Người tổ chức" title="Đề xuất và sự kiện" />
+        <ErrorState
+          title="Không thể tải danh sách đề xuất"
+          message={state.message}
+          onRetry={handleRetry}
+        />
+      </section>
     );
   }
 
@@ -112,66 +139,36 @@ export default function ProposalList() {
     ? state.proposals.filter((item) => item.clubId === selectedClub)
     : state.proposals;
 
-  return (
-    <div className="stack">
-      <div className="toolbar">
-        <div className="field-inline">
-          <label htmlFor="proposal-club-filter">Lọc theo CLB</label>
-          <select
-            id="proposal-club-filter"
-            value={selectedClub}
-            onChange={(event) => setSelectedClub(event.target.value)}
-          >
-            <option value="">Tất cả CLB được phân công</option>
-            {state.clubs.map((club) => (
-              <option key={club.id} value={club.id}>
-                {club.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Link className="button-link" href="/proposals/new">
-          Tạo đề xuất mới
-        </Link>
-      </div>
+  const rows: ProposalListRow[] = filtered.map((proposal) => ({
+    id: proposal.id,
+    title: proposal.title,
+    href: `/proposals/${proposal.id}`,
+    editHref:
+      proposal.status === "DRAFT" || proposal.status === "CHANGES_REQUESTED"
+        ? `/proposals/${proposal.id}/edit`
+        : undefined,
+    startLabel: formatDateTimeGmt7(proposal.eventStart),
+    status: proposal.status,
+    statusLabel: EVENT_STATUS_LABELS[proposal.status],
+    clubName: proposal.club.name,
+    approvalUnitName: proposal.approvalUnit.name,
+    location: proposal.location,
+  }));
 
-      {filtered.length === 0 ? (
-        <div className="panel empty-state">
-          <h2>Chưa có đề xuất nào</h2>
-          <p>Bấm Tạo đề xuất mới để khởi tạo bản nháp sự kiện.</p>
-        </div>
-      ) : (
-        <div className="panel table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Tiêu đề</th>
-                <th>CLB</th>
-                <th>Đơn vị duyệt</th>
-                <th>Bắt đầu</th>
-                <th>Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((proposal) => (
-                <tr key={proposal.id}>
-                  <td>
-                    <Link href={`/proposals/${proposal.id}`}>
-                      {proposal.title}
-                    </Link>
-                  </td>
-                  <td>{proposal.club.name}</td>
-                  <td>{proposal.approvalUnit.name}</td>
-                  <td>{formatDateTimeGmt7(proposal.eventStart)}</td>
-                  <td>
-                    <StatusBadge status={proposal.status} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
+  return (
+    <ProposalListView
+      clubs={state.clubs.map((club) => ({ id: club.id, name: club.name }))}
+      clubLabel="Lọc theo CLB"
+      selectedClub={selectedClub}
+      onSelectClub={setSelectedClub}
+      allowAllClubs
+      allClubsLabel="Tất cả CLB được phân công"
+      createHref="/proposals/new"
+      createLabel="Tạo đề xuất mới"
+      proposals={rows}
+      showClubColumn
+      showUnitColumn
+      statusLabels={EVENT_STATUS_LABELS}
+    />
   );
 }

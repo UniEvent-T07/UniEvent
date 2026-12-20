@@ -85,17 +85,21 @@ export function createFixtures(now = Date.now()): Fixtures {
     accounts, organisations, sales: createSalesFixtures(now),
     events: [
       event("evt_published_paid", "Ngày hội Công nghệ", "Published", {
+        poster: "/fixtures/poster-tech-festival.jpg",
         tickets: [ticket("tt_locked", 50000, -24, 48), ticket("tt_locked_future", 50000, 24, 48)],
         checkerIds: ["usr_checker_evt"],
       }),
       event("evt_published_free", "Xưởng sáng tạo sinh viên", "Published", {
+        poster: "/fixtures/poster-innovation-workshop.jpg",
         tickets: [ticket("tt_free_open", 0, -24, 48)],
         checkerIds: ["usr_checker_other_evt"], location: "Không gian sáng tạo, cơ sở Linh Trung",
       }),
       event("evt_published_presale", "Gặp gỡ cộng đồng thiết kế", "Published", {
+        poster: "/fixtures/poster-design-meetup.jpg",
         tickets: [ticket("tt_presale", 50000, 24, 48)], location: "Hội trường I",
       }),
       event("evt_published_sales_closed", "Ngày hội dữ liệu mở", "Published", {
+        poster: "/fixtures/poster-open-data.jpg",
         tickets: [ticket("tt_sales_closed", 50000, -48, -24)], location: "Phòng thực hành",
       }),
       event("evt_draft", "Giao lưu lập trình", "Draft"),

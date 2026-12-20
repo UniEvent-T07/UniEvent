@@ -1,10 +1,10 @@
 import ProposalList from "@/components/proposals/proposal-list";
+import { ManagementPageShell } from "../_unievent/shell";
 
 export default function ProposalsPage() {
   return (
-    <div className="stack">
-      <h1>Đề xuất sự kiện</h1>
+    <ManagementPageShell>
       <ProposalList />
-    </div>
+    </ManagementPageShell>
   );
 }

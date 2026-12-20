@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
+import {
+  ProposalListView,
+  type NormalizedEventStatus,
+  type ProposalListRow,
+} from "../../components/ui";
 import { editable, eventLabels, formatDate, formatMoney, hasRole, localDate, readDate, ticketError, ticketLock } from "./fixtures";
 import type { Decision, Event, Fixtures, Session, TicketType } from "./fixtures";
 import { EventPoster } from "./public";
@@ -63,19 +68,43 @@ function ScopeSelect({ label, choices, value, onChange }: {
   </select></div>;
 }
 
+const FIXTURE_STATUS_TO_NORMALIZED: Record<Event["status"], NormalizedEventStatus> = {
+  Draft: "DRAFT",
+  Submitted: "SUBMITTED",
+  "Changes Requested": "CHANGES_REQUESTED",
+  Approved: "APPROVED",
+  Published: "PUBLISHED",
+  Rejected: "REJECTED",
+};
+
 export function ProposalList({ fixtures, session }: { fixtures: Fixtures; session: Session }) {
   const clubs = fixtures.organisations.filter((item) => item.kind === "CLUB" && hasRole(session, "ORGANISER", item.id));
   const [club, setClub] = useState(clubs[0]?.id ?? "");
   const events = fixtures.events.filter((event) => event.clubId === club && hasRole(session, "ORGANISER", event.clubId));
-  return <section className="stack" data-screen="SC-F02-03">
-    <div className="list-heading"><div><p className="scope-label">Người tổ chức</p><h1>Đề xuất và sự kiện</h1></div>
-      {clubs.some((item) => item.id === club && item.active) && <Link className="button" href={proposalPath + "/new?club=" + encodeURIComponent(club)}>Tạo đề xuất</Link>}</div>
-    <div className="filters"><ScopeSelect label="CLB" choices={clubs} value={club} onChange={setClub} /></div>
-    <DataTable caption="Đề xuất và sự kiện" headings={["Sự kiện", "Bắt đầu", "Trạng thái"]} rows={events.map((event) => [
-      <Link key={event.id} href={proposalPath + "/" + event.id}>{event.title}</Link>,
-      formatDate(event.start), <Badge key="status" status={event.status} />,
-    ])} />
-  </section>;
+  const canCreate = clubs.some((item) => item.id === club && item.active);
+
+  const rows: ProposalListRow[] = events.map((event) => ({
+    id: event.id,
+    title: event.title,
+    href: proposalPath + "/" + event.id,
+    editHref: editable(event) ? proposalPath + "/" + event.id + "/edit" : undefined,
+    startLabel: formatDate(event.start),
+    status: FIXTURE_STATUS_TO_NORMALIZED[event.status],
+    statusLabel: eventLabels[event.status],
+    location: event.location,
+  }));
+
+  return (
+    <ProposalListView
+      clubs={clubs.map((item) => ({ id: item.id, name: item.name }))}
+      clubLabel="CLB"
+      selectedClub={club}
+      onSelectClub={setClub}
+      createHref={canCreate ? proposalPath + "/new?club=" + encodeURIComponent(club) : undefined}
+      createLabel="Tạo đề xuất"
+      proposals={rows}
+    />
+  );
 }
 
 async function previewImage(file: File) {

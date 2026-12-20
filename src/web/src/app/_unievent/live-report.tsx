@@ -2,9 +2,17 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowRight, BarChart3 } from "lucide-react";
+import {
+  AlertBanner,
+  EmptyState,
+  OrganizerDashboardView,
+  PageHeader,
+  SkeletonTable,
+} from "../../components/ui";
+import { formatTimestamp } from "./fixtures";
 import { Feedback } from "./shell";
 import { Forbidden } from "./ui";
-import { Metrics } from "./reporting";
 
 type EventItem = { id: string; title: string };
 type Snapshot = EventItem & {
@@ -92,27 +100,82 @@ function useReport<T>(url: string) {
     };
   }, [url, denied, deny, revision]);
 
-  return { data, failed, denied, deny, retry: () => setRevision(value => value + 1) };
+  return {
+    data,
+    failed,
+    denied,
+    deny,
+    retry: () => setRevision((value) => value + 1),
+  };
 }
 
 function AccessError({ status }: { status: number }) {
-  return status === 401 ? <Feedback kind="error">Phiên đã hết hạn. <Link href="/login">Đăng nhập lại</Link></Feedback> : <Forbidden />;
+  return status === 401 ? (
+    <Feedback kind="error">
+      Phiên đã hết hạn. <Link href="/login">Đăng nhập lại</Link>
+    </Feedback>
+  ) : (
+    <Forbidden />
+  );
 }
 
 export function LiveReportIndex() {
   const { data, failed, denied, retry } = useReport<EventItem[]>("/api/reports");
   if (denied) return <AccessError status={denied} />;
-  return <section className="stack" data-screen="SC-F08-01">
-    <div><p className="scope-label">Người tổ chức</p><h1>Báo cáo sự kiện</h1></div>
-    {failed && <Feedback kind="error">
-      {data ? "Mất kết nối hoặc không thể cập nhật danh sách." : "Không thể tải danh sách."}{" "}
-      <button onClick={retry}>Thử lại</button>
-    </Feedback>}
-    {!data && !failed && <Feedback>Đang tải sự kiện…</Feedback>}
-    {data && (data.length ? <><h2>Chọn sự kiện</h2><ul className="role-list">{data.map(event =>
-      <li key={event.id}><Link href={"/workspace/reports/" + encodeURIComponent(event.id)}>{event.title}</Link></li>)}</ul></>
-      : <Feedback>Chưa có sự kiện trong phạm vi được cấp.</Feedback>)}
-  </section>;
+  return (
+    <section className="ue-workspace-section" data-screen="SC-F08-01">
+      <PageHeader
+        eyebrow="Người tổ chức"
+        title="Báo cáo sự kiện"
+        description="Chọn sự kiện thuộc CLB để theo dõi số vé đã phát, doanh thu gộp và tỷ lệ check-in."
+      />
+      {failed && (
+        <AlertBanner kind="error">
+          {data
+            ? "Mất kết nối hoặc không thể cập nhật danh sách."
+            : "Không thể tải danh sách."}{" "}
+          <button type="button" className="secondary" onClick={retry}>
+            Thử lại
+          </button>
+        </AlertBanner>
+      )}
+      {!data && !failed && (
+        <div className="stack">
+          <AlertBanner kind="info">Đang tải sự kiện…</AlertBanner>
+          <SkeletonTable rows={3} />
+        </div>
+      )}
+      {data &&
+        (data.length ? (
+          <div className="stack">
+            <h2 className="ue-subhead-title">Chọn sự kiện</h2>
+            <div className="ue-report-index-grid">
+              {data.map((event) => (
+                <Link
+                  key={event.id}
+                  href={"/workspace/reports/" + encodeURIComponent(event.id)}
+                  className="ue-report-event-card"
+                >
+                  <div className="ue-kpi-label-group">
+                    <span className="ue-kpi-icon ue-kpi-icon-teal" aria-hidden="true">
+                      <BarChart3 size={17} />
+                    </span>
+                    <strong>{event.title}</strong>
+                  </div>
+                  <ArrowRight size={17} aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <EmptyState
+            icon={<BarChart3 size={24} />}
+            title="Chưa có sự kiện trong phạm vi được cấp"
+            description="Các sự kiện thuộc CLB của bạn sẽ xuất hiện tại đây để theo dõi thống kê và xuất CSV."
+          />
+        ))}
+    </section>
+  );
 }
 
 export function LiveReport({ eventId }: { eventId: string }) {
@@ -122,7 +185,9 @@ export function LiveReport({ eventId }: { eventId: string }) {
 function Dashboard({ eventId }: { eventId: string }) {
   const url = "/api/reports/" + encodeURIComponent(eventId);
   const { data, failed, denied, deny, retry } = useReport<Snapshot>(url);
-  const [download, setDownload] = useState<"idle" | "busy" | "failed" | "done">("idle");
+  const [download, setDownload] = useState<"idle" | "busy" | "failed" | "done">(
+    "idle",
+  );
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), [denied]);
 
@@ -131,22 +196,31 @@ function Dashboard({ eventId }: { eventId: string }) {
     pending.current = controller;
     setDownload("busy");
     try {
-      const result = await withTimeout(controller.signal, 30000, async (attemptSignal) => {
-        const response = await fetch(url + "/csv", {
-          method: "POST",
-          cache: "no-store",
-          signal: attemptSignal,
-        });
-        if (controller.signal.aborted) return null;
-        if ([401, 403, 404].includes(response.status)) {
-          return { deniedStatus: response.status };
-        }
-        const contentType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
-        if (response.status !== 200 || contentType !== "text/csv") throw new Error();
-        const blob = await response.blob();
-        if (blob.size === 0) throw new Error();
-        return { blob };
-      });
+      const result = await withTimeout(
+        controller.signal,
+        30000,
+        async (attemptSignal) => {
+          const response = await fetch(url + "/csv", {
+            method: "POST",
+            cache: "no-store",
+            signal: attemptSignal,
+          });
+          if (controller.signal.aborted) return null;
+          if ([401, 403, 404].includes(response.status)) {
+            return { deniedStatus: response.status };
+          }
+          const contentType = response.headers
+            .get("content-type")
+            ?.split(";", 1)[0]
+            .trim()
+            .toLowerCase();
+          if (response.status !== 200 || contentType !== "text/csv")
+            throw new Error();
+          const blob = await response.blob();
+          if (blob.size === 0) throw new Error();
+          return { blob };
+        },
+      );
       if (controller.signal.aborted || !result) return;
       if (result.deniedStatus !== undefined) return deny(result.deniedStatus);
       const objectUrl = URL.createObjectURL(result.blob);
@@ -157,7 +231,8 @@ function Dashboard({ eventId }: { eventId: string }) {
       anchor.click();
       anchor.remove();
       window.setTimeout(() => {
-        if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(objectUrl);
+        if (typeof URL.revokeObjectURL === "function")
+          URL.revokeObjectURL(objectUrl);
       }, 1000);
       setDownload("done");
     } catch {
@@ -166,24 +241,41 @@ function Dashboard({ eventId }: { eventId: string }) {
   }
 
   if (denied) return <AccessError status={denied} />;
-  return <section className="stack" data-screen="SC-F08-01">
-    <Link className="back-link" href="/workspace/reports">← Báo cáo sự kiện</Link>
-    {data ? <div><p className="scope-label">Người tổ chức · {data.club.name}</p><h1>{data.title}</h1></div>
-      : <div><p className="scope-label">Người tổ chức</p><h1>Báo cáo chi tiết sự kiện</h1></div>}
-    <h2>Tổng quan tham dự</h2>
-    {failed ? <Feedback kind="error">{data ? "Mất kết nối hoặc không thể cập nhật số liệu." : "Không thể lấy số liệu."}</Feedback>
-      : !data ? <Feedback>Đang tải số liệu…</Feedback>
-      : !data.issued && !data.revenue && <Feedback>Chưa có vé hoặc thanh toán xác nhận.</Feedback>}
-    {data && <Metrics current={data} unavailable={failed} />}
-    <section className="panel stack">
-      <div className="actions">
-        <button className="secondary" onClick={retry}>{failed ? "Thử lại số liệu" : "Làm mới số liệu"}</button>
-        <button disabled={!data || download === "busy"} onClick={exportCsv}>
-          {download === "failed" ? "Thử lại xuất CSV" : download === "busy" ? "Đang xuất…" : "Xuất CSV"}
-        </button>
-      </div>
-      {download === "failed" && <Feedback kind="error">Không thể xuất CSV. Hãy thử lại.</Feedback>}
-      {download === "done" && <Feedback kind="success">Đã tạo tệp CSV và ghi nhật ký.</Feedback>}
-    </section>
-  </section>;
+
+  return (
+    <OrganizerDashboardView
+      clubName={data?.club.name}
+      eventTitle={data ? data.title : "Báo cáo chi tiết sự kiện"}
+      loading={!data && !failed}
+      unavailable={failed}
+      unavailableMessage={
+        data
+          ? "Mất kết nối hoặc không thể cập nhật số liệu."
+          : "Không thể lấy số liệu."
+      }
+      emptyNotice={
+        data && !data.issued && !data.revenue
+          ? "Chưa có vé hoặc thanh toán xác nhận."
+          : undefined
+      }
+      snapshot={data ?? null}
+      formattedTimestamp={data ? formatTimestamp(data.at) : undefined}
+      onRefresh={retry}
+      onExportCsv={() => void exportCsv()}
+      exportDisabled={!data || download === "busy"}
+      exportLabel={
+        download === "failed"
+          ? "Thử lại xuất CSV"
+          : download === "busy"
+            ? "Đang xuất…"
+            : "Xuất CSV"
+      }
+      exportError={
+        download === "failed" ? "Không thể xuất CSV. Hãy thử lại." : undefined
+      }
+      exportSuccess={
+        download === "done" ? "Đã tạo tệp CSV và ghi nhật ký." : undefined
+      }
+    />
+  );
 }
