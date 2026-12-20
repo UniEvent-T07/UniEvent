@@ -1,5 +1,7 @@
 # Đối chiếu PR trước khi đưa bộ demo lên E1
 
+> **Bản ghi lịch sử trước deploy.** Bảng và các điểm chặn dưới đây phản ánh lần rà tại `11381b5`, không phải danh sách PR đang mở hay trạng thái E1 hiện tại. Bộ demo đã deploy qua #161 và kiểm tra sau #162 tại `5733f46`; xem [bàn giao hiện tại](demo-handoff.md) và [kết quả E1/phần Pending](../test/PA5-E1-release-check.md). DEF-23/#156 vẫn cần retest bằng tài khoản thường; kết quả tài khoản demo không tự đóng lỗi này.
+
 Kiểm tra ngày 20/12/2026 trên `main` `11381b518178bf9d6284266e786f3b57788d034a`. Phạm vi: nội dung thay đổi, CI và điểm nối với bộ demo; chưa thay thế việc người phụ trách duyệt toàn bộ từng PR. Chưa merge hoặc triển khai production.
 
 | PR đang mở | Phạm vi và kết quả đối chiếu | Trước khi deploy |
