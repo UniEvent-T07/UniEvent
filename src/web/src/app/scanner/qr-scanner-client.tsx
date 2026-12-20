@@ -68,6 +68,7 @@ type LoaderState =
 
 const MAX_VISIBLE_RECENT_SCANS = 15;
 const MAX_EVIDENCE_LOG_ENTRIES = 500;
+const MAX_DECODE_EDGE_PX = 1024;
 
 function createScanId(): string {
   const rand =
@@ -93,7 +94,12 @@ async function waitForNextPaint(): Promise<void> {
 
 async function decodeQrFromVideo(
   video: HTMLVideoElement,
+  canvasRef: { current: HTMLCanvasElement | null },
 ): Promise<string | null> {
+  if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+    return null;
+  }
+
   const DetectorCtor = (
     window as Window & { BarcodeDetector?: BarcodeDetectorCtor }
   ).BarcodeDetector;
@@ -108,16 +114,20 @@ async function decodeQrFromVideo(
     }
   }
 
-  // Fallback for browsers without BarcodeDetector (notably iPhone Safari) via <canvas> + jsQR.
-  const width = video.videoWidth || video.clientWidth || 640;
-  const height = video.videoHeight || video.clientHeight || 480;
-  if (width <= 0 || height <= 0) {
-    return null;
-  }
+  // Fallback for browsers without BarcodeDetector (notably iPhone Safari) via reused <canvas> + jsQR.
+  const longestEdge = Math.max(video.videoWidth, video.videoHeight);
+  const scale = longestEdge > MAX_DECODE_EDGE_PX ? MAX_DECODE_EDGE_PX / longestEdge : 1;
+  const width = Math.max(1, Math.round(video.videoWidth * scale));
+  const height = Math.max(1, Math.round(video.videoHeight * scale));
 
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
+  const canvas = canvasRef.current ?? document.createElement("canvas");
+  canvasRef.current = canvas;
+  if (canvas.width !== width) {
+    canvas.width = width;
+  }
+  if (canvas.height !== height) {
+    canvas.height = height;
+  }
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) {
     throw new Error("CANVAS_CONTEXT_UNAVAILABLE");
@@ -125,7 +135,7 @@ async function decodeQrFromVideo(
   ctx.drawImage(video, 0, 0, width, height);
   const imageData = ctx.getImageData(0, 0, width, height);
   const decoded = jsQR(imageData.data, imageData.width, imageData.height, {
-    inversionAttempts: "dontInvert",
+    inversionAttempts: "attemptBoth",
   });
   return decoded?.data?.trim() || null;
 }
@@ -255,9 +265,12 @@ export default function QrScannerClient({
     useState<ReconcileResultDto | null>(null);
   const [reconciling, setReconciling] = useState<boolean>(false);
   const [authorityError, setAuthorityError] = useState<string | null>(null);
+  const [authorityRequiresSignIn, setAuthorityRequiresSignIn] =
+    useState<boolean>(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const decodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const submittingRef = useRef<boolean>(false);
 
   const isBusy = detecting || submitting;
@@ -360,6 +373,7 @@ export default function QrScannerClient({
       setSubmitting(true);
       setLatestScan(null);
       setAuthorityError(null);
+      setAuthorityRequiresSignIn(false);
       setReconcileResult(null);
       setExportStatus(null);
 
@@ -446,6 +460,7 @@ export default function QrScannerClient({
         if (error instanceof AttendanceApiError) {
           if (error.status === 401 || error.status === 403) {
             setLatestScan(null);
+            setAuthorityRequiresSignIn(error.status === 401);
             setAuthorityError(
               error.status === 403
                 ? formatAttendanceForbiddenMessage(error, "scan")
@@ -455,6 +470,7 @@ export default function QrScannerClient({
           }
           if (error.status >= 400 && error.status < 500) {
             setLatestScan(null);
+            setAuthorityRequiresSignIn(false);
             setAuthorityError(error.message);
             return;
           }
@@ -529,7 +545,7 @@ export default function QrScannerClient({
     setCameraError(null);
     let detectedValue: string | null = null;
     try {
-      detectedValue = await decodeQrFromVideo(videoRef.current);
+      detectedValue = await decodeQrFromVideo(videoRef.current, decodeCanvasRef);
       if (!detectedValue) {
         setCameraError(
           "Chưa nhận diện được mã QR trong khung hình. Đưa mã vào giữa khung và thử lại.",
@@ -552,6 +568,7 @@ export default function QrScannerClient({
     if (!pendingReconcile || reconciling) return;
     setReconciling(true);
     setAuthorityError(null);
+    setAuthorityRequiresSignIn(false);
     try {
       const status = await reconcileTicketScan(
         pendingReconcile.eventId,
@@ -561,11 +578,26 @@ export default function QrScannerClient({
       setPendingReconcile(null);
       void refreshSelectedEventSummary(pendingReconcile.eventId);
     } catch (error) {
-      const msg =
-        error instanceof AttendanceApiError
-          ? formatAttendanceForbiddenMessage(error, "reconcile")
-          : "Chưa thể đối soát trạng thái từ máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.";
-      setAuthorityError(msg);
+      if (error instanceof AttendanceApiError) {
+        if (error.status === 401) {
+          setAuthorityRequiresSignIn(true);
+          setAuthorityError(
+            "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại bằng tài khoản Người soát vé rồi đối soát lại.",
+          );
+          return;
+        }
+        if (error.status === 403) {
+          setPendingReconcile(null);
+          setAuthorityRequiresSignIn(false);
+          setAuthorityError(formatAttendanceForbiddenMessage(error, "reconcile"));
+          return;
+        }
+        setAuthorityError(formatAttendanceForbiddenMessage(error, "reconcile"));
+        return;
+      }
+      setAuthorityError(
+        "Chưa thể đối soát trạng thái từ máy chủ. Vui lòng kiểm tra kết nối mạng và thử lại.",
+      );
     } finally {
       setReconciling(false);
     }
@@ -852,8 +884,22 @@ export default function QrScannerClient({
               role="alert"
               data-testid="authority-error"
             >
-              <div className="ue-alert-body">
+              <div className="ue-alert-body stack compact">
                 <p>{authorityError}</p>
+                {authorityRequiresSignIn && (
+                  <p>
+                    <Link
+                      href={authHref(
+                        "/login",
+                        selectedEventId
+                          ? `/scanner?eventId=${encodeURIComponent(selectedEventId)}`
+                          : "/scanner",
+                      )}
+                    >
+                      Đi tới trang đăng nhập
+                    </Link>
+                  </p>
+                )}
               </div>
             </div>
           )}

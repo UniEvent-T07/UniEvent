@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   ArrowLeft,
   Calendar,
@@ -20,6 +21,7 @@ import {
   fetchApiJson,
   formatDateTimeGmt7,
   formatVnd,
+  localizeEventApiError,
   type ProposalItem,
   type PublishResult,
 } from "../../lib/events-api";
@@ -45,7 +47,7 @@ function formatApiErrorMessage(error: unknown, fallback: string): string {
   if (fieldDetails.length > 0) {
     return fieldDetails.join(" ");
   }
-  return error.message;
+  return localizeEventApiError(error, fallback);
 }
 
 export default function ProposalDetail({ eventId }: { eventId: string }) {
@@ -176,7 +178,17 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để xem đề xuất.
         </p>
-        <Link href="/me">Mở trang tài khoản</Link>
+        <div>
+          <Link
+            className="button-link"
+            href={authHref(
+              "/login",
+              authReturnTarget(`/proposals/${encodeURIComponent(eventId)}`),
+            )}
+          >
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }

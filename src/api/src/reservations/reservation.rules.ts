@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { ReservationStatus } from '../../generated/prisma/client.js';
+import { demoInvoicePrefix } from '../demo/database-context.js';
 
 export const HOLD_DURATION_MS = 15 * 60 * 1_000;
 export const MAX_REQUEST_CODE_LENGTH = 128;
@@ -214,7 +215,7 @@ export function generateInvoiceCode(now: Date): string {
     .replaceAll('.', '')
     .slice(0, 15);
   const suffix = randomBytes(4).toString('hex').toUpperCase();
-  return `UEINV-${stamp}-${suffix}`;
+  return `${demoInvoicePrefix()}UEINV-${stamp}-${suffix}`;
 }
 
 export interface SignedTicketQrPayload {

@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
-import { PublicHeader, SiteFooter, UniEventProvider } from "./_unievent/shell";
+import {
+  PublicDemoControls,
+  PublicHeader,
+  SiteFooter,
+  UniEventProvider,
+} from "./_unievent/shell";
 import "./globals.css";
 
 const beVietnamPro = Be_Vietnam_Pro({
@@ -37,6 +42,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           </a>
           <div className="app-shell">
             <PublicHeader />
+            <PublicDemoControls />
             <main className="page" id="main-content" tabIndex={-1}>
               {children}
             </main>

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { fromDateTimeLocalInput, toDateTimeLocalInput } from "./events-api";
+import {
+  ApiError,
+  formatEventPriceRange,
+  fromDateTimeLocalInput,
+  localizeEventApiError,
+  localizeEventApiFieldError,
+  toDateTimeLocalInput,
+} from "./events-api";
 
 describe("GMT+7 datetime conversion (Asia/Ho_Chi_Minh)", () => {
   it("converts 09:00 GMT+7 to 02:00:00.000Z regardless of host timezone", () => {
@@ -29,5 +36,39 @@ describe("GMT+7 datetime conversion (Asia/Ho_Chi_Minh)", () => {
   it("rejects impossible calendar dates like Feb 30", () => {
     expect(fromDateTimeLocalInput("2026-02-30T09:00")).toBe("");
     expect(fromDateTimeLocalInput("2026-04-31T09:00")).toBe("");
+  });
+});
+
+describe("Public price range & Vietnamese API error localization", () => {
+  it("formats free, single-tier, mixed, and multi-tier ticket prices without 'Từ Miễn phí'", () => {
+    expect(formatEventPriceRange([])).toBe("Chưa mở vé");
+    expect(formatEventPriceRange([0])).toBe("Miễn phí");
+    expect(formatEventPriceRange([0, 0])).toBe("Miễn phí");
+    expect(formatEventPriceRange([50_000])).toBe("50.000 VND");
+    expect(formatEventPriceRange([0, 50_000])).toBe("Miễn phí – 50.000 VND");
+    expect(formatEventPriceRange([50_000, 120_000])).toBe("Từ 50.000 VND");
+  });
+
+  it("localizes known F02/F03 validation and domain errors into Vietnamese (DEF-21)", () => {
+    expect(
+      localizeEventApiFieldError("Poster must be a readable PNG or JPEG image."),
+    ).toContain("Poster phải là ảnh PNG hoặc JPEG hợp lệ");
+    expect(
+      localizeEventApiFieldError(
+        "Capacity (49) cannot be less than configured ticket quantity (50).",
+      ),
+    ).toContain("Sức chứa (49) không thể nhỏ hơn tổng số lượng vé đã cấu hình (50).");
+    expect(
+      localizeEventApiError(
+        new ApiError(400, "Validation failed", "VALIDATION_ERROR"),
+        "Fallback",
+      ),
+    ).toBe("Vui lòng kiểm tra lại các trường bị lỗi.");
+    expect(
+      localizeEventApiError(
+        new ApiError(403, "Self-approval forbidden", "SELF_APPROVAL_FORBIDDEN"),
+        "Fallback",
+      ),
+    ).toContain("không thể tự duyệt");
   });
 });

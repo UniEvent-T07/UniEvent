@@ -147,3 +147,32 @@ it("shows not-found message for unpublished events without leaking details", asy
     await screen.findByText("Không tìm thấy sự kiện công khai"),
   ).toBeTruthy();
 });
+
+it("offers retry on load error, translates 403 Forbidden to Vietnamese, and focuses confirmation panel", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockRejectedValueOnce(new TypeError("Network error"))
+    .mockResolvedValueOnce(Response.json(publishedPayload))
+    .mockResolvedValueOnce(
+      Response.json({ statusCode: 403, message: "Forbidden" }, { status: 403 }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+
+  render(<PublicTicketTypes eventId="evt_published_paid" />);
+
+  const retryBtn = await screen.findByRole("button", { name: "Thử lại" });
+  fireEvent.click(retryBtn);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Giữ 1 vé Standard" }));
+  const confirmSection = screen
+    .getByRole("heading", { name: "Xác nhận giữ 1 vé" })
+    .closest("section");
+  expect(document.activeElement).toBe(confirmSection);
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Xác nhận giữ 1 vé & mở thanh toán" }),
+  );
+  const errAlert = await screen.findByRole("alert");
+  expect(errAlert.textContent).toContain("không có quyền Người tham dự");
+  expect(errAlert.textContent).not.toContain("Forbidden");
+});

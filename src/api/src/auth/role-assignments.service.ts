@@ -17,6 +17,7 @@ import {
 } from '../../generated/prisma/client.js';
 import { AuditService } from '../audit.service.js';
 import { PrismaService } from '../prisma.service.js';
+import { databaseContext } from '../demo/database-context.js';
 import type { SessionRequest } from './session.service.js';
 
 type SessionUser = NonNullable<SessionRequest['sessionUser']>;
@@ -69,7 +70,7 @@ export class RoleAssignmentsService {
   ) {}
 
   private assertNonDemoActor(actor: SessionUser) {
-    if (actor.demo) {
+    if (actor.demo && !databaseContext.getStore()?.runId) {
       throw new ForbiddenException({
         code: 'DEMO_BOUNDARY_VIOLATION',
         message: 'Demo sessions cannot access regular role assignments.',

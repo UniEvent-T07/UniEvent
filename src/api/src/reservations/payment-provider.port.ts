@@ -1,3 +1,4 @@
+import { paymentSetting } from '../demo/payment-settings.js';
 import { createHmac } from 'node:crypto';
 import {
   Inject,
@@ -44,7 +45,7 @@ export interface PreparedCheckoutPayload {
   invoiceCode: string;
   amountVnd: number;
   checkoutUrl: string;
-  qrPayload: string;
+  qrPayload: string | null;
   bankTransferNote: string;
   signedFields: Record<string, string>;
   returnUrls: {
@@ -142,11 +143,11 @@ export class MockPaymentAdapter implements PaymentProviderPort {
     this.invocationCount += 1;
     const returnUrls = buildReturnUrls(input.returnBaseUrl, input.reservationId);
     const secret =
-      this.config.get<string>('SEPAY_SECRET_KEY')?.trim() ||
+      paymentSetting<string>(this.config, 'SEPAY_SECRET_KEY')?.trim() ||
       this.config.get<string>('SESSION_SECRET')?.trim() ||
       'local-mock-sepay-key';
     const merchant =
-      this.config.get<string>('SEPAY_MERCHANT_ID')?.trim() ||
+      paymentSetting<string>(this.config, 'SEPAY_MERCHANT_ID')?.trim() ||
       'UNIEVENT_MOCK_MERCHANT';
     const unsignedFields = buildOrderedCheckoutFields(
       merchant,
@@ -185,17 +186,19 @@ export class SePayGatewayAdapter implements PaymentProviderPort {
   ) {}
 
   prepareCheckout(input: PrepareCheckoutInput): PreparedCheckoutPayload {
-    const merchant = this.config.get<string>('SEPAY_MERCHANT_ID')?.trim();
-    const secretKey = this.config.get<string>('SEPAY_SECRET_KEY')?.trim();
+    const merchant = paymentSetting<string>(this.config, 'SEPAY_MERCHANT_ID')?.trim();
+    const secretKey = paymentSetting<string>(this.config, 'SEPAY_SECRET_KEY')?.trim();
     if (!merchant || !secretKey) {
       throw new ServiceUnavailableException(
         'SePay checkout credentials are not configured.',
       );
     }
-    const checkoutUrl = this.config.get<string>(
+    const rawCheckoutUrl = paymentSetting<string>(
+      this.config,
       'SEPAY_CHECKOUT_URL',
-      'https://pay-sandbox.sepay.vn/v1/checkout/init',
-    );
+    )?.trim();
+    const checkoutUrl =
+      rawCheckoutUrl || 'https://pay-sandbox.sepay.vn/v1/checkout/init';
     const returnUrls = buildReturnUrls(input.returnBaseUrl, input.reservationId);
 
     const unsignedFields = buildOrderedCheckoutFields(
@@ -213,7 +216,9 @@ export class SePayGatewayAdapter implements PaymentProviderPort {
       invoiceCode: input.invoiceCode,
       amountVnd: input.amountVnd,
       checkoutUrl,
-      qrPayload: `SEPAY|BANK_TRANSFER|${merchant}|${input.invoiceCode}|${input.amountVnd}|VND`,
+      // SePay /v1/checkout/init is a hosted checkout redirect; never synthesize
+      // a non-EMVCo VietQR string under LIVE mode.
+      qrPayload: null,
       bankTransferNote: input.invoiceCode,
       signedFields: {
         ...unsignedFields,
@@ -237,12 +242,11 @@ export class ConfiguredPaymentProvider implements PaymentProviderPort {
   ) {}
 
   prepareCheckout(input: PrepareCheckoutInput): PreparedCheckoutPayload {
-    const mode = this.config
-      .get<string>('PAYMENT_PROVIDER_MODE', '')
+    const mode = paymentSetting<string>(this.config, 'PAYMENT_PROVIDER_MODE', '')
       .trim()
       .toLowerCase();
-    const merchant = this.config.get<string>('SEPAY_MERCHANT_ID', '').trim();
-    const secret = this.config.get<string>('SEPAY_SECRET_KEY', '').trim();
+    const merchant = paymentSetting<string>(this.config, 'SEPAY_MERCHANT_ID', '').trim();
+    const secret = paymentSetting<string>(this.config, 'SEPAY_SECRET_KEY', '').trim();
 
     if (process.env.NODE_ENV === 'production') {
       if (mode === 'mock') {
@@ -260,6 +264,9 @@ export class ConfiguredPaymentProvider implements PaymentProviderPort {
 
     if (mode === 'mock') {
       return this.mock.prepareCheckout(input);
+    }
+    if (mode === 'live') {
+      return this.live.prepareCheckout(input);
     }
     return merchant && secret
       ? this.live.prepareCheckout(input)

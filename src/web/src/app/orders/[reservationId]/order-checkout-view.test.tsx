@@ -228,3 +228,93 @@ it("BR-20 post-commit stall after External Refund: prioritizes refunded state ov
   expect(screen.queryByText("Đã xác nhận thanh toán")).toBeNull();
   expect(screen.queryByText(/Vé QR sẽ hiển thị/)).toBeNull();
 });
+
+it("LIVE mode hides non-EMVCo QrPreview and guides attendee to the SePay gateway form", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(holdingOrder))
+    .mockResolvedValueOnce(
+      Response.json({
+        reservation: holdingOrder,
+        checkout: {
+          provider: "SEPAY",
+          mode: "LIVE",
+          paymentMethod: "BANK_TRANSFER",
+          currency: "VND",
+          invoiceCode: holdingOrder.invoiceCode,
+          amountVnd: 50_000,
+          checkoutUrl: "https://pay-sandbox.sepay.vn/v1/checkout/init",
+          qrPayload: null,
+          bankTransferNote: holdingOrder.invoiceCode,
+          signedFields: {
+            merchant: "SP-LIVE-001",
+            order_invoice_number: holdingOrder.invoiceCode,
+            order_amount: "50000",
+            signature: "signed-live-hmac",
+          },
+          returnUrls: {
+            success: "http://localhost:3000/orders/res_holding_01?return=success",
+            cancel: "http://localhost:3000/orders/res_holding_01?return=cancel",
+            error: "http://localhost:3000/orders/res_holding_01?return=error",
+          },
+          preparedAt: "2026-12-14T10:05:01.000Z",
+        },
+      }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+
+  render(<OrderCheckoutView reservationId="res_holding_01" returnHint={null} />);
+
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Mở thanh toán SePay VietQR" }),
+  );
+
+  expect(
+    await screen.findByRole("button", { name: "Chuyển tới cổng SePay" }),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/chuyển tới cổng thanh toán SePay và quét mã VietQR chính thức/i),
+  ).toBeTruthy();
+  expect(
+    screen.queryByAltText(
+      `Mã QR thanh toán SePay cho hóa đơn ${holdingOrder.invoiceCode}`,
+    ),
+  ).toBeNull();
+});
+
+it("anchors countdown to real wall-clock deadline across tab focus and auto-refreshes once at 00:00", async () => {
+  const baseNow = new Date("2026-12-14T10:14:50.000Z").getTime();
+  let currentNow = baseNow;
+  const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => currentNow);
+
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        ...holdingOrder,
+        remainingSeconds: 10,
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        ...holdingOrder,
+        status: "EXPIRED",
+        persistedStatus: "EXPIRED",
+        remainingSeconds: 0,
+        canCheckout: false,
+      }),
+    );
+  vi.stubGlobal("fetch", fetchMock);
+
+  render(<OrderCheckoutView reservationId="res_holding_01" returnHint={null} />);
+
+  expect(await screen.findByText(/Còn lại 00:10/)).toBeTruthy();
+
+  // Simulate attendee returning from banking app 12s later
+  currentNow = baseNow + 12_000;
+  fireEvent(window, new Event("focus"));
+
+  expect(await screen.findByText("Đã hết hạn giữ chỗ")).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  nowSpy.mockRestore();
+});

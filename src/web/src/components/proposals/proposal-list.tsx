@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   ErrorState,
   PageHeader,
@@ -96,7 +97,10 @@ export default function ProposalList() {
           title="Cần đăng nhập"
           message="Bạn cần đăng nhập để quản lý đề xuất sự kiện."
           action={
-            <Link className="button" href="/login?next=/proposals">
+            <Link
+              className="button"
+              href={authHref("/login", authReturnTarget("/proposals"))}
+            >
               Đăng nhập
             </Link>
           }

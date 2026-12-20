@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -17,6 +18,7 @@ import {
   fetchApiJson,
   formatDateTimeGmt7,
   formatVnd,
+  localizeEventApiError,
   type ReviewDetailItem,
   type ReviewOutcome,
 } from "../../lib/events-api";
@@ -195,9 +197,13 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
         setPendingAction(null);
         if (error.fieldErrors.reason) {
           setReasonError(error.fieldErrors.reason);
-          reasonInputRef.current?.focus();
         }
-        setSubmitError(error.message);
+        setSubmitError(
+          localizeEventApiError(
+            error,
+            "Không thể lưu quyết định duyệt. Vui lòng thử lại.",
+          ),
+        );
       } else {
         setPendingAction(null);
         setSubmitError("Không thể lưu quyết định duyệt. Vui lòng thử lại.");
@@ -225,7 +231,17 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để xem chi tiết duyệt.
         </p>
-        <Link href="/me">Mở trang tài khoản</Link>
+        <div>
+          <Link
+            className="button-link"
+            href={authHref(
+              "/login",
+              authReturnTarget(`/reviews/${encodeURIComponent(eventId)}`),
+            )}
+          >
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
@@ -561,7 +577,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
         isBusy={isSubmitting}
         onConfirm={() => void confirmDecision()}
         onCancel={handleCloseDecisionModal}
-        returnFocusRef={lastDecisionTriggerRef}
+        returnFocusRef={reasonError ? reasonInputRef : lastDecisionTriggerRef}
         fallbackFocusRef={statusBannerRef}
         secondaryFallbackFocusRef={headingRef}
       />

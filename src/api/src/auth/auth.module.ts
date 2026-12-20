@@ -16,9 +16,12 @@ import {
 } from './role-assignments.controller.js';
 import { RoleAssignmentsService } from './role-assignments.service.js';
 import { SessionService } from './session.service.js';
+import { DemoService } from '../demo/demo.service.js';
+import { DemoController } from '../demo/demo.controller.js';
 
 @Module({
   controllers: [
+    DemoController,
     AuthController,
     AdministratorRoleAssignmentsController,
     OrganiserEventCheckersController,
@@ -27,6 +30,7 @@ import { SessionService } from './session.service.js';
     AdministratorAuditLogsController,
   ],
   providers: [
+    DemoService,
     AccountService,
     AdministratorManagementService,
     SupabaseService,
@@ -36,6 +40,6 @@ import { SessionService } from './session.service.js';
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: ScopeGuard },
   ],
-  exports: [RoleAssignmentsService, AdministratorManagementService],
+  exports: [RoleAssignmentsService, AdministratorManagementService, DemoService],
 })
 export class AuthModule {}

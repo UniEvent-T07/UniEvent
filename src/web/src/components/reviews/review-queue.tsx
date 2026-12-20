@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowRight, Calendar, History as HistoryIcon } from "lucide-react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import { EmptyState, ErrorState, EventStatusBadge } from "../ui";
 import {
   ApiError,
@@ -85,8 +86,11 @@ export default function ReviewQueue() {
           Bạn cần đăng nhập để truy cập hàng đợi duyệt.
         </p>
         <div>
-          <Link className="button" href="/me">
-            Mở trang tài khoản
+          <Link
+            className="button"
+            href={authHref("/login", authReturnTarget("/reviews"))}
+          >
+            Đăng nhập
           </Link>
         </div>
       </div>
@@ -156,7 +160,12 @@ export default function ReviewQueue() {
           description="Hiện không có đề xuất nào đang chờ quyết định ở đơn vị này."
         />
       ) : (
-        <div className="ue-table-card">
+        <div
+          className="ue-table-card"
+          tabIndex={0}
+          role="region"
+          aria-label="Hàng đợi đề xuất chờ duyệt"
+        >
           <table className="ue-proposal-table">
             <thead>
               <tr>

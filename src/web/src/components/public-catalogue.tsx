@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import {
   EventCatalogueView,
   EventStatusBadge,
-  formatEventPriceRange,
   getTicketWindowLabel,
   type CatalogueEventCardData,
 } from "./ui";
@@ -12,6 +11,7 @@ import {
   EVENT_STATUS_LABELS,
   fetchApiJson,
   formatDateTimeGmt7,
+  formatEventPriceRange,
   type EventStatus,
   type PublicEventItem,
 } from "../lib/events-api";

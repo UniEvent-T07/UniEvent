@@ -1,16 +1,9 @@
-export function formatVndAmount(priceVnd: number): string {
-  if (priceVnd === 0) return "Miễn phí";
-  return `${new Intl.NumberFormat("vi-VN").format(priceVnd)} VND`;
-}
+import { formatEventPriceRange, formatVnd } from "../../lib/events-api";
 
-export function formatEventPriceRange(prices: readonly number[]): string {
-  if (prices.length === 0) return "Chưa mở vé";
-  const minPrice = Math.min(...prices);
-  const maxPrice = Math.max(...prices);
-  if (maxPrice === 0) return "Miễn phí";
-  if (minPrice === maxPrice) return formatVndAmount(minPrice);
-  if (minPrice === 0) return `Miễn phí – ${formatVndAmount(maxPrice)}`;
-  return `Từ ${formatVndAmount(minPrice)}`;
+export { formatEventPriceRange };
+
+export function formatVndAmount(priceVnd: number): string {
+  return formatVnd(priceVnd);
 }
 
 export function formatTicketTypePriceLabel(

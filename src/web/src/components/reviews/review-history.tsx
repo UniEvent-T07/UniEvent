@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Calendar, Search } from "lucide-react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import { EmptyState, ErrorState, EventStatusBadge } from "../ui";
 import {
   ApiError,
@@ -77,30 +78,35 @@ export default function ReviewHistory() {
     setReloadCount((n) => n + 1);
   }
 
+  const hideSearchForm =
+    state.status === "unauthenticated" || state.status === "forbidden";
+
   return (
     <div className="ue-workspace-section">
-      <form className="ue-filter-surface" onSubmit={handleSearch}>
-        <div className="ue-filter-row">
-          <div className="ue-search-field">
-            <label className="ue-field-label" htmlFor="history-search-title">
-              Tìm theo tên sự kiện
-            </label>
-            <div className="ue-search-input-wrap">
-              <Search size={16} className="ue-search-icon" aria-hidden="true" />
-              <input
-                id="history-search-title"
-                className="ue-search-input"
-                name="q"
-                type="search"
-                value={queryInput}
-                onChange={(event) => setQueryInput(event.target.value)}
-                placeholder="Nhập tiêu đề sự kiện…"
-              />
+      {!hideSearchForm && (
+        <form className="ue-filter-surface" onSubmit={handleSearch}>
+          <div className="ue-filter-row">
+            <div className="ue-search-field">
+              <label className="ue-field-label" htmlFor="history-search-title">
+                Tìm theo tên sự kiện
+              </label>
+              <div className="ue-search-input-wrap">
+                <Search size={16} className="ue-search-icon" aria-hidden="true" />
+                <input
+                  id="history-search-title"
+                  className="ue-search-input"
+                  name="q"
+                  type="search"
+                  value={queryInput}
+                  onChange={(event) => setQueryInput(event.target.value)}
+                  placeholder="Nhập tiêu đề sự kiện…"
+                />
+              </div>
             </div>
+            <button type="submit">Tìm kiếm</button>
           </div>
-          <button type="submit">Tìm kiếm</button>
-        </div>
-      </form>
+        </form>
+      )}
 
       {state.status === "loading" && (
         <div className="panel">
@@ -114,8 +120,11 @@ export default function ReviewHistory() {
             Bạn cần đăng nhập để xem lịch sử duyệt.
           </p>
           <div>
-            <Link className="button" href="/me">
-              Mở trang tài khoản
+            <Link
+              className="button"
+              href={authHref("/login", authReturnTarget("/reviews/history"))}
+            >
+              Đăng nhập
             </Link>
           </div>
         </div>
@@ -154,7 +163,12 @@ export default function ReviewHistory() {
       )}
 
       {state.status === "ready" && state.items.length > 0 && (
-        <div className="ue-table-card">
+        <div
+          className="ue-table-card"
+          tabIndex={0}
+          role="region"
+          aria-label="Lịch sử quyết định duyệt"
+        >
           <table className="ue-proposal-table">
             <thead>
               <tr>

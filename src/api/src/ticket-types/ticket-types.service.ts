@@ -19,6 +19,7 @@ import {
   assertCapacityWithinLimit,
   assertEarliestSalesStartInFuture,
   assertEventBeforeConfigurationLock,
+  assertTicketTypeObjectPayload,
   computeTicketTypeAvailability,
   getEarliestSalesStart,
   isConfigurationLocked,
@@ -33,6 +34,8 @@ import {
 } from './ticket-types.clock.js';
 
 type SessionUser = NonNullable<SessionRequest['sessionUser']>;
+
+const ALLOCATION_INSERT_BATCH_SIZE = 5_000;
 
 const ticketTypeWithReservationsSelect = {
   id: true,
@@ -241,12 +244,16 @@ export class TicketTypesService {
     payload: TicketTypeInputPayload,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const lockedRows = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM events WHERE id = ${eventId} FOR UPDATE
+      const lockedRows = await tx.$queryRaw<{ id: string; club_id: string }[]>`
+        SELECT id, club_id FROM events WHERE id = ${eventId} FOR UPDATE
       `;
       if (lockedRows.length === 0) {
         throw new NotFoundException('Event not found.');
       }
+
+      await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM organisations WHERE id = ${lockedRows[0].club_id} FOR SHARE
+      `;
 
       if (this.txHook?.onAfterEventLock) {
         await this.txHook.onAfterEventLock('create', eventId, tx);
@@ -299,12 +306,7 @@ export class TicketTypesService {
         },
       });
 
-      await tx.allocation.createMany({
-        data: Array.from({ length: validated.quantity }, () => ({
-          ticketTypeId: created.id,
-          reservationId: null,
-        })),
-      });
+      await this.createUnallocatedAllocations(tx, created.id, validated.quantity);
 
       const allocatedQuantity = resultingTypes.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -336,12 +338,16 @@ export class TicketTypesService {
     payload: Partial<TicketTypeInputPayload>,
   ) {
     return this.prisma.$transaction(async (tx) => {
-      const lockedRows = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM events WHERE id = ${eventId} FOR UPDATE
+      const lockedRows = await tx.$queryRaw<{ id: string; club_id: string }[]>`
+        SELECT id, club_id FROM events WHERE id = ${eventId} FOR UPDATE
       `;
       if (lockedRows.length === 0) {
         throw new NotFoundException('Event not found.');
       }
+
+      await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM organisations WHERE id = ${lockedRows[0].club_id} FOR SHARE
+      `;
 
       if (this.txHook?.onAfterEventLock) {
         await this.txHook.onAfterEventLock('update', eventId, tx);
@@ -379,6 +385,10 @@ export class TicketTypesService {
         throw new NotFoundException('Ticket type not found for this event.');
       }
 
+      const now = this.clock.now();
+      assertEventBeforeConfigurationLock(event.ticketTypes, now);
+      assertTicketTypeObjectPayload(payload);
+
       const mergedPayload: TicketTypeInputPayload = {
         name: payload.name !== undefined ? payload.name : existing.name,
         priceVnd: payload.priceVnd !== undefined ? payload.priceVnd : existing.priceVnd,
@@ -391,8 +401,6 @@ export class TicketTypesService {
         salesEnd: payload.salesEnd !== undefined ? payload.salesEnd : existing.salesEnd,
       };
 
-      const now = this.clock.now();
-      assertEventBeforeConfigurationLock(event.ticketTypes, now);
       const validated = validateTicketTypeInput(mergedPayload, event.eventStart);
 
       const resultingTypes = event.ticketTypes.map((tt) =>
@@ -434,6 +442,24 @@ export class TicketTypesService {
     });
   }
 
+  private async createUnallocatedAllocations(
+    tx: Prisma.TransactionClient,
+    ticketTypeId: string,
+    count: number,
+  ): Promise<void> {
+    let remaining = count;
+    while (remaining > 0) {
+      const batchSize = Math.min(remaining, ALLOCATION_INSERT_BATCH_SIZE);
+      await tx.allocation.createMany({
+        data: Array.from({ length: batchSize }, () => ({
+          ticketTypeId,
+          reservationId: null,
+        })),
+      });
+      remaining -= batchSize;
+    }
+  }
+
   private async syncAllocations(
     tx: Prisma.TransactionClient,
     ticketTypeId: string,
@@ -442,12 +468,7 @@ export class TicketTypesService {
   ): Promise<void> {
     const delta = nextQuantity - previousQuantity;
     if (delta > 0) {
-      await tx.allocation.createMany({
-        data: Array.from({ length: delta }, () => ({
-          ticketTypeId,
-          reservationId: null,
-        })),
-      });
+      await this.createUnallocatedAllocations(tx, ticketTypeId, delta);
       return;
     }
 

@@ -37,6 +37,22 @@ describe('F07 Attendance rules & DT-F07-02 state machine', () => {
         expect(bad.fieldErrors.qrPayload).toBeDefined();
       }
     });
+
+    it('accepts external QR payloads up to 4096 chars so scanner returns 200 INVALID, and rejects > 4096', () => {
+      const longExternal = 'https://example.com/' + 'a'.repeat(4076);
+      expect(longExternal.length).toBe(4096);
+      const ok = validateScanInput({
+        operation: 'CHECK_IN',
+        qrPayload: longExternal,
+      });
+      expect(ok.ok).toBe(true);
+
+      const tooLong = validateScanInput({
+        operation: 'CHECK_IN',
+        qrPayload: 'x'.repeat(4097),
+      });
+      expect(tooLong.ok).toBe(false);
+    });
   });
 
   describe('QR signature verification (UE1 format)', () => {

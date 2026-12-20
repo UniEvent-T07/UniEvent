@@ -1,0 +1,266 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { PrismaClient } from '../../generated/prisma/client.js';
+import type { SessionRequest } from '../auth/session.service.js';
+import { PrismaService } from '../prisma.service.js';
+import { databaseContext } from './database-context.js';
+import { demoSchemaSql } from './demo-schema.js';
+import { seedDemo, type DemoIdentity } from './demo-seed.js';
+
+type Run = {
+  id: string;
+  schema_name: string;
+  created_at: Date;
+  active: boolean;
+};
+type User = NonNullable<SessionRequest['sessionUser']>;
+
+@Injectable()
+export class DemoService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ConfigService) private readonly config: ConfigService,
+  ) {}
+
+  get enabled() {
+    return this.config.get('DEMO_ENABLED') === 'true';
+  }
+
+  private connectionString() {
+    if (!this.enabled)
+      throw new ServiceUnavailableException('Demo is disabled.');
+    const url =
+      this.config.get<string>('DEMO_DATABASE_URL')?.trim() ||
+      this.config.get<string>('DIRECT_URL')?.trim() ||
+      this.config.getOrThrow<string>('DATABASE_URL');
+    const parsed = new URL(url);
+    if (parsed.port === '6543' || parsed.searchParams.has('pgbouncer'))
+      throw new ServiceUnavailableException(
+        'Demo requires a direct or session-pooled database connection.',
+      );
+    parsed.searchParams.delete('options');
+    parsed.searchParams.delete('schema');
+    return parsed.toString();
+  }
+
+  private async current() {
+    const rows = await this.prisma.primary.$queryRaw<
+      Run[]
+    >`SELECT * FROM public.demo_runs WHERE active`;
+    if (!rows[0])
+      throw new ServiceUnavailableException('Demo has not been initialised.');
+    return rows[0];
+  }
+
+  private client(run: Run) {
+    if (
+      !/^[a-f0-9]{32}$/.test(run.id) ||
+      run.schema_name !== `unievent_demo_${run.id}`
+    )
+      throw new ServiceUnavailableException('Invalid demo registry.');
+    return new PrismaClient({
+      adapter: new PrismaPg(
+        {
+          connectionString: this.connectionString(),
+          options: `-c search_path=${run.schema_name},pg_catalog`,
+          max: 2,
+        },
+        { schema: run.schema_name },
+      ),
+    });
+  }
+
+  async activate(user: User, resourceRequest: boolean) {
+    const run = await this.current();
+    const client = this.client(run);
+    try {
+      const local = await client.user.findUnique({
+        where: { id: user.id },
+        include: {
+          roleAssignments: {
+            where: { revokedAt: null },
+            select: { role: true, scopeType: true, scopeId: true },
+          },
+        },
+      });
+      if (!local || local.status !== 'ACTIVE' || !local.emailVerifiedAt)
+        throw new ForbiddenException();
+      user.roles = local.roleAssignments;
+      user.demoRun = run.id;
+      if (resourceRequest) {
+        const store = databaseContext.getStore();
+        if (!store)
+          throw new ServiceUnavailableException(
+            'Demo request context is missing.',
+          );
+        store.client = client;
+        store.runId = run.id;
+        store.release = () => client.$disconnect();
+      }
+    } catch (error) {
+      await client.$disconnect();
+      throw error;
+    }
+    if (!resourceRequest) await client.$disconnect();
+  }
+
+  async status(user: User) {
+    if (!user.demo) throw new ForbiddenException();
+    if (!this.enabled)
+      throw new ServiceUnavailableException('Demo is disabled.');
+    const run = await this.current();
+    return {
+      runId: run.id,
+      createdAt: run.created_at.toISOString(),
+      canReset: user.roles.some((r) => r.role === 'ADMINISTRATOR'),
+    };
+  }
+
+  async reset(
+    user: User,
+    expectedRunId: unknown,
+    confirm: unknown,
+    initial = false,
+  ) {
+    if (!user.demo || !user.roles.some((r) => r.role === 'ADMINISTRATOR'))
+      throw new ForbiddenException();
+    if (confirm !== 'RESET_DEMO')
+      throw new BadRequestException(
+        'Explicit demo reset confirmation is required.',
+      );
+    const sql = demoSchemaSql();
+    const pool = new Pool({
+      connectionString: this.connectionString(),
+      max: 1,
+    });
+    const connection = await pool.connect();
+    try {
+      await connection.query('BEGIN');
+      await connection.query(
+        "SELECT pg_advisory_xact_lock(hashtext('unievent:demo-reset'))",
+      );
+      const { rows } = await connection.query<Run>(
+        'SELECT * FROM public.demo_runs WHERE active FOR UPDATE',
+      );
+      if ((!initial || rows.length > 0) && rows[0]?.id !== expectedRunId)
+        throw new ConflictException(
+          'Demo was reset on another device. Reload before trying again.',
+        );
+      const rootUsers = await connection.query<DemoIdentity>(
+        `SELECT id,email,demo_slot FROM public.users WHERE demo_slot BETWEEN 1 AND 6 AND status='ACTIVE'
+         AND email_verified_at IS NOT NULL ORDER BY demo_slot FOR SHARE`,
+      );
+      if (
+        rootUsers.rows.length !== 6 ||
+        !rootUsers.rows.some(
+          (u) => u.id === user.id && (!initial || u.demo_slot === 1),
+        )
+      )
+        throw new ServiceUnavailableException(
+          'Exactly six provisioned demo accounts are required.',
+        );
+      const runId = randomUUID().replaceAll('-', '');
+      const schema = `unievent_demo_${runId}`;
+      // Schema is built exclusively from a server-generated UUID, never request input.
+      await connection.query(`CREATE SCHEMA "${schema}"`);
+      await connection.query(`SET LOCAL search_path = "${schema}", pg_catalog`);
+      await connection.query(sql);
+      await seedDemo(connection, runId, rootUsers.rows, new Date());
+      // Supabase roles must not gain direct access through default privileges.
+      const roles = await connection.query<{ rolname: string }>(
+        "SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated')",
+      );
+      for (const role of [
+        'PUBLIC',
+        ...roles.rows.map((r) => `"${r.rolname}"`),
+      ]) {
+        await connection.query(`REVOKE ALL ON SCHEMA "${schema}" FROM ${role}`);
+        await connection.query(
+          `REVOKE ALL ON ALL TABLES IN SCHEMA "${schema}" FROM ${role}`,
+        );
+        await connection.query(
+          `REVOKE ALL ON ALL FUNCTIONS IN SCHEMA "${schema}" FROM ${role}`,
+        );
+        await connection.query(
+          `REVOKE ALL ON ALL SEQUENCES IN SCHEMA "${schema}" FROM ${role}`,
+        );
+      }
+      await connection.query(
+        'UPDATE public.demo_runs SET active=false WHERE active',
+      );
+      await connection.query(
+        'INSERT INTO public.demo_runs (id,schema_name,active) VALUES ($1,$2,true)',
+        [runId, schema],
+      );
+      await connection.query(
+        `INSERT INTO public.audit_logs (id,actor_id,action,target_type,target_id,result)
+        VALUES ($1,$2,'DEMO_RESET','DemoRun',$3,'SUCCESS')`,
+        [randomUUID(), user.id, runId],
+      );
+      await connection.query('COMMIT');
+      return { runId, previousRunId: rows[0]?.id ?? null };
+    } catch (error) {
+      await connection.query('ROLLBACK');
+      throw error;
+    } finally {
+      connection.release();
+      await pool.end();
+    }
+  }
+
+  // Snapshot the active run for one background operation. A concurrent reset
+  // keeps this schema alive; the next sweep discovers the new active run.
+  async withActiveRun<T>(action: () => Promise<T>): Promise<T | undefined> {
+    if (!this.enabled) return undefined;
+    const rows = await this.prisma.primary.$queryRaw<
+      Run[]
+    >`SELECT * FROM public.demo_runs WHERE active`;
+    if (!rows[0]) return undefined;
+    const run = rows[0];
+    const client = this.client(run);
+    try {
+      return await databaseContext.run({ client, runId: run.id }, action);
+    } finally {
+      await client.$disconnect();
+    }
+  }
+
+  // The normal SePay endpoint routes invoices before processing them. The payment
+  // service still independently authenticates the notification. Retired invoices
+  // can only affect the archived schema, never the new run or regular resources.
+  async withInvoice<T>(
+    invoice: string | undefined,
+    action: () => Promise<T>,
+    forceDemo = false,
+  ): Promise<T> {
+    let run: Run;
+    if (!invoice?.startsWith('DEMO-')) {
+      if (!forceDemo) return action();
+      run = await this.current();
+    } else {
+      const match = /^DEMO-([a-f0-9]{32})-UEINV-/.exec(invoice);
+      if (!match) throw new BadRequestException('Invalid demo invoice.');
+      const rows = await this.prisma.primary.$queryRaw<
+        Run[]
+      >`SELECT * FROM public.demo_runs WHERE id=${match[1]}`;
+      if (!rows[0]) throw new BadRequestException('Unknown demo invoice.');
+      run = rows[0];
+    }
+    const client = this.client(run);
+    try {
+      return await databaseContext.run({ client, runId: run.id }, action);
+    } finally {
+      await client.$disconnect();
+    }
+  }
+}

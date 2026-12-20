@@ -30,6 +30,7 @@ export class AuthController {
 
   @Public()
   @Post('auth/microsoft')
+  @DemoSafe()
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   async start(@Res({ passthrough: true }) response: Response) {
@@ -44,6 +45,7 @@ export class AuthController {
 
   @Public()
   @Get('auth/callback')
+  @DemoSafe()
   async callback(@Req() request: SessionRequest, @Res() response: Response) {
     response.set({
       'Cache-Control': 'no-store',
@@ -78,6 +80,7 @@ export class AuthController {
 
   @Public()
   @Post('auth/login')
+  @DemoSafe()
   @HttpCode(204)
   @Header('Cache-Control', 'no-store')
   async login(
@@ -94,6 +97,7 @@ export class AuthController {
 
   @Public()
   @Get('dev/users')
+  @DemoSafe()
   @Header('Cache-Control', 'no-store')
   listDevUsers() {
     this.sessions.ensureDevLogin();
@@ -102,6 +106,7 @@ export class AuthController {
 
   @Public()
   @Post('dev/login')
+  @DemoSafe()
   @HttpCode(204)
   @Header('Cache-Control', 'no-store')
   async devLogin(
@@ -132,7 +137,7 @@ export class AuthController {
   }
 
   @Authenticated()
-  @DemoSafe()
+  @DemoSafe(true)
   @Get('auth/me')
   @Header('Cache-Control', 'no-store')
   me(@Req() request: SessionRequest) {

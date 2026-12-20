@@ -18,6 +18,7 @@ import { configureApp } from '../configure-app.js';
 import { EventsSharedModule } from '../events/events-shared.module.js';
 import { PrismaModule } from '../prisma.module.js';
 import { PrismaService } from '../prisma.service.js';
+import { DemoService } from '../demo/demo.service.js';
 import { ApprovalsModule } from './approvals.module.js';
 
 describe('Approvals HTTP routes (Supertest)', () => {
@@ -91,6 +92,7 @@ describe('Approvals HTTP routes (Supertest)', () => {
         ApprovalsModule,
       ],
       providers: [
+        { provide: DemoService, useValue: { enabled: false } },
         { provide: SessionService, useValue: mockSessionService },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
@@ -240,5 +242,31 @@ describe('Approvals HTTP routes (Supertest)', () => {
     const historyRes = await api().get('/api/reviews/evt_draft/history').expect(403);
     expect(JSON.stringify(detailRes.body)).not.toContain('Secret Draft');
     expect(JSON.stringify(historyRes.body)).not.toContain('Secret Draft');
+
+    mockTx.$queryRaw.mockResolvedValueOnce([{ id: 'evt_draft' }]);
+    mockTx.event.findUnique.mockResolvedValueOnce({
+      id: 'evt_draft',
+      clubId: 'org_club_a',
+      approvalUnitId: 'org_unit_a',
+      club: { id: 'org_club_a', code: 'org_club_a', name: 'Club A', status: OrganisationStatus.ACTIVE },
+      approvalUnit: { id: 'org_unit_a', code: 'org_unit_a', name: 'Unit A', status: OrganisationStatus.ACTIVE },
+      title: 'Secret Draft',
+      description: 'Private draft content',
+      eventStart: new Date(Date.now() + 72 * 3_600_000),
+      eventEnd: new Date(Date.now() + 74 * 3_600_000),
+      location: 'Hall A',
+      capacity: 50,
+      poster: '/fixtures/event-poster.png',
+      status: EventStatus.DRAFT,
+      ticketTypes: [],
+      reviewRounds: [],
+    });
+    const decideRes = await api()
+      .post('/api/reviews/evt_draft/decisions')
+      .set('Origin', 'http://localhost:3000')
+      .send({ roundId: 'rr_fake', decision: 'APPROVED' })
+      .expect(403);
+    expect(JSON.stringify(decideRes.body)).not.toContain('DRAFT');
+    expect(JSON.stringify(decideRes.body)).not.toContain('Secret Draft');
   });
 });

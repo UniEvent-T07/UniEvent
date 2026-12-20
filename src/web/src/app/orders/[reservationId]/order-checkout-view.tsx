@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import {
   ArrowLeft,
@@ -57,7 +57,11 @@ async function loadOrderState(
     if (error instanceof ReservationApiError) {
       if (error.status === 401) return { status: "unauthorized" };
       if (error.status === 403) {
-        return { status: "forbidden", message: error.message };
+        const msg =
+          error.message.trim().toLowerCase() === "forbidden"
+            ? "Bạn không có quyền xem đơn đặt vé này."
+            : error.message;
+        return { status: "forbidden", message: msg };
       }
       if (error.status === 404) return { status: "not-found" };
       return { status: "error", message: error.message };
@@ -107,6 +111,21 @@ function returnNoticeText(returnHint: string | null): string | null {
   return "Trạng thái đơn dưới đây luôn được đọc trực tiếp từ máy chủ UniEvent, không dựa vào tham số chuyển hướng trình duyệt.";
 }
 
+function isEmvCoQrPayload(payload: string | null): payload is string {
+  return typeof payload === "string" && payload.startsWith("000201");
+}
+
+function computeRemainingFromDeadline(
+  deadlineClientMs: number | null,
+  nowMs: number,
+  fallbackSeconds: number,
+): number {
+  if (deadlineClientMs === null) {
+    return Math.max(0, fallbackSeconds);
+  }
+  return Math.max(0, Math.ceil((deadlineClientMs - nowMs) / 1_000));
+}
+
 export default function OrderCheckoutView({
   reservationId,
   returnHint,
@@ -120,8 +139,26 @@ export default function OrderCheckoutView({
   const [actionNotice, setActionNotice] = useState("");
   const [isPreparing, setIsPreparing] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [deadlineClientMs, setDeadlineClientMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const autoRefreshedDeadlineRef = useRef<number | null>(null);
   const qrStageRef = useRef<HTMLElement | null>(null);
+
+  const applyViewState = useCallback((next: ViewState) => {
+    setView(next);
+    const syncedAt = Date.now();
+    setNowMs(syncedAt);
+    if (
+      next.status === "ready" &&
+      next.data.status === "HOLDING" &&
+      next.data.remainingSeconds > 0
+    ) {
+      setDeadlineClientMs(syncedAt + next.data.remainingSeconds * 1_000);
+      autoRefreshedDeadlineRef.current = null;
+    } else {
+      setDeadlineClientMs(null);
+    }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -129,31 +166,21 @@ export default function OrderCheckoutView({
     async function run() {
       const next = await loadOrderState(reservationId, controller.signal);
       if (next) {
-        setView(next);
-        setElapsedSeconds(0);
+        applyViewState(next);
       }
     }
 
     void run();
     return () => controller.abort();
-  }, [reservationId]);
-
-  const isHolding =
-    view.status === "ready" &&
-    view.data.status === "HOLDING" &&
-    view.data.remainingSeconds > 0;
-
-  useEffect(() => {
-    if (!isHolding) return;
-    const timer = window.setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1_000);
-    return () => window.clearInterval(timer);
-  }, [isHolding]);
+  }, [applyViewState, reservationId]);
 
   const liveSecondsForGuard =
     view.status === "ready"
-      ? Math.max(0, view.data.remainingSeconds - elapsedSeconds)
+      ? computeRemainingFromDeadline(
+          deadlineClientMs,
+          nowMs,
+          view.data.remainingSeconds,
+        )
       : 0;
   const checkoutStillAllowed =
     view.status === "ready" &&
@@ -164,13 +191,12 @@ export default function OrderCheckoutView({
     liveSecondsForGuard > 0;
   const activeCheckout = checkoutStillAllowed ? checkout : null;
 
-  async function refreshStatus() {
+  const refreshStatus = useCallback(async () => {
     setIsRefreshing(true);
     setActionError("");
     const next = await loadOrderState(reservationId);
     if (next) {
-      setView(next);
-      setElapsedSeconds(0);
+      applyViewState(next);
       if (next.status === "ready") {
         setActionNotice("Đã cập nhật trạng thái chính thức từ máy chủ.");
         if (!next.data.canCheckout || next.data.status !== "HOLDING") {
@@ -179,7 +205,55 @@ export default function OrderCheckoutView({
       }
     }
     setIsRefreshing(false);
-  }
+  }, [applyViewState, reservationId]);
+
+  const isHoldingWithDeadline =
+    view.status === "ready" &&
+    view.data.status === "HOLDING" &&
+    deadlineClientMs !== null;
+
+  useEffect(() => {
+    if (!isHoldingWithDeadline || deadlineClientMs === null) return;
+
+    let timer: number | null = null;
+    const stopTimer = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const syncClock = () => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= deadlineClientMs) {
+        stopTimer();
+        if (autoRefreshedDeadlineRef.current !== deadlineClientMs) {
+          autoRefreshedDeadlineRef.current = deadlineClientMs;
+          void refreshStatus();
+        }
+      }
+    };
+
+    syncClock();
+    if (Date.now() < deadlineClientMs) {
+      timer = window.setInterval(syncClock, 1_000);
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncClock();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", syncClock);
+    return () => {
+      stopTimer();
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", syncClock);
+    };
+  }, [deadlineClientMs, isHoldingWithDeadline, refreshStatus]);
 
   async function handlePrepareCheckout() {
     setIsPreparing(true);
@@ -187,8 +261,7 @@ export default function OrderCheckoutView({
     setActionNotice("");
     try {
       const result = await prepareReservationCheckout(reservationId);
-      setView({ status: "ready", data: result.reservation });
-      setElapsedSeconds(0);
+      applyViewState({ status: "ready", data: result.reservation });
       setCheckout(result.checkout);
       setActionNotice(
         `Đã khởi tạo phiên SePay VietQR cho đúng hóa đơn ${result.checkout.invoiceCode}.`,
@@ -208,8 +281,7 @@ export default function OrderCheckoutView({
         if (error.status === 409) {
           const refreshed = await loadOrderState(reservationId);
           if (refreshed) {
-            setView(refreshed);
-            setElapsedSeconds(0);
+            applyViewState(refreshed);
           }
           setCheckout(null);
         }
@@ -301,9 +373,10 @@ export default function OrderCheckoutView({
   }
 
   const order = view.data;
-  const liveRemainingSeconds = Math.max(
-    0,
-    order.remainingSeconds - elapsedSeconds,
+  const liveRemainingSeconds = computeRemainingFromDeadline(
+    deadlineClientMs,
+    nowMs,
+    order.remainingSeconds,
   );
   const displayStatus = order.isRefundReleased
     ? "CONFIRMED"
@@ -545,10 +618,22 @@ export default function OrderCheckoutView({
                   </span>
                 )}
               </div>
-              <QrPreview
-                value={activeCheckout.qrPayload}
-                alt={`Mã QR thanh toán SePay cho hóa đơn ${activeCheckout.invoiceCode}`}
-              />
+              {activeCheckout.mode === "MOCK" && activeCheckout.qrPayload ? (
+                <div className="stack" style={{ alignItems: "center" }}>
+                  <QrPreview
+                    value={activeCheckout.qrPayload}
+                    alt={`Mã QR thanh toán SePay cho hóa đơn ${activeCheckout.invoiceCode}`}
+                  />
+                  <small className="muted-meta">
+                    Mã QR mô phỏng (chỉ dùng cho kiểm thử tự động CI/local).
+                  </small>
+                </div>
+              ) : isEmvCoQrPayload(activeCheckout.qrPayload) ? (
+                <QrPreview
+                  value={activeCheckout.qrPayload}
+                  alt={`Mã QR thanh toán SePay cho hóa đơn ${activeCheckout.invoiceCode}`}
+                />
+              ) : null}
               <div className="stack" style={{ width: "100%" }}>
                 <CopyFieldRow
                   label="Số tiền chính xác"
@@ -567,19 +652,25 @@ export default function OrderCheckoutView({
                 tệ: <strong>{activeCheckout.currency}</strong>
               </p>
               {activeCheckout.mode === "LIVE" && (
-                <form
-                  method="POST"
-                  action={activeCheckout.checkoutUrl}
-                  style={{ width: "100%" }}
-                >
-                  {Object.entries(activeCheckout.signedFields).map(([key, val]) => (
-                    <input key={key} type="hidden" name={key} value={val} />
-                  ))}
-                  <button type="submit" className="ue-full-cta">
-                    Chuyển tới cổng SePay
-                    <ExternalLink size={15} aria-hidden="true" />
-                  </button>
-                </form>
+                <>
+                  <p className="muted-meta">
+                    Bấm nút bên dưới để chuyển tới cổng thanh toán SePay và quét
+                    mã VietQR chính thức từ ngân hàng.
+                  </p>
+                  <form
+                    method="POST"
+                    action={activeCheckout.checkoutUrl}
+                    style={{ width: "100%" }}
+                  >
+                    {Object.entries(activeCheckout.signedFields).map(([key, val]) => (
+                      <input key={key} type="hidden" name={key} value={val} />
+                    ))}
+                    <button type="submit" className="ue-full-cta">
+                      Chuyển tới cổng SePay
+                      <ExternalLink size={15} aria-hidden="true" />
+                    </button>
+                  </form>
+                </>
               )}
             </section>
           ) : displayStatus === "ISSUED" && order.ticket ? (

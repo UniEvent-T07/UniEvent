@@ -7,6 +7,7 @@
   max-width: calc(100vw - 2rem);
   margin: auto;
   overflow: visible;
+  animation: modal-enter 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .dialog::backdrop {
@@ -19,4 +20,21 @@
   border: 1px solid var(--ue-border, #e2e8f0);
   background: var(--ue-surface, #ffffff);
   box-shadow: 0 20px 44px -12px rgba(15, 23, 42, 0.28);
+}
+
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog {
+    animation: none;
+  }
 }

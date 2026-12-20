@@ -32,6 +32,7 @@ import { roleLabels, scopeLabels } from "../role-assignment";
 import { createFixtures, fixtureMode, hasRole } from "./fixtures";
 import type { Fixtures, Session } from "./fixtures";
 import { createSalesFixtures } from "./sales-fixtures";
+import { DemoControls } from "./demo-controls";
 
 const fixturesKey = "unievent.pa51.fixtures.v1";
 const sessionKey = "unievent.pa51.session.v1";
@@ -464,11 +465,10 @@ export function PublicEventSource({
 
 export function PublicHeader() {
   const { auth } = useUniEvent();
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const [openNavPath, setOpenNavPath] = useState("");
   const mobileBtnRef = useRef<HTMLButtonElement>(null);
   const mobileOpen = pathname === openNavPath;
-
   const links = auth.state === "ready" ? roleLinks(auth.session, auth.sample) : [];
   const apiLinks = links.filter(
     ({ href }) =>
@@ -480,7 +480,6 @@ export function PublicHeader() {
       href === "/scanner" ||
       (auth.state === "ready" && !auth.sample && href === "/workspace/reports"),
   );
-
   const isEventsActive = pathname === "/" || pathname.startsWith("/events/");
   const isWorkspaceRoute =
     pathname === "/me" ||
@@ -751,6 +750,13 @@ export function SiteFooter() {
       </div>
     </footer>
   );
+}
+
+export function PublicDemoControls() {
+  const { auth } = useUniEvent();
+  return auth.state === "ready" && !auth.sample ? (
+    <DemoControls session={auth.session} />
+  ) : null;
 }
 
 export function Feedback({
