@@ -124,5 +124,6 @@ Lưu công việc đang mở trong WSL rồi dùng `wsl --shutdown` từ PowerSh
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`).
 - Tasks are GitHub issues on the GitHub Project [**Team Management**](https://github.com/orgs/UniEvent-T07/projects/1); new and newly assigned tasks are posted automatically to the Discord channel `#task-updates` (see [`docs/devops/task-notifications.md`](docs/devops/task-notifications.md)).
 - Team guides (Vietnamese): [Discord](docs/guides/discord.md) · [GitHub Project](docs/guides/github-project.md).
+- Diễn tập PA5: [6 tài khoản demo và cách khôi phục](docs/guides/demo-accounts.md) · [Bàn giao video và trạng thái E1](docs/guides/demo-handoff.md).
 - Team communication: Discord server **UniEvent - T07**.
 - Weekly status reports: every Sunday 22:00 (GMT+7) in `/docs/management/weekly/`.

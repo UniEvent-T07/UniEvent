@@ -12,9 +12,10 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { Role, ScopeType } from '../../generated/prisma/client.js';
 import { SessionService, type SessionRequest } from './session.service.js';
+import { DemoService } from '../demo/demo.service.js';
 
 const demoSafeKey = Symbol('demoSafe');
-export const DemoSafe = () => SetMetadata(demoSafeKey, true);
+export const DemoSafe = (refresh = false) => SetMetadata(demoSafeKey, refresh ? 'refresh' : true);
 
 const policyKey = Symbol('policy');
 export const Public = () => SetMetadata(policyKey, 'public');
@@ -34,6 +35,7 @@ export class SessionGuard implements CanActivate {
     @Inject(SessionService) private readonly sessions: SessionService,
     @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(DemoService) private readonly demo: DemoService,
   ) {}
 
   async canActivate(context: ExecutionContext) {
@@ -59,9 +61,12 @@ export class SessionGuard implements CanActivate {
     request.sessionUser = await this.sessions.authenticate(
       this.sessions.tokenFrom(request),
     );
-    // Until #102 supplies isolated resources, expose session endpoints only.
-    if (request.sessionUser?.demo && !this.reflector.get(demoSafeKey, handler))
-      throw new ForbiddenException();
+    if (request.sessionUser?.demo) {
+      const demoPolicy = this.reflector.get<true | 'refresh'>(demoSafeKey, handler);
+      const resourceRequest = !demoPolicy;
+      if (this.demo.enabled && (resourceRequest || demoPolicy === 'refresh')) await this.demo.activate(request.sessionUser, resourceRequest);
+      else if (resourceRequest) throw new ForbiddenException();
+    }
     if (policy !== 'public' && !request.sessionUser)
       throw new UnauthorizedException();
     return true;

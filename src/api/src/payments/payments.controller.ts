@@ -9,6 +9,8 @@ import {
 } from '@nestjs/common';
 import { Webhook } from '../auth/authorization.js';
 import { PaymentIpnService } from './payment-ipn.service.js';
+import { DemoService } from '../demo/demo.service.js';
+import { normalizeSePayIpnPayload } from './sepay-ipn.rules.js';
 
 /**
  * Server-to-server SePay Payment Gateway IPN endpoint (FR-F06-01, ADR-003, ADR-004).
@@ -20,7 +22,20 @@ export class PaymentsController {
   constructor(
     @Inject(PaymentIpnService)
     private readonly ipnService: PaymentIpnService,
+    @Inject(DemoService) private readonly demo: DemoService,
   ) {}
+
+  @Post('demo/ipn')
+  @Webhook()
+  @HttpCode(HttpStatus.OK)
+  handleDemoIpn(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Body() body: unknown,
+  ) {
+    const invoice = normalizeSePayIpnPayload(body, 'SEPAY').immutable.orderInvoiceNumber;
+    return this.demo.withInvoice(invoice.state === 'VALID' ? invoice.value : undefined,
+      () => this.ipnService.processSePayIpn(headers, body), true);
+  }
 
   @Post('ipn')
   @Webhook()
@@ -29,6 +44,8 @@ export class PaymentsController {
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Body() body: unknown,
   ) {
-    return this.ipnService.processSePayIpn(headers, body);
+    const invoice = normalizeSePayIpnPayload(body, 'SEPAY').immutable.orderInvoiceNumber;
+    return this.demo.withInvoice(invoice.state === 'VALID' ? invoice.value : undefined,
+      () => this.ipnService.processSePayIpn(headers, body));
   }
 }

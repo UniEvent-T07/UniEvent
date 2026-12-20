@@ -9,6 +9,7 @@ import { roleLabels, scopeLabels } from "../role-assignment";
 import { createFixtures, fixtureMode, hasRole } from "./fixtures";
 import type { Fixtures, Session } from "./fixtures";
 import { createSalesFixtures } from "./sales-fixtures";
+import { DemoControls } from "./demo-controls";
 
 const fixturesKey = "unievent.pa51.fixtures.v1";
 const sessionKey = "unievent.pa51.session.v1";
@@ -217,6 +218,11 @@ export function PublicHeader() {
       </div>
     </nav>
   </header>;
+}
+
+export function PublicDemoControls() {
+  const { auth } = useUniEvent();
+  return auth.state === "ready" && !auth.sample ? <DemoControls session={auth.session} /> : null;
 }
 
 export function Feedback({ children, kind = "info" }: { children: ReactNode; kind?: "info" | "error" | "success" }) {

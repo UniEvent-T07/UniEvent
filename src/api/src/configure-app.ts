@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { databaseContext } from './demo/database-context.js';
 
 const posterJsonParser = express.json({ limit: '8mb' });
 const defaultJsonParser = express.json({ limit: '100kb' });
@@ -28,6 +29,20 @@ function jsonParser(req: Request, res: Response, next: NextFunction) {
 }
 
 export function configureApp(app: INestApplication) {
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    databaseContext.run({}, () => {
+      const store = databaseContext.getStore()!;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        void store.release?.().catch(() => undefined);
+      };
+      res.once('finish', release);
+      res.once('close', release);
+      next();
+    });
+  });
   app.setGlobalPrefix('api');
   app.use(cookieParser());
   app.use(jsonParser);

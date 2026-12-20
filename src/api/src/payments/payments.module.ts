@@ -5,9 +5,10 @@ import { PaymentExceptionsController } from './payment-exceptions.controller.js'
 import { PaymentExceptionsService } from './payment-exceptions.service.js';
 import { PaymentIpnService } from './payment-ipn.service.js';
 import { PaymentsController } from './payments.controller.js';
+import { AuthModule } from '../auth/auth.module.js';
 
 @Module({
-  imports: [TicketsModule],
+  imports: [TicketsModule, AuthModule],
   controllers: [PaymentsController, PaymentExceptionsController],
   providers: [AuditService, PaymentIpnService, PaymentExceptionsService],
   exports: [PaymentIpnService, PaymentExceptionsService],

@@ -21,6 +21,7 @@ type SessionUser = {
   id: string;
   displayName: string;
   demo?: boolean;
+  demoRun?: string;
   roles: Pick<RoleAssignment, 'role' | 'scopeType' | 'scopeId'>[];
 };
 
@@ -98,11 +99,11 @@ export class SessionService {
         code: { ...seedUser.code, equals: userCode },
         id: userCode,
       },
-      select: { id: true, status: true },
+      select: { id: true, status: true, supabaseId: true },
     });
     if (user?.status !== UserStatus.ACTIVE) throw new UnauthorizedException();
 
-    return this.createSession(user.id, previousToken);
+    return this.createSession(user.id, previousToken, user.supabaseId ?? undefined);
   }
 
   async createSession(

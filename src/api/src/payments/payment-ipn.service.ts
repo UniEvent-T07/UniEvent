@@ -1,3 +1,4 @@
+import { paymentSetting } from '../demo/payment-settings.js';
 import { randomUUID } from 'node:crypto';
 import {
   Inject,
@@ -206,15 +207,15 @@ export class PaymentIpnService {
 
   private getAuthConfig() {
     const authorisedChannel =
-      this.config.get<string>('SEPAY_MERCHANT_ID')?.trim() ||
+      paymentSetting<string>(this.config, 'SEPAY_MERCHANT_ID')?.trim() ||
       'UNIEVENT_MOCK_MERCHANT';
     const secretKey =
-      this.config.get<string>('SEPAY_IPN_SECRET_KEY')?.trim() ||
-      this.config.get<string>('SEPAY_SECRET_KEY')?.trim() ||
+      paymentSetting<string>(this.config, 'SEPAY_IPN_SECRET_KEY')?.trim() ||
+      paymentSetting<string>(this.config, 'SEPAY_SECRET_KEY')?.trim() ||
       '';
     return {
       nodeEnv: process.env.NODE_ENV ?? 'development',
-      mode: this.config.get<string>('SEPAY_IPN_MODE', 'mock'),
+      mode: paymentSetting<string>(this.config, 'SEPAY_IPN_MODE', 'mock'),
       secretKey,
       authorisedChannel,
     };
