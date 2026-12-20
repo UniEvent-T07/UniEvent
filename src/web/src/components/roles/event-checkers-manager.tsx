@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ArrowLeft, Search, UserCheck, UserMinus, UserPlus } from "lucide-react";
 import { ApiError } from "../../lib/events-api";
 import {
   assignEventChecker,
@@ -215,23 +216,33 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
 
   return (
     <>
-      <section className="stack" data-screen="SC-F01-07">
-        <Link href={`/proposals/${encodeURIComponent(data.event.id)}`}>
-          ← Quay lại chi tiết sự kiện
-        </Link>
-
-        <div className="panel stack">
-          <p className="muted-meta">Người tổ chức · {data.event.club.name}</p>
-          <h1 ref={headingRef} tabIndex={-1}>
-            Phân công soát vé · {data.event.title}
-          </h1>
-          {!clubActive && (
-            <p className="error-message" role="alert">
-              CLB đã ngừng hoạt động. Không thể gán thêm người soát vé cho sự
-              kiện này.
-            </p>
-          )}
+      <section className="ue-workspace-section" data-screen="SC-F01-07">
+        <div className="ue-page-header">
+          <Link
+            className="ue-breadcrumb-back"
+            href={`/proposals/${encodeURIComponent(data.event.id)}`}
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+            Quay lại chi tiết sự kiện
+          </Link>
+          <div className="ue-page-header-row">
+            <div className="ue-page-header-copy">
+              <span className="ue-eyebrow">
+                Người tổ chức · {data.event.club.name}
+              </span>
+              <h1 ref={headingRef} tabIndex={-1} className="ue-page-title">
+                Phân công soát vé · {data.event.title}
+              </h1>
+            </div>
+          </div>
         </div>
+
+        {!clubActive && (
+          <p className="error-message" role="alert">
+            CLB đã ngừng hoạt động. Không thể gán thêm người soát vé cho sự kiện
+            này.
+          </p>
+        )}
 
         {actionMessage && (
           <p
@@ -253,60 +264,65 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
           className="panel stack"
           aria-labelledby="assigned-checkers-heading"
         >
-          <h2 id="assigned-checkers-heading">Người soát vé được gán</h2>
+          <div className="ue-section-title-row">
+            <h2 id="assigned-checkers-heading" className="ue-subhead-title">
+              Người soát vé được gán
+            </h2>
+            <span className="ue-count-pill">{data.checkers.length} người</span>
+          </div>
           {data.checkers.length === 0 ? (
-            <p>Chưa có người soát vé nào được gán cho sự kiện này.</p>
+            <p className="muted-meta">
+              Chưa có người soát vé nào được gán cho sự kiện này.
+            </p>
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Tài khoản</th>
-                    <th>Mã tài khoản</th>
-                    <th>Trạng thái</th>
-                    <th>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.checkers.map((checker) => (
-                    <tr key={checker.id}>
-                      <td>{checker.user.displayName}</td>
-                      <td>{checker.user.id}</td>
-                      <td>
+            <div className="ue-member-list">
+              {data.checkers.map((checker) => (
+                <div key={checker.id} className="ue-member-row">
+                  <div className="ue-member-info">
+                    <span className="ue-avatar-md" aria-hidden="true">
+                      <UserCheck size={16} />
+                    </span>
+                    <div className="ue-member-meta">
+                      <strong>{checker.user.displayName}</strong>
+                      <span>
+                        <code>{checker.user.id}</code> ·{" "}
                         {checker.user.status === "ACTIVE"
                           ? "Đang hoạt động"
                           : checker.user.status === "LOCKED"
                             ? "Đã khóa"
                             : "Chưa xác minh"}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={isMutating}
-                          aria-label={`Gỡ quyền soát vé của ${checker.user.displayName}`}
-                          onClick={() => {
-                            setActionError("");
-                            setPending({ kind: "remove", checker });
-                          }}
-                        >
-                          Gỡ quyền
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={isMutating}
+                    aria-label={`Gỡ quyền soát vé của ${checker.user.displayName}`}
+                    onClick={() => {
+                      setActionError("");
+                      setPending({ kind: "remove", checker });
+                    }}
+                  >
+                    <UserMinus size={15} aria-hidden="true" />
+                    Gỡ quyền
+                  </button>
+                </div>
+              ))}
             </div>
           )}
         </section>
 
         {clubActive && (
-          <section className="panel stack">
-            <h2>Gán người soát vé mới</h2>
-            <p>Nhờ người soát vé gửi mã hiển thị trong trang Tài khoản của họ.</p>
+          <section className="ue-form-section">
+            <div className="ue-form-section-head">
+              <h2>Gán người soát vé mới</h2>
+              <p>
+                Nhờ người soát vé gửi mã hiển thị trong trang Tài khoản của họ.
+              </p>
+            </div>
             <form
-              className="stack compact"
+              className="ue-filter-row"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!code.trim() || isMutating) return;
@@ -316,19 +332,29 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
                 handleRetry();
               }}
             >
-              <label htmlFor="checker-code">Mã tài khoản</label>
-              <input
-                id="checker-code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                required
-              />
-              <button type="submit" disabled={!code.trim() || isMutating}>
+              <div className="ue-search-field">
+                <label className="ue-field-label" htmlFor="checker-code">
+                  Mã tài khoản
+                </label>
+                <input
+                  id="checker-code"
+                  value={code}
+                  placeholder="Nhập mã tài khoản người soát vé…"
+                  onChange={(e) => setCode(e.target.value)}
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                className="secondary"
+                disabled={!code.trim() || isMutating}
+              >
+                <Search size={15} aria-hidden="true" />
                 Tìm tài khoản
               </button>
             </form>
             {lookupCode && lookupCode === code.trim() && (
-              <p role="status">
+              <p className="feedback" role="status">
                 {selectedUser
                   ? `${selectedUser.displayName} (${selectedUser.id})`
                   : "Không tìm thấy tài khoản đủ điều kiện để gán."}
@@ -341,6 +367,7 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
                   type="submit"
                   disabled={!selectedUser || isMutating}
                 >
+                  <UserPlus size={15} aria-hidden="true" />
                   Gán người soát vé
                 </button>
               </div>

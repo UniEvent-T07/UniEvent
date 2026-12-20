@@ -1,4 +1,5 @@
 import TicketTypesManager from "./ticket-types-manager";
+import { ManagementPageShell } from "../../../../_unievent/shell";
 
 export default async function OrganiserEventTicketTypesPage({
   params,
@@ -8,9 +9,8 @@ export default async function OrganiserEventTicketTypesPage({
   const { eventId } = await params;
 
   return (
-    <>
-      <h1>Cấu hình loại vé</h1>
+    <ManagementPageShell>
       <TicketTypesManager eventId={eventId} />
-    </>
+    </ManagementPageShell>
   );
 }

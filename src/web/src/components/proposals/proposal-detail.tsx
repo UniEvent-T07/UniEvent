@@ -3,6 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowLeft,
+  Calendar,
+  ExternalLink,
+  Globe,
+  MapPin,
+  Pencil,
+  Send,
+  Ticket,
+  UserCheck,
+  Users,
+} from "lucide-react";
+import {
   ApiError,
   REVIEW_OUTCOME_LABELS,
   fetchApiJson,
@@ -13,6 +25,7 @@ import {
 } from "../../lib/events-api";
 import ConfirmModal from "../confirm-modal";
 import { StatusBadge } from "../public-catalogue";
+import { EventStatusBadge, type NormalizedEventStatus } from "../ui";
 
 type State =
   | { status: "loading" }
@@ -210,55 +223,26 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
 
   return (
     <>
-      <div className="stack">
-        <Link href="/proposals">← Danh sách đề xuất</Link>
-
-        <div className="panel stack">
-          <div className="toolbar">
-            <div className="stack">
-              <p className="muted-meta">
+      <div className="ue-workspace-section stack">
+        <div className="ue-page-header">
+          <Link className="ue-breadcrumb-back" href="/proposals">
+            <ArrowLeft size={16} aria-hidden="true" />
+            Danh sách đề xuất
+          </Link>
+          <div className="ue-page-header-row">
+            <div className="ue-page-header-copy">
+              <span className="ue-eyebrow">
                 {proposal.club.name} · Đơn vị duyệt: {proposal.approvalUnit.name}
-              </p>
-              <h1 ref={headingRef} tabIndex={-1}>
+              </span>
+              <h1 ref={headingRef} tabIndex={-1} className="ue-page-title">
                 {proposal.title}
               </h1>
             </div>
-            <StatusBadge status={proposal.status} />
+            <div className="ue-page-actions">
+              <StatusBadge status={proposal.status} />
+            </div>
           </div>
-
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={proposal.poster}
-          alt={`Poster ${proposal.title}`}
-          className="poster-preview"
-        />
-
-        <p>{proposal.description}</p>
-
-        <dl className="facts-grid">
-          <div>
-            <dt>Thời gian</dt>
-            <dd>
-              {formatDateTimeGmt7(proposal.eventStart)} –{" "}
-              {formatDateTimeGmt7(proposal.eventEnd)} (GMT+7)
-            </dd>
-          </div>
-          <div>
-            <dt>Địa điểm</dt>
-            <dd>{proposal.location}</dd>
-          </div>
-          <div>
-            <dt>Sức chứa</dt>
-            <dd>{proposal.capacity}</dd>
-          </div>
-          <div>
-            <dt>Người tạo</dt>
-            <dd>
-              {proposal.createdBy?.displayName ?? "Hệ thống"} ·{" "}
-              {formatDateTimeGmt7(proposal.createdAt)}
-            </dd>
-          </div>
-        </dl>
+        </div>
 
         {actionMessage && (
           <p
@@ -276,125 +260,222 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
           </p>
         )}
 
-        <div className="button-row">
-          {canEdit && (
-            <Link className="button-link" href={`/proposals/${proposal.id}/edit`}>
-              Chỉnh sửa đề xuất
-            </Link>
-          )}
-          {canEdit && (
-            <button
-              ref={submitTriggerRef}
-              type="button"
-              disabled={isMutating}
-              onClick={() => setConfirmSubmit(true)}
-            >
-              {isResubmit ? "Gửi lại duyệt" : "Gửi duyệt"}
-            </button>
-          )}
-          {proposal.status === "APPROVED" && (
-            <button
-              type="button"
-              disabled={isMutating}
-              onClick={() => void handlePublish()}
-            >
-              {isMutating ? "Đang công bố…" : "Công bố sự kiện"}
-            </button>
-          )}
-          {publicUrl && (
-            <Link className="button-link" href={publicUrl}>
-              Xem trang công khai
-            </Link>
-          )}
-        </div>
-      </div>
-
-      <section className="panel stack" aria-labelledby="proposal-tickets-heading">
-        <h2 id="proposal-tickets-heading">Cấu hình loại vé</h2>
-        <div className="button-row">
-          <Link className="button-link" href={`/organiser/events/${encodeURIComponent(proposal.id)}/ticket-types`}>
-            Quản lý loại vé
-          </Link>
-          <Link className="button-link" href={`/organiser/events/${encodeURIComponent(proposal.id)}/checkers`}>
-            Phân công soát vé
-          </Link>
-        </div>
-        {proposal.ticketTypes.length === 0 ? (
-          <p>Chưa cấu hình loại vé.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Loại vé</th>
-                  <th>Giá</th>
-                  <th>Số lượng</th>
-                  <th>Giới hạn/tài khoản</th>
-                  <th>Thời gian bán</th>
-                </tr>
-              </thead>
-              <tbody>
-                {proposal.ticketTypes.map((tt) => (
-                  <tr key={tt.id}>
-                    <td>{tt.name}</td>
-                    <td>{formatVnd(tt.priceVnd)}</td>
-                    <td>{tt.quantity}</td>
-                    <td>{tt.perAccountLimit}</td>
-                    <td>
-                      {formatDateTimeGmt7(tt.salesStart)} –{" "}
-                      {formatDateTimeGmt7(tt.salesEnd)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="ue-action-bar">
+          <div className="ue-action-bar-copy">
+            <strong>Thao tác đề xuất</strong>
+            <span>
+              {canEdit
+                ? "Chỉnh sửa nội dung hoặc gửi đề xuất tới đơn vị duyệt."
+                : proposal.status === "APPROVED"
+                  ? "Sự kiện đã được duyệt — công bố khi đã cấu hình ít nhất 1 loại vé hợp lệ."
+                  : proposal.status === "PUBLISHED"
+                    ? "Sự kiện đang hiển thị trên danh mục công khai."
+                    : "Đề xuất đang được xử lý theo quy trình duyệt."}
+            </span>
           </div>
-        )}
-      </section>
-
-      <section className="panel stack" aria-labelledby="proposal-history-heading">
-        <h2 id="proposal-history-heading">Lịch sử vòng duyệt</h2>
-        {proposal.reviewRounds.length === 0 ? (
-          <p>Đề xuất chưa có vòng duyệt nào.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Vòng</th>
-                  <th>Đơn vị duyệt</th>
-                  <th>Người gửi</th>
-                  <th>Thời điểm gửi</th>
-                  <th>Quyết định</th>
-                  <th>Thời điểm quyết định</th>
-                  <th>Lý do / Mô tả</th>
-                </tr>
-              </thead>
-              <tbody>
-                {proposal.reviewRounds.map((round) => (
-                  <tr key={round.id}>
-                    <td>{round.roundNumber}</td>
-                    <td>{round.approvalUnit.name}</td>
-                    <td>{round.submittedBy.displayName}</td>
-                    <td>{formatDateTimeGmt7(round.submittedAt)}</td>
-                    <td>
-                      {round.decision
-                        ? REVIEW_OUTCOME_LABELS[round.decision.decision]
-                        : "Đang chờ duyệt"}
-                    </td>
-                    <td>
-                      {round.decision
-                        ? formatDateTimeGmt7(round.decision.decidedAt)
-                        : "—"}
-                    </td>
-                    <td>{round.decision?.reason ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="button-row">
+            {canEdit && (
+              <Link
+                className="button secondary"
+                href={`/proposals/${proposal.id}/edit`}
+              >
+                <Pencil size={15} aria-hidden="true" />
+                Chỉnh sửa đề xuất
+              </Link>
+            )}
+            {canEdit && (
+              <button
+                ref={submitTriggerRef}
+                type="button"
+                disabled={isMutating}
+                onClick={() => setConfirmSubmit(true)}
+              >
+                <Send size={15} aria-hidden="true" />
+                {isResubmit ? "Gửi lại duyệt" : "Gửi duyệt"}
+              </button>
+            )}
+            {proposal.status === "APPROVED" && (
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={() => void handlePublish()}
+              >
+                <Globe size={15} aria-hidden="true" />
+                {isMutating ? "Đang công bố…" : "Công bố sự kiện"}
+              </button>
+            )}
+            {publicUrl && (
+              <Link className="button" href={publicUrl}>
+                <ExternalLink size={15} aria-hidden="true" />
+                Xem trang công khai
+              </Link>
+            )}
           </div>
-        )}
-      </section>
+        </div>
+
+        <section className="ue-detail-overview-grid" aria-label="Tổng quan đề xuất">
+          <div className="ue-detail-overview-poster">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={proposal.poster} alt={`Poster ${proposal.title}`} />
+          </div>
+          <div className="stack">
+            <p className="ue-detail-desc">{proposal.description}</p>
+            <dl className="ue-info-list">
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Calendar size={17} />
+                </span>
+                <div>
+                  <dt>Thời gian (GMT+7)</dt>
+                  <dd>
+                    {formatDateTimeGmt7(proposal.eventStart)} –{" "}
+                    {formatDateTimeGmt7(proposal.eventEnd)}
+                  </dd>
+                </div>
+              </div>
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <MapPin size={17} />
+                </span>
+                <div>
+                  <dt>Địa điểm</dt>
+                  <dd>{proposal.location}</dd>
+                </div>
+              </div>
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Users size={17} />
+                </span>
+                <div>
+                  <dt>Sức chứa &amp; Người tạo</dt>
+                  <dd>
+                    {proposal.capacity} chỗ ·{" "}
+                    {proposal.createdBy?.displayName ?? "Hệ thống"} (
+                    {formatDateTimeGmt7(proposal.createdAt)})
+                  </dd>
+                </div>
+              </div>
+            </dl>
+          </div>
+        </section>
+
+        <section className="panel stack" aria-labelledby="proposal-tickets-heading">
+          <div className="ue-subhead-row">
+            <h2 id="proposal-tickets-heading" className="ue-subhead-title">
+              Cấu hình loại vé &amp; Nhân sự
+            </h2>
+            <div className="button-row">
+              <Link
+                className="button secondary"
+                href={`/organiser/events/${encodeURIComponent(proposal.id)}/ticket-types`}
+              >
+                <Ticket size={15} aria-hidden="true" />
+                Quản lý loại vé
+              </Link>
+              <Link
+                className="button secondary"
+                href={`/organiser/events/${encodeURIComponent(proposal.id)}/checkers`}
+              >
+                <UserCheck size={15} aria-hidden="true" />
+                Phân công soát vé
+              </Link>
+            </div>
+          </div>
+          {proposal.ticketTypes.length === 0 ? (
+            <p className="muted-meta">Chưa cấu hình loại vé.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Loại vé</th>
+                    <th>Giá</th>
+                    <th>Số lượng</th>
+                    <th>Giới hạn/tài khoản</th>
+                    <th>Thời gian bán (GMT+7)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {proposal.ticketTypes.map((tt) => (
+                    <tr key={tt.id}>
+                      <td><strong>{tt.name}</strong></td>
+                      <td>{formatVnd(tt.priceVnd)}</td>
+                      <td>{tt.quantity}</td>
+                      <td>{tt.perAccountLimit}</td>
+                      <td>
+                        {formatDateTimeGmt7(tt.salesStart)} –{" "}
+                        {formatDateTimeGmt7(tt.salesEnd)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section className="stack" aria-labelledby="proposal-history-heading">
+          <div className="ue-section-title-row">
+            <h2 id="proposal-history-heading" className="ue-subhead-title">
+              Lịch sử vòng duyệt
+            </h2>
+            <span className="ue-count-pill">{proposal.reviewRounds.length} vòng</span>
+          </div>
+          {proposal.reviewRounds.length === 0 ? (
+            <div className="panel">
+              <p className="muted-meta">Đề xuất chưa có vòng duyệt nào.</p>
+            </div>
+          ) : (
+            <div className="ue-table-card">
+              <div className="table-wrap" style={{ border: "none", borderRadius: 0 }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Vòng</th>
+                      <th>Đơn vị duyệt</th>
+                      <th>Người gửi</th>
+                      <th>Thời điểm gửi</th>
+                      <th>Quyết định</th>
+                      <th>Thời điểm quyết định</th>
+                      <th>Lý do / Mô tả</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {proposal.reviewRounds.map((round) => {
+                      const outcome = round.decision?.decision;
+                      const badgeStatus: NormalizedEventStatus =
+                        outcome ?? "SUBMITTED";
+                      return (
+                        <tr key={round.id}>
+                          <td><strong>Vòng {round.roundNumber}</strong></td>
+                          <td>{round.approvalUnit.name}</td>
+                          <td>{round.submittedBy.displayName}</td>
+                          <td>{formatDateTimeGmt7(round.submittedAt)}</td>
+                          <td>
+                            <EventStatusBadge
+                              status={badgeStatus}
+                              label={
+                                outcome
+                                  ? REVIEW_OUTCOME_LABELS[outcome]
+                                  : "Đang chờ duyệt"
+                              }
+                            />
+                          </td>
+                          <td>
+                            {round.decision
+                              ? formatDateTimeGmt7(round.decision.decidedAt)
+                              : "—"}
+                          </td>
+                          <td>{round.decision?.reason ?? "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
       </div>
 
       <ConfirmModal

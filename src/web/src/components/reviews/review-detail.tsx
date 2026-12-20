@@ -3,6 +3,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  MapPin,
+  Users,
+  XCircle,
+} from "lucide-react";
+import {
   ApiError,
   REVIEW_OUTCOME_LABELS,
   fetchApiJson,
@@ -13,6 +22,7 @@ import {
 } from "../../lib/events-api";
 import ConfirmModal from "../confirm-modal";
 import { StatusBadge } from "../public-catalogue";
+import { EventStatusBadge, type NormalizedEventStatus } from "../ui";
 
 type State =
   | { status: "loading" }
@@ -261,47 +271,26 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
 
   return (
     <>
-      <div className="stack">
-        <Link href="/reviews">← Hàng đợi duyệt</Link>
-
-        <div className="panel stack">
-          <div className="toolbar">
-            <div className="stack">
-              <p className="muted-meta">
+      <div className="ue-workspace-section stack">
+        <div className="ue-page-header">
+          <Link className="ue-breadcrumb-back" href="/reviews">
+            <ArrowLeft size={16} aria-hidden="true" />
+            Hàng đợi duyệt
+          </Link>
+          <div className="ue-page-header-row">
+            <div className="ue-page-header-copy">
+              <span className="ue-eyebrow">
                 {detail.club.name} · Đơn vị duyệt: {detail.approvalUnit.name}
-              </p>
-              <h1 ref={headingRef} tabIndex={-1}>
+              </span>
+              <h1 ref={headingRef} tabIndex={-1} className="ue-page-title">
                 {detail.title}
               </h1>
             </div>
-            <StatusBadge status={detail.status} />
+            <div className="ue-page-actions">
+              <StatusBadge status={detail.status} />
+            </div>
           </div>
-
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={detail.poster}
-          alt={`Poster ${detail.title}`}
-          className="poster-preview"
-        />
-        <p>{detail.description}</p>
-
-        <dl className="facts-grid">
-          <div>
-            <dt>Thời gian</dt>
-            <dd>
-              {formatDateTimeGmt7(detail.eventStart)} –{" "}
-              {formatDateTimeGmt7(detail.eventEnd)} (GMT+7)
-            </dd>
-          </div>
-          <div>
-            <dt>Địa điểm</dt>
-            <dd>{detail.location}</dd>
-          </div>
-          <div>
-            <dt>Sức chứa</dt>
-            <dd>{detail.capacity}</dd>
-          </div>
-        </dl>
+        </div>
 
         {submitMessage && (
           <p
@@ -319,16 +308,67 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
           </p>
         )}
 
+        <section className="ue-detail-overview-grid" aria-label="Tổng quan đề xuất">
+          <div className="ue-detail-overview-poster">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={detail.poster} alt={`Poster ${detail.title}`} />
+          </div>
+          <div className="stack">
+            <p className="ue-detail-desc">{detail.description}</p>
+            <dl className="ue-info-list">
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Calendar size={17} />
+                </span>
+                <div>
+                  <dt>Thời gian (GMT+7)</dt>
+                  <dd>
+                    {formatDateTimeGmt7(detail.eventStart)} –{" "}
+                    {formatDateTimeGmt7(detail.eventEnd)}
+                  </dd>
+                </div>
+              </div>
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <MapPin size={17} />
+                </span>
+                <div>
+                  <dt>Địa điểm</dt>
+                  <dd>{detail.location}</dd>
+                </div>
+              </div>
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Users size={17} />
+                </span>
+                <div>
+                  <dt>Sức chứa</dt>
+                  <dd>{detail.capacity} chỗ</dd>
+                </div>
+              </div>
+            </dl>
+          </div>
+        </section>
+
         {detail.currentPendingRound && !detail.canDecide && (
-          <p className="error-message" role="alert">
-            Bạn đồng thời là Người tổ chức của CLB gửi đề xuất nên không thể tự
-            phê duyệt hoặc quyết định đề xuất này.
-          </p>
+          <div className="ue-alert ue-alert-error" role="alert">
+            <div className="ue-alert-body">
+              Bạn đồng thời là Người tổ chức của CLB gửi đề xuất nên không thể tự
+              phê duyệt hoặc quyết định đề xuất này.
+            </div>
+          </div>
         )}
 
         {detail.currentPendingRound && detail.canDecide && (
-          <section className="stack decision-box" aria-label="Ra quyết định duyệt">
-            <h2>Quyết định vòng {detail.currentPendingRound.roundNumber}</h2>
+          <section className="ue-decision-panel" aria-label="Ra quyết định duyệt">
+            <div className="ue-form-section-head">
+              <h2>Quyết định vòng {detail.currentPendingRound.roundNumber}</h2>
+              <p>
+                Phê duyệt ngay hoặc nhập lý do rõ ràng nếu yêu cầu chỉnh sửa hay
+                từ chối.
+              </p>
+            </div>
+
             <div className="field-group">
               <label htmlFor="review-reason">
                 Lý do từ chối hoặc mô tả yêu cầu chỉnh sửa
@@ -339,6 +379,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 name="reason"
                 rows={3}
                 value={reason}
+                placeholder="Bắt buộc nhập khi chọn Yêu cầu chỉnh sửa hoặc Từ chối…"
                 aria-invalid={Boolean(reasonError)}
                 aria-describedby={reasonError ? "err-review-reason" : undefined}
                 onChange={(event) => {
@@ -359,16 +400,18 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 disabled={isSubmitting}
                 onClick={(event) => startDecision("APPROVED", event.currentTarget)}
               >
+                <CheckCircle2 size={16} aria-hidden="true" />
                 Phê duyệt
               </button>
               <button
                 type="button"
-                className="button-secondary"
+                className="ue-btn-warning"
                 disabled={isSubmitting}
                 onClick={(event) =>
                   startDecision("CHANGES_REQUESTED", event.currentTarget)
                 }
               >
+                <AlertTriangle size={16} aria-hidden="true" />
                 Yêu cầu chỉnh sửa
               </button>
               <button
@@ -377,91 +420,112 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
                 disabled={isSubmitting}
                 onClick={(event) => startDecision("REJECTED", event.currentTarget)}
               >
+                <XCircle size={16} aria-hidden="true" />
                 Từ chối
               </button>
             </div>
           </section>
         )}
-      </div>
 
-      <section className="panel stack" aria-labelledby="review-tickets-heading">
-        <h2 id="review-tickets-heading">Loại vé đã cấu hình</h2>
-        {detail.ticketTypes.length === 0 ? (
-          <p>Chưa cấu hình loại vé.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Tên loại vé</th>
-                  <th>Giá</th>
-                  <th>Số lượng</th>
-                  <th>Giới hạn/tài khoản</th>
-                  <th>Thời gian bán</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.ticketTypes.map((tt) => (
-                  <tr key={tt.id}>
-                    <td>{tt.name}</td>
-                    <td>{formatVnd(tt.priceVnd)}</td>
-                    <td>{tt.quantity}</td>
-                    <td>{tt.perAccountLimit}</td>
-                    <td>
-                      {formatDateTimeGmt7(tt.salesStart)} –{" "}
-                      {formatDateTimeGmt7(tt.salesEnd)}
-                    </td>
+        <section className="panel stack" aria-labelledby="review-tickets-heading">
+          <h2 id="review-tickets-heading" className="ue-subhead-title">
+            Loại vé đã cấu hình
+          </h2>
+          {detail.ticketTypes.length === 0 ? (
+            <p className="muted-meta">Chưa cấu hình loại vé.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Tên loại vé</th>
+                    <th>Giá</th>
+                    <th>Số lượng</th>
+                    <th>Giới hạn/tài khoản</th>
+                    <th>Thời gian bán (GMT+7)</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {detail.ticketTypes.map((tt) => (
+                    <tr key={tt.id}>
+                      <td><strong>{tt.name}</strong></td>
+                      <td>{formatVnd(tt.priceVnd)}</td>
+                      <td>{tt.quantity}</td>
+                      <td>{tt.perAccountLimit}</td>
+                      <td>
+                        {formatDateTimeGmt7(tt.salesStart)} –{" "}
+                        {formatDateTimeGmt7(tt.salesEnd)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
-      <section className="panel stack" aria-labelledby="review-history-heading">
-        <h2 id="review-history-heading">Lịch sử các vòng duyệt</h2>
-        {detail.reviewRounds.length === 0 ? (
-          <p>Chưa có vòng duyệt nào.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Vòng</th>
-                  <th>Đơn vị duyệt</th>
-                  <th>Người gửi</th>
-                  <th>Thời điểm gửi</th>
-                  <th>Quyết định</th>
-                  <th>Thời điểm quyết định</th>
-                  <th>Lý do / Mô tả</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.reviewRounds.map((round) => (
-                  <tr key={round.id}>
-                    <td>{round.roundNumber}</td>
-                    <td>{round.approvalUnit.name}</td>
-                    <td>{round.submittedBy.displayName}</td>
-                    <td>{formatDateTimeGmt7(round.submittedAt)}</td>
-                    <td>
-                      {round.decision
-                        ? REVIEW_OUTCOME_LABELS[round.decision.decision]
-                        : "Đang chờ duyệt"}
-                    </td>
-                    <td>
-                      {round.decision
-                        ? formatDateTimeGmt7(round.decision.decidedAt)
-                        : "—"}
-                    </td>
-                    <td>{round.decision?.reason ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <section className="stack" aria-labelledby="review-history-heading">
+          <div className="ue-section-title-row">
+            <h2 id="review-history-heading" className="ue-subhead-title">
+              Lịch sử các vòng duyệt
+            </h2>
+            <span className="ue-count-pill">{detail.reviewRounds.length} vòng</span>
           </div>
-        )}
-      </section>
+          {detail.reviewRounds.length === 0 ? (
+            <div className="panel">
+              <p className="muted-meta">Chưa có vòng duyệt nào.</p>
+            </div>
+          ) : (
+            <div className="ue-table-card">
+              <div className="table-wrap" style={{ border: "none", borderRadius: 0 }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Vòng</th>
+                      <th>Đơn vị duyệt</th>
+                      <th>Người gửi</th>
+                      <th>Thời điểm gửi</th>
+                      <th>Quyết định</th>
+                      <th>Thời điểm quyết định</th>
+                      <th>Lý do / Mô tả</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.reviewRounds.map((round) => {
+                      const outcome = round.decision?.decision;
+                      const badgeStatus: NormalizedEventStatus =
+                        outcome ?? "SUBMITTED";
+                      return (
+                        <tr key={round.id}>
+                          <td><strong>Vòng {round.roundNumber}</strong></td>
+                          <td>{round.approvalUnit.name}</td>
+                          <td>{round.submittedBy.displayName}</td>
+                          <td>{formatDateTimeGmt7(round.submittedAt)}</td>
+                          <td>
+                            <EventStatusBadge
+                              status={badgeStatus}
+                              label={
+                                outcome
+                                  ? REVIEW_OUTCOME_LABELS[outcome]
+                                  : "Đang chờ duyệt"
+                              }
+                            />
+                          </td>
+                          <td>
+                            {round.decision
+                              ? formatDateTimeGmt7(round.decision.decidedAt)
+                              : "—"}
+                          </td>
+                          <td>{round.decision?.reason ?? "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </section>
       </div>
 
       <ConfirmModal

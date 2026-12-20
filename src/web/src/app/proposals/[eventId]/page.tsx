@@ -1,4 +1,5 @@
 import ProposalDetail from "@/components/proposals/proposal-detail";
+import { ManagementPageShell } from "../../_unievent/shell";
 
 export default async function ProposalDetailPage({
   params,
@@ -6,5 +7,9 @@ export default async function ProposalDetailPage({
   params: Promise<{ eventId: string }>;
 }) {
   const { eventId } = await params;
-  return <ProposalDetail eventId={eventId} />;
+  return (
+    <ManagementPageShell>
+      <ProposalDetail eventId={eventId} />
+    </ManagementPageShell>
+  );
 }
