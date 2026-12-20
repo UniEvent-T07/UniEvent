@@ -7,10 +7,5 @@ export default async function PublicEventTicketsPage({
 }) {
   const { eventId } = await params;
 
-  return (
-    <>
-      <h1>Vé sự kiện</h1>
-      <PublicTicketTypes eventId={eventId} />
-    </>
-  );
+  return <PublicTicketTypes eventId={eventId} />;
 }

@@ -4,6 +4,19 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import qrcode from "qrcode-generator";
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  ExternalLink,
+  QrCode,
+  RefreshCw,
+  ShieldAlert,
+  XCircle,
+} from "lucide-react";
+import { AlertBanner, EmptyState, ErrorState, PageHeader } from "../../../components/ui";
 import { authHref, authReturnTarget } from "../../_unievent/auth-links";
 import {
   ReservationApiError,
@@ -46,7 +59,8 @@ async function loadOrderState(
     }
     return {
       status: "error",
-      message: "Không thể đọc trạng thái đơn giữ vé từ máy chủ. Vui lòng thử lại.",
+      message:
+        "Không thể đọc trạng thái đơn giữ vé từ máy chủ. Vui lòng thử lại.",
     };
   }
 }
@@ -56,18 +70,71 @@ function QrPreview({ value, alt }: { value: string; alt: string }) {
     const qr = qrcode(0, "M");
     qr.addData(value);
     qr.make();
-    return qr.createDataURL(6, 16);
+    return qr.createDataURL(6, 24);
   }, [value]);
 
   return (
-    <Image
-      className="sample-qr"
-      src={dataUrl}
-      alt={alt}
-      width={220}
-      height={220}
-      unoptimized
-    />
+    <div className="ue-qr-frame">
+      <Image
+        className="sample-qr"
+        src={dataUrl}
+        alt={alt}
+        width={220}
+        height={220}
+        unoptimized
+      />
+    </div>
+  );
+}
+
+function CopyFieldRow({
+  label,
+  value,
+  copyText,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  copyText: string;
+  mono?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard?.writeText(copyText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="ue-copy-row">
+      <div className="ue-copy-meta">
+        <span className="ue-copy-label">{label}</span>
+        <span className={`ue-copy-value ${mono ? "mono" : ""}`}>{value}</span>
+      </div>
+      <button
+        type="button"
+        className="secondary ue-copy-btn"
+        onClick={() => void handleCopy()}
+        aria-label={`Sao chép ${label.toLowerCase()}`}
+      >
+        {copied ? (
+          <>
+            <Check size={14} aria-hidden="true" />
+            Đã chép
+          </>
+        ) : (
+          <>
+            <Copy size={14} aria-hidden="true" />
+            Sao chép
+          </>
+        )}
+      </button>
+    </div>
   );
 }
 
@@ -170,7 +237,9 @@ export default function OrderCheckoutView({
           setCheckout(null);
         }
       } else {
-        setActionError("Không thể khởi tạo phiên thanh toán SePay. Vui lòng thử lại.");
+        setActionError(
+          "Không thể khởi tạo phiên thanh toán SePay. Vui lòng thử lại.",
+        );
       }
     } finally {
       setIsPreparing(false);
@@ -192,56 +261,64 @@ export default function OrderCheckoutView({
       <section className="panel signed-out" data-screen="SC-F05-02">
         <h2>Cần đăng nhập để xem đơn đặt vé</h2>
         <p>Vui lòng đăng nhập bằng tài khoản Người tham dự đã tạo đơn này.</p>
-        <Link
-          href={authHref(
-            "/login",
-            authReturnTarget(`/orders/${reservationId}`),
-          )}
-        >
-          Đi tới trang đăng nhập
-        </Link>
+        <div>
+          <Link
+            className="button"
+            href={authHref(
+              "/login",
+              authReturnTarget(`/orders/${reservationId}`),
+            )}
+          >
+            Đi tới trang đăng nhập
+          </Link>
+        </div>
       </section>
     );
   }
 
   if (view.status === "forbidden") {
     return (
-      <section className="panel" data-screen="SC-F05-02">
-        <h2>Không có quyền truy cập đơn đặt vé</h2>
-        <p className="error-message" role="alert">
-          {view.message}
-        </p>
-        <Link href="/">Quay lại danh sách sự kiện</Link>
+      <section className="stack" data-screen="SC-F05-02">
+        <ErrorState
+          title="Không có quyền truy cập đơn đặt vé"
+          message={view.message}
+        />
+        <div>
+          <Link className="button secondary" href="/">
+            Quay lại danh sách sự kiện
+          </Link>
+        </div>
       </section>
     );
   }
 
   if (view.status === "not-found") {
     return (
-      <section className="panel empty-state" data-screen="SC-F05-02">
-        <h2>Không tìm thấy đơn đặt vé</h2>
-        <p>Đơn giữ vé không tồn tại hoặc không khả dụng.</p>
-        <Link href="/">Quay lại danh sách sự kiện</Link>
+      <section className="stack" data-screen="SC-F05-02">
+        <EmptyState
+          title="Không tìm thấy đơn đặt vé"
+          description="Đơn giữ vé không tồn tại hoặc không khả dụng."
+          action={
+            <Link className="button" href="/">
+              Quay lại danh sách sự kiện
+            </Link>
+          }
+        />
       </section>
     );
   }
 
   if (view.status === "error") {
     return (
-      <section className="panel" data-screen="SC-F05-02">
-        <h2>Chưa đọc được trạng thái đơn</h2>
-        <p className="error-message" role="alert">
-          {view.message}
-        </p>
-        <button
-          type="button"
-          onClick={() => {
+      <section className="stack" data-screen="SC-F05-02">
+        <ErrorState
+          title="Chưa đọc được trạng thái đơn"
+          message={view.message}
+          onRetry={() => {
             setView({ status: "loading" });
             void refreshStatus();
           }}
-        >
-          Thử lại
-        </button>
+        />
       </section>
     );
   }
@@ -262,215 +339,299 @@ export default function OrderCheckoutView({
     ? "Đã hoàn tiền ngoài hệ thống"
     : reservationStatusLabels[displayStatus];
 
-  return (
-    <div className="ticket-stack" data-screen="SC-F05-02">
-      {returnNotice && (
-        <section className="panel readiness-box" role="status">
-          <strong>Thông báo quay về từ cổng thanh toán:</strong> {returnNotice}
-        </section>
-      )}
+  const badgeTone = order.isRefundReleased
+    ? "ue-status-draft"
+    : displayStatus === "ISSUED" || displayStatus === "CONFIRMED"
+      ? "ue-status-published"
+      : displayStatus === "EXPIRED"
+        ? "ue-status-rejected"
+        : "ue-status-changes_requested";
 
-      <section className="panel ticket-summary">
-        <div className="ticket-header-row">
-          <div>
-            <h2>{order.event.title}</h2>
-            <p>
-              Loại vé: <strong>{order.ticketType.name}</strong> · Số lượng:{" "}
-              <strong>1 vé</strong> · CLB:{" "}
-              <strong>{order.event.clubName}</strong>
-            </p>
-          </div>
-          <span className="status-badge">
+  const BadgeIcon = order.isRefundReleased
+    ? CheckCircle2
+    : displayStatus === "ISSUED" || displayStatus === "CONFIRMED"
+      ? CheckCircle2
+      : displayStatus === "EXPIRED"
+        ? XCircle
+        : Clock;
+
+  return (
+    <div className="ue-event-detail-shell" data-screen="SC-F05-02">
+      <PageHeader
+        backHref="/my-tickets"
+        backLabel="Vé của tôi"
+        eyebrow="Thanh toán VietQR"
+        title={order.event.title}
+        description={`Loại vé: ${order.ticketType.name} · 1 vé · ${order.event.clubName}`}
+        actions={
+          <span className={`ue-status-badge ${badgeTone}`}>
+            <BadgeIcon size={14} aria-hidden="true" />
             {statusBadgeLabel}
           </span>
-        </div>
+        }
+      />
 
-        <dl className="facts-grid">
-          <div>
-            <dt>Mã đơn giữ vé</dt>
-            <dd>
-              <code>{order.id}</code>
-            </dd>
+      {returnNotice && (
+        <AlertBanner kind="warning">
+          <strong>Thông báo quay về từ cổng thanh toán:</strong> {returnNotice}
+        </AlertBanner>
+      )}
+
+      {order.hasOpenPaymentException && (
+        <AlertBanner kind="warning">
+          Đơn này đang có khoản thanh toán cần đối soát. Vui lòng giữ mã hóa đơn{" "}
+          <code>{order.invoiceCode ?? order.id}</code> khi liên hệ ban tổ chức.
+        </AlertBanner>
+      )}
+
+      <div className="ue-checkout-layout">
+        <section className="panel stack">
+          <div className="ue-ticket-tier-head">
+            <h2>Thông tin đơn giữ vé</h2>
+            {displayStatus === "HOLDING" && order.expiresAt && (
+              <span className="ue-countdown-pill" aria-live="off">
+                <Clock size={15} aria-hidden="true" />
+                Còn lại {formatCountdown(liveRemainingSeconds)}
+              </span>
+            )}
           </div>
-          <div>
-            <dt>Số tiền cố định (VND)</dt>
-            <dd>
-              <strong>{formatVnd(order.priceVnd)}</strong>
-            </dd>
-          </div>
-          {order.invoiceCode && (
+
+          <dl className="facts-grid">
             <div>
-              <dt>Mã hóa đơn SePay</dt>
+              <dt>Mã đơn giữ vé</dt>
               <dd>
-                <code>{order.invoiceCode}</code>
+                <code>{order.id}</code>
               </dd>
             </div>
-          )}
-          {order.expiresAt && (
             <div>
-              <dt>Hạn giữ gốc từ máy chủ (+07:00)</dt>
+              <dt>Số tiền cố định (VND)</dt>
               <dd>
-                <time dateTime={order.expiresAt}>
-                  {formatVietnamDateTime(order.expiresAt)}
-                </time>
-                {displayStatus === "HOLDING" && (
-                  <> · Còn lại {formatCountdown(liveRemainingSeconds)}</>
-                )}
+                <strong>{formatVnd(order.priceVnd)}</strong>
               </dd>
             </div>
+            {order.invoiceCode && (
+              <div>
+                <dt>Mã hóa đơn SePay</dt>
+                <dd>
+                  <code>{order.invoiceCode}</code>
+                </dd>
+              </div>
+            )}
+            {order.expiresAt && (
+              <div>
+                <dt>Hạn giữ gốc từ máy chủ (GMT+7)</dt>
+                <dd>
+                  <time dateTime={order.expiresAt}>
+                    {formatVietnamDateTime(order.expiresAt)}
+                  </time>
+                </dd>
+              </div>
+            )}
+          </dl>
+
+          {displayStatus === "HOLDING" && order.canCheckout && (
+            <div className="stack">
+              <p>
+                Thanh toán qua kênh{" "}
+                <strong>SePay VietQR (BANK_TRANSFER · VND)</strong> trước hạn
+                giữ máy chủ. Khi tạo lại phiên, hệ thống luôn tái sử dụng đúng
+                mã hóa đơn đã lưu.
+              </p>
+              <div className="form-actions">
+                <button
+                  type="button"
+                  onClick={() => void handlePrepareCheckout()}
+                  disabled={isPreparing}
+                >
+                  <QrCode size={16} aria-hidden="true" />
+                  {isPreparing
+                    ? "Đang ký phiên SePay…"
+                    : checkout
+                      ? "Tạo lại phiên SePay VietQR (cùng hóa đơn)"
+                      : "Mở thanh toán SePay VietQR"}
+                </button>
+                <button
+                  type="button"
+                  className="button-secondary"
+                  onClick={() => void refreshStatus()}
+                  disabled={isRefreshing}
+                >
+                  <RefreshCw size={15} aria-hidden="true" />
+                  {isRefreshing
+                    ? "Đang kiểm tra…"
+                    : "Kiểm tra trạng thái từ máy chủ"}
+                </button>
+              </div>
+            </div>
           )}
-        </dl>
 
-        {order.hasOpenPaymentException && (
-          <div className="readiness-box" role="status">
-            Đơn này đang có khoản thanh toán cần đối soát. Vui lòng giữ mã hóa
-            đơn <code>{order.invoiceCode ?? order.id}</code> khi liên hệ ban tổ
-            chức.
-          </div>
-        )}
+          {displayStatus === "PENDING_COMMIT_EVIDENCE" && (
+            <AlertBanner kind="warning">
+              Hệ thống đã lưu biên nhận thanh toán nhưng chưa xác minh được mốc
+              xác nhận trước hạn theo BR-20. Đơn đang chờ quản trị viên đối
+              soát; vé chưa được phát hành tự động và chưa ghi nhận thanh toán
+              hợp lệ.
+            </AlertBanner>
+          )}
 
-        {displayStatus === "HOLDING" && order.canCheckout && (
-          <div className="stack">
-            <p>
-              Vui lòng thanh toán qua kênh{" "}
-              <strong>SePay VietQR (BANK_TRANSFER · VND)</strong> trước hạn giữ
-              máy chủ. Nếu thử lại, hệ thống luôn tái sử dụng đúng mã hóa đơn đã
-              lưu.
-            </p>
+          {displayStatus === "CONFIRMED" && (
+            <AlertBanner kind="success">
+              {order.isRefundReleased
+                ? "Đơn đã được ghi nhận hoàn tiền ngoài hệ thống và đã giải phóng suất giữ vé."
+                : "Máy chủ đã xác nhận thanh toán hợp lệ. Vé QR sẽ hiển thị ngay khi bước phát hành hoàn tất."}
+            </AlertBanner>
+          )}
+
+          {displayStatus === "EXPIRED" && (
+            <AlertBanner kind="error">
+              Đơn giữ chỗ đã hết hạn sau 15 phút và không thể tiếp tục thanh
+              toán. Bạn có thể quay lại trang vé để đặt đơn mới nếu sự kiện còn
+              suất.
+            </AlertBanner>
+          )}
+
+          {displayStatus !== "HOLDING" && (
             <div className="form-actions">
-              <button
-                type="button"
-                onClick={() => void handlePrepareCheckout()}
-                disabled={isPreparing}
-              >
-                {isPreparing
-                  ? "Đang ký phiên SePay…"
-                  : checkout
-                    ? "Tạo lại phiên SePay VietQR (cùng hóa đơn)"
-                    : "Mở thanh toán SePay VietQR"}
-              </button>
               <button
                 type="button"
                 className="button-secondary"
                 onClick={() => void refreshStatus()}
                 disabled={isRefreshing}
               >
-                {isRefreshing ? "Đang kiểm tra…" : "Kiểm tra trạng thái từ máy chủ"}
+                <RefreshCw size={15} aria-hidden="true" />
+                {isRefreshing
+                  ? "Đang kiểm tra…"
+                  : "Kiểm tra trạng thái từ máy chủ"}
               </button>
+              <Link
+                className="button secondary"
+                href={`/events/${encodeURIComponent(order.event.id)}/tickets`}
+              >
+                <ArrowLeft size={15} aria-hidden="true" />
+                Quay lại trang vé sự kiện
+              </Link>
             </div>
-          </div>
-        )}
+          )}
 
-        {displayStatus === "PENDING_COMMIT_EVIDENCE" && (
-          <div className="lock-banner lock-banner-locked" role="status">
-            Hệ thống đã lưu biên nhận thanh toán nhưng chưa xác minh được mốc
-            xác nhận trước hạn theo BR-20. Đơn đang chờ quản trị viên đối soát;
-            vé chưa được phát hành tự động và chưa ghi nhận thanh toán hợp lệ.
-          </div>
-        )}
+          {actionError && <AlertBanner kind="error">{actionError}</AlertBanner>}
+          {actionNotice && (
+            <AlertBanner kind="success">{actionNotice}</AlertBanner>
+          )}
+        </section>
 
-        {displayStatus === "CONFIRMED" && (
-          <div className="lock-banner lock-banner-open" role="status">
-            {order.isRefundReleased
-              ? "Đơn đã được ghi nhận hoàn tiền ngoài hệ thống và đã giải phóng suất giữ vé."
-              : "Máy chủ đã xác nhận thanh toán hợp lệ. Vé QR sẽ hiển thị ngay khi bước phát hành hoàn tất."}
-          </div>
-        )}
-
-        {displayStatus === "EXPIRED" && (
-          <div className="lock-banner lock-banner-locked" role="status">
-            Đơn giữ chỗ đã hết hạn sau 15 phút và không thể tiếp tục thanh toán.
-            Bạn có thể quay lại trang vé để đặt đơn mới nếu sự kiện còn suất.
-          </div>
-        )}
-
-        {displayStatus !== "HOLDING" && (
-          <div className="form-actions">
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => void refreshStatus()}
-              disabled={isRefreshing}
+        <aside className="stack">
+          {checkout && displayStatus === "HOLDING" ? (
+            <section
+              className="ue-qr-stage"
+              aria-labelledby="sepay-qr-heading"
             >
-              {isRefreshing ? "Đang kiểm tra…" : "Kiểm tra trạng thái từ máy chủ"}
-            </button>
-            <Link href={`/events/${encodeURIComponent(order.event.id)}/tickets`}>
-              Quay lại trang vé sự kiện
-            </Link>
-          </div>
-        )}
-
-        {actionError && (
-          <p className="error-message" role="alert">
-            {actionError}
-          </p>
-        )}
-        {actionNotice && (
-          <p className="success-message" role="status">
-            {actionNotice}
-          </p>
-        )}
-      </section>
-
-      {checkout && displayStatus === "HOLDING" && (
-        <section className="panel ticket-summary" aria-labelledby="sepay-qr-heading">
-          <h2 id="sepay-qr-heading">
-            Hướng dẫn chuyển khoản SePay VietQR ({checkout.mode === "LIVE" ? "Sandbox/Live" : "Mô phỏng CI"})
-          </h2>
-          <div className="payment-qr">
-            <QrPreview
-              value={checkout.qrPayload}
-              alt={`Mã QR thanh toán SePay cho hóa đơn ${checkout.invoiceCode}`}
-            />
-            <div className="stack">
-              <p>
-                Phương thức: <strong>{checkout.paymentMethod}</strong> · Tiền tệ:{" "}
-                <strong>{checkout.currency}</strong>
-              </p>
-              <p>
-                Số tiền chính xác: <strong>{formatVnd(checkout.amountVnd)}</strong>
-              </p>
-              <p>
-                Nội dung chuyển khoản / Mã hóa đơn:{" "}
-                <code>{checkout.bankTransferNote}</code>
+              <h2 id="sepay-qr-heading">
+                Hướng dẫn chuyển khoản SePay VietQR (
+                {checkout.mode === "LIVE" ? "Sandbox/Live" : "Mô phỏng CI"})
+              </h2>
+              <QrPreview
+                value={checkout.qrPayload}
+                alt={`Mã QR thanh toán SePay cho hóa đơn ${checkout.invoiceCode}`}
+              />
+              <div className="stack" style={{ width: "100%" }}>
+                <CopyFieldRow
+                  label="Số tiền chính xác"
+                  value={formatVnd(checkout.amountVnd)}
+                  copyText={String(checkout.amountVnd)}
+                />
+                <CopyFieldRow
+                  label="Nội dung chuyển khoản / Mã hóa đơn"
+                  value={checkout.bankTransferNote}
+                  copyText={checkout.bankTransferNote}
+                  mono
+                />
+              </div>
+              <p className="muted-meta">
+                Phương thức: <strong>{checkout.paymentMethod}</strong> · Tiền
+                tệ: <strong>{checkout.currency}</strong>
               </p>
               {checkout.mode === "LIVE" && (
-                <form method="POST" action={checkout.checkoutUrl}>
+                <form
+                  method="POST"
+                  action={checkout.checkoutUrl}
+                  style={{ width: "100%" }}
+                >
                   {Object.entries(checkout.signedFields).map(([key, val]) => (
                     <input key={key} type="hidden" name={key} value={val} />
                   ))}
-                  <button type="submit">Chuyển tới cổng SePay</button>
+                  <button type="submit" className="ue-full-cta">
+                    Chuyển tới cổng SePay
+                    <ExternalLink size={15} aria-hidden="true" />
+                  </button>
                 </form>
               )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {displayStatus === "ISSUED" && order.ticket && (
-        <section className="panel ticket-summary" aria-labelledby="issued-ticket-heading">
-          <h2 id="issued-ticket-heading">Vé QR đã phát hành</h2>
-          <div className="payment-qr">
-            <QrPreview
-              value={order.ticket.qrToken}
-              alt={`Mã QR vé ${order.ticket.id}`}
-            />
-            <div className="stack">
-              <p>
-                Mã vé: <code>{order.ticket.id}</code>
+            </section>
+          ) : displayStatus === "ISSUED" && order.ticket ? (
+            <section
+              className="ue-qr-stage"
+              aria-labelledby="issued-ticket-heading"
+            >
+              <h2 id="issued-ticket-heading">Vé QR đã phát hành</h2>
+              <QrPreview
+                value={order.ticket.qrToken}
+                alt={`Mã QR vé ${order.ticket.id}`}
+              />
+              <div className="stack" style={{ width: "100%" }}>
+                <CopyFieldRow
+                  label="Mã vé"
+                  value={order.ticket.id}
+                  copyText={order.ticket.id}
+                  mono
+                />
+                <p className="muted-meta">
+                  Phát hành lúc (GMT+7):{" "}
+                  <strong>{formatVietnamDateTime(order.ticket.issuedAt)}</strong>
+                </p>
+                <p className="muted-meta">
+                  Mã QR được ký số và không chứa thông tin cá nhân của người
+                  tham dự. Xuất trình mã này tại cổng check-in.
+                </p>
+              </div>
+            </section>
+          ) : (
+            <section className="ue-info-card">
+              <h3>Hướng dẫn thanh toán an toàn</h3>
+              <ol className="ue-step-list">
+                <li>
+                  <span className="ue-step-num">1</span>
+                  <span>
+                    Bấm <strong>Mở thanh toán SePay VietQR</strong> để tạo mã
+                    QR cố định cho đúng mã hóa đơn của bạn.
+                  </span>
+                </li>
+                <li>
+                  <span className="ue-step-num">2</span>
+                  <span>
+                    Quét VietQR bằng ứng dụng ngân hàng, giữ nguyên số tiền và
+                    nội dung chuyển khoản.
+                  </span>
+                </li>
+                <li>
+                  <span className="ue-step-num">3</span>
+                  <span>
+                    Bấm <strong>Kiểm tra trạng thái từ máy chủ</strong> sau khi
+                    chuyển khoản; vé chỉ phát khi máy chủ xác nhận IPN hợp lệ.
+                  </span>
+                </li>
+              </ol>
+              <p className="muted-meta">
+                <ShieldAlert
+                  size={14}
+                  aria-hidden="true"
+                  style={{ verticalAlign: "text-bottom", marginRight: "0.3rem" }}
+                />
+                Hệ thống không tự động đánh dấu đã thanh toán chỉ từ tham số
+                trình duyệt.
               </p>
-              <p>
-                Phát hành lúc (+07:00):{" "}
-                <strong>{formatVietnamDateTime(order.ticket.issuedAt)}</strong>
-              </p>
-              <p>
-                Mã QR được ký số và không chứa thông tin cá nhân của người tham
-                dự. Xuất trình mã này tại cổng check-in.
-              </p>
-            </div>
-          </div>
-        </section>
-      )}
+            </section>
+          )}
+        </aside>
+      </div>
     </div>
   );
 }

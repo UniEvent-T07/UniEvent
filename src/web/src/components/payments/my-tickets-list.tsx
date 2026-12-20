@@ -2,6 +2,15 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import {
+  Calendar,
+  CheckCircle2,
+  MapPin,
+  QrCode,
+  ShieldAlert,
+  Ticket,
+} from "lucide-react";
+import { AlertBanner, EmptyState, ErrorState } from "../ui";
 import { ApiError, formatDateTimeGmt7, formatVnd } from "../../lib/events-api";
 import {
   ATTENDANCE_LABELS,
@@ -117,10 +126,10 @@ export default function MyTicketsList() {
 
   if (state.status === "unauthenticated") {
     return (
-      <div className="panel stack">
-        <p className="feedback error" role="alert">
+      <div className="stack">
+        <AlertBanner kind="error">
           Bạn cần đăng nhập bằng tài khoản Người tham dự để xem vé đã phát.
-        </p>
+        </AlertBanner>
         <div className="actions">
           <Link className="button" href="/login?next=/my-tickets">
             Đăng nhập
@@ -132,198 +141,182 @@ export default function MyTicketsList() {
 
   if (state.status === "forbidden") {
     return (
-      <div className="panel stack">
-        <p className="feedback error" role="alert">
-          Tài khoản hiện tại không có quyền Người tham dự để truy cập Vé của tôi.
-        </p>
-        <Link href="/me">Xem quyền hiện tại</Link>
+      <div className="stack">
+        <AlertBanner kind="error">
+          Tài khoản hiện tại không có quyền Người tham dự để truy cập Vé của
+          tôi.
+        </AlertBanner>
+        <div>
+          <Link className="button secondary" href="/me">
+            Xem quyền hiện tại
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (state.status === "error") {
     return (
-      <div className="panel stack">
-        <p className="feedback error" role="alert">
-          {state.message}
-        </p>
-        <div>
-          <button type="button" onClick={handleRetry}>
-            Thử lại
-          </button>
-        </div>
-      </div>
+      <ErrorState
+        title="Không thể tải danh sách vé"
+        message={state.message}
+        onRetry={handleRetry}
+      />
     );
   }
 
   return (
-    <div className="stack" data-screen="SC-F06-01">
+    <div className="ue-workspace-section" data-screen="SC-F06-01">
       {reportFeedback && (
-        <div
-          className={`feedback ${reportFeedback.kind}`}
-          role={reportFeedback.kind === "error" ? "alert" : "status"}
-        >
+        <AlertBanner kind={reportFeedback.kind}>
           {reportFeedback.message}
-        </div>
+        </AlertBanner>
       )}
 
       <section className="stack" aria-labelledby="issued-tickets-heading">
-        <h2 id="issued-tickets-heading">Vé đã phát ({state.tickets.length})</h2>
+        <div className="ue-section-title-row">
+          <h2 id="issued-tickets-heading" className="ue-subhead-title">
+            Vé đã phát ({state.tickets.length})
+          </h2>
+        </div>
+
         {state.tickets.length === 0 ? (
-          <div className="panel stack">
-            <p>Bạn chưa có vé nào đã được phát hành.</p>
-            <div>
+          <EmptyState
+            title="Bạn chưa có vé nào đã được phát hành"
+            description="Khám phá các sự kiện đang mở bán và đặt vé để nhận mã QR tại đây."
+            action={
               <Link className="button" href="/">
                 Xem danh sách sự kiện
               </Link>
-            </div>
-          </div>
+            }
+          />
         ) : (
-          <div className="table-region" tabIndex={0} role="region" aria-label="Danh sách vé đã phát">
-            <table>
-              <caption className="sr-only">Danh sách vé đã phát</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Sự kiện</th>
-                  <th scope="col">Loại vé</th>
-                  <th scope="col">Giá vé</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col">Tham dự</th>
-                  <th scope="col">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.tickets.map((ticket) => (
-                  <tr key={ticket.id}>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Sự kiện</span>
-                      <strong>{ticket.event.title}</strong>
-                      <div className="muted">
-                        {formatDateTimeGmt7(ticket.event.eventStart)} (GMT+7) · {ticket.event.location}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Loại vé</span>
-                      {ticket.ticketType.name}
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Giá vé</span>
-                      {formatVnd(ticket.priceVnd)}
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Trạng thái</span>
-                      <span className="badge success">Đã phát vé</span>
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Tham dự</span>
-                      {ATTENDANCE_LABELS[ticket.attendanceState]}
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Thao tác</span>
-                      <Link className="button" href={`/my-tickets/${ticket.id}`}>
-                        Mở QR vé
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="ue-pass-grid">
+            {state.tickets.map((ticket) => (
+              <article className="ue-pass-card" key={ticket.id}>
+                <div className="ue-pass-head">
+                  <h3 className="ue-pass-title">{ticket.event.title}</h3>
+                  <div className="ue-pass-badges">
+                    <span className="ue-status-badge ue-status-published">
+                      <CheckCircle2 size={13} aria-hidden="true" />
+                      Đã phát vé
+                    </span>
+                  </div>
+                </div>
+
+                <div className="ue-pass-meta">
+                  <span className="ue-ticket-tier-meta-row">
+                    <Ticket size={14} aria-hidden="true" />
+                    {ticket.ticketType.name} · {formatVnd(ticket.priceVnd)}
+                  </span>
+                  <span className="ue-ticket-tier-meta-row">
+                    <Calendar size={14} aria-hidden="true" />
+                    {formatDateTimeGmt7(ticket.event.eventStart)} (GMT+7)
+                  </span>
+                  <span className="ue-ticket-tier-meta-row">
+                    <MapPin size={14} aria-hidden="true" />
+                    {ticket.event.location}
+                  </span>
+                </div>
+
+                <div className="ue-pass-foot">
+                  <span className="ue-status-badge ue-status-draft">
+                    {ATTENDANCE_LABELS[ticket.attendanceState]}
+                  </span>
+                  <Link className="button" href={`/my-tickets/${ticket.id}`}>
+                    <QrCode size={15} aria-hidden="true" />
+                    Mở QR vé
+                  </Link>
+                </div>
+              </article>
+            ))}
           </div>
         )}
       </section>
 
       <section className="stack" aria-labelledby="pending-reservations-heading">
-        <h2 id="pending-reservations-heading">
-          Đơn chưa phát vé ({state.pendingReservations.length})
-        </h2>
+        <div className="ue-section-title-row">
+          <h2 id="pending-reservations-heading" className="ue-subhead-title">
+            Đơn chưa phát vé ({state.pendingReservations.length})
+          </h2>
+        </div>
+
         {state.pendingReservations.length === 0 ? (
-          <div className="panel">
-            <p>Không có đơn giữ chỗ đang chờ hoặc hết hạn.</p>
-          </div>
+          <EmptyState
+            title="Không có đơn giữ chỗ đang chờ hoặc hết hạn"
+            description="Mọi đơn đặt vé đã hoàn tất hoặc chưa phát sinh đơn mới."
+          />
         ) : (
-          <div className="table-region" tabIndex={0} role="region" aria-label="Danh sách đơn chưa phát vé">
-            <table>
-              <caption className="sr-only">Danh sách đơn chưa phát vé</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Hóa đơn</th>
-                  <th scope="col">Sự kiện</th>
-                  <th scope="col">Số tiền</th>
-                  <th scope="col">Trạng thái</th>
-                  <th scope="col">Hỗ trợ đối soát</th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.pendingReservations.map((order) => (
-                  <tr key={order.id}>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Hóa đơn</span>
-                      <code>{order.invoiceCode ?? order.id}</code>
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Sự kiện</span>
+          <div className="ue-order-list">
+            {state.pendingReservations.map((order) => {
+              const badgeTone = order.isRefundReleased
+                ? "ue-status-draft"
+                : order.effectiveStatus === "EXPIRED"
+                  ? "ue-status-rejected"
+                  : "ue-status-changes_requested";
+              return (
+                <article className="ue-order-row-card" key={order.id}>
+                  <div className="ue-order-row-main">
+                    <strong>
                       {order.event.title} · {order.ticketType.name}
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Số tiền</span>
+                    </strong>
+                    <span className="muted-meta">
+                      Hóa đơn: <code>{order.invoiceCode ?? order.id}</code> ·{" "}
                       {formatVnd(order.priceVnd)}
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Trạng thái</span>
-                      <span
-                        className={`badge ${
-                          order.isRefundReleased
-                            ? "neutral"
-                            : order.effectiveStatus === "EXPIRED"
-                              ? "error"
-                              : "waiting"
-                        }`}
-                      >
-                        {order.isRefundReleased
-                          ? "Đã hoàn tiền ngoài hệ thống"
-                          : RESERVATION_STATUS_LABELS[order.effectiveStatus]}
+                    </span>
+                  </div>
+
+                  <div className="ue-order-row-right">
+                    <span className={`ue-status-badge ${badgeTone}`}>
+                      {order.isRefundReleased
+                        ? "Đã hoàn tiền ngoài hệ thống"
+                        : RESERVATION_STATUS_LABELS[order.effectiveStatus]}
+                    </span>
+                    {order.isRefundReleased ? (
+                      <span className="muted-meta">
+                        Đã hoàn tiền &amp; giải phóng suất
                       </span>
-                    </td>
-                    <td>
-                      <span className="cell-label" aria-hidden="true">Hỗ trợ đối soát</span>
-                      {order.isRefundReleased ? (
-                        <span>Đã hoàn tiền &amp; giải phóng suất</span>
-                      ) : order.hasReportedPayment ? (
-                        <span className="badge neutral">Đã báo đối soát</span>
-                      ) : order.effectiveStatus === "PENDING_COMMIT_EVIDENCE" ? (
-                        <span>Chờ quản trị viên đối soát (BR-20)</span>
-                      ) : order.priceVnd > 0 &&
-                        order.effectiveStatus !== "CONFIRMED" ? (
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() => {
-                            setReportingId(order.id);
-                            setReportNote("");
-                            setReportEvidence("");
-                            setReportFeedback(null);
-                          }}
-                        >
-                          Báo đã chuyển khoản
-                        </button>
-                      ) : (
-                        <span>Đang chờ xử lý</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    ) : order.hasReportedPayment ? (
+                      <span className="ue-status-badge ue-status-draft">
+                        Đã báo đối soát
+                      </span>
+                    ) : order.effectiveStatus === "PENDING_COMMIT_EVIDENCE" ? (
+                      <span className="muted-meta">
+                        Chờ quản trị viên đối soát
+                      </span>
+                    ) : order.priceVnd > 0 &&
+                      order.effectiveStatus !== "CONFIRMED" ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setReportingId(order.id);
+                          setReportNote("");
+                          setReportEvidence("");
+                          setReportFeedback(null);
+                        }}
+                      >
+                        <ShieldAlert size={15} aria-hidden="true" />
+                        Báo đã chuyển khoản
+                      </button>
+                    ) : (
+                      <span className="muted-meta">Đang chờ xử lý</span>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
 
       {reportingId && (
-        <form className="panel stack" onSubmit={handleReportSubmit}>
+        <form className="ue-confirm-surface" onSubmit={handleReportSubmit}>
           <h3>Báo cáo đã thanh toán nhưng chưa nhận vé</h3>
-          <p className="feedback info" role="status">
-            Báo cáo này chỉ lưu hồ sơ chờ quản trị viên đối soát với SePay, không tự động phát vé.
-          </p>
+          <AlertBanner kind="info">
+            Báo cáo này chỉ lưu hồ sơ chờ quản trị viên đối soát với SePay,
+            không tự động phát vé.
+          </AlertBanner>
           <label className="stack">
             <span>Mã tham chiếu chuyển khoản hoặc ảnh biên lai</span>
             <input

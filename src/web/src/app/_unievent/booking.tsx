@@ -5,12 +5,33 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  FlaskConical,
+  MapPin,
+  QrCode,
+  RefreshCw,
+  Ticket as TicketIcon,
+  XCircle,
+} from "lucide-react";
+import {
+  AlertBanner,
+  EmptyState,
+  PageHeader,
+} from "../../components/ui";
 import { formatDate, formatMoney, formatTimestamp, hasRole } from "./fixtures";
 import type { Event, Fixtures, Session } from "./fixtures";
 import { issue, orderLabel, remainingTickets, reservationStatus, reserve } from "./sales-fixtures";
 import type { Reservation, Ticket } from "./sales-fixtures";
-import { Feedback, useUniEvent } from "./shell";
-import { Confirm, DataTable, Forbidden, StateError } from "./ui";
+import { useUniEvent } from "./shell";
+import { Confirm, Forbidden, StateError } from "./ui";
 
 export const myTicketsPath = "/workspace/my-tickets";
 const orderPath = "/workspace/orders/";
@@ -28,11 +49,79 @@ export function SampleQr({ value, alt }: { value: string; alt: string }) {
   const qr = qrcode(0, "M");
   qr.addData(value);
   qr.make();
-  return <Image className="sample-qr" src={qr.createDataURL(6, 24)} alt={alt} width={220} height={220} unoptimized />;
+  return (
+    <div className="ue-qr-frame">
+      <Image
+        className="sample-qr"
+        src={qr.createDataURL(6, 24)}
+        alt={alt}
+        width={220}
+        height={220}
+        unoptimized
+      />
+    </div>
+  );
 }
 
-export function EventTickets({ event, fixtures, initialTicket }: {
-  event: Event; fixtures: Fixtures; initialTicket?: string;
+function CopySnippetRow({
+  label,
+  value,
+  copyText,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  copyText: string;
+  mono?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard?.writeText(copyText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div className="ue-copy-row">
+      <div className="ue-copy-meta">
+        <span className="ue-copy-label">{label}</span>
+        <span className={`ue-copy-value ${mono ? "mono" : ""}`}>{value}</span>
+      </div>
+      <button
+        type="button"
+        className="secondary ue-copy-btn"
+        onClick={() => void handleCopy()}
+        aria-label={`Sao chép ${label.toLowerCase()}`}
+      >
+        {copied ? (
+          <>
+            <Check size={14} aria-hidden="true" />
+            Đã chép
+          </>
+        ) : (
+          <>
+            <Copy size={14} aria-hidden="true" />
+            Sao chép
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
+export function EventTickets({
+  event,
+  fixtures,
+  initialTicket,
+}: {
+  event: Event;
+  fixtures: Fixtures;
+  initialTicket?: string;
 }) {
   const { auth, update } = useUniEvent();
   const router = useRouter();
@@ -41,15 +130,23 @@ export function EventTickets({ event, fixtures, initialTicket }: {
   const [error, setError] = useState("");
   const request = useRef<string | null>(null);
   const pending = useRef(false);
-  const attendee = auth.state === "ready" && hasRole(auth.session, "ATTENDEE") ? auth.session : null;
+  const attendee =
+    auth.state === "ready" && hasRole(auth.session, "ATTENDEE")
+      ? auth.session
+      : null;
   const ticket = event.tickets.find((item) => item.id === selected);
-  function sold(type: Event["tickets"][number]) {
+
+  function remaining(type: Event["tickets"][number]) {
     return remainingTickets(fixtures.sales, type, now);
   }
   function status(type: Event["tickets"][number]) {
-    if (Date.parse(type.salesStart) > now) return "Sắp mở bán";
-    if (Date.parse(type.salesEnd) <= now) return "Đã đóng bán";
-    return sold(type) ? "Đang mở bán" : "Hết vé";
+    if (Date.parse(type.salesStart) > now)
+      return { label: "Sắp mở bán", tone: "ue-status-submitted" };
+    if (Date.parse(type.salesEnd) <= now)
+      return { label: "Đã đóng bán", tone: "ue-status-draft" };
+    return remaining(type)
+      ? { label: "Đang mở bán", tone: "ue-status-published" }
+      : { label: "Hết vé", tone: "ue-status-rejected" };
   }
 
   function book() {
@@ -58,70 +155,217 @@ export function EventTickets({ event, fixtures, initialTicket }: {
     const requestId = request.current ?? crypto.randomUUID();
     request.current = requestId;
     let destination = "";
-    const error = update(null, event.title, (data) => {
+    const err = update(null, event.title, (data) => {
       const order = reserve(data, attendee.id, event.id, ticket.id, requestId);
-      const issued = data.sales.tickets.find((item) => item.reservationId === order.id);
-      destination = issued ? myTicketsPath + "/" + issued.id : orderPath + order.id;
+      const issued = data.sales.tickets.find(
+        (item) => item.reservationId === order.id,
+      );
+      destination = issued
+        ? myTicketsPath + "/" + issued.id
+        : orderPath + order.id;
     });
-    if (error) {
-      setError(error);
+    if (err) {
+      setError(err);
       pending.current = false;
       return;
     }
     router.push(destination);
   }
 
-  return <section className="stack" data-screen="SC-F05-01">
-    <h2>Loại vé</h2>
-    {event.tickets.length === 0 && <Feedback>Chưa có loại vé để hiển thị.</Feedback>}
-    <div className="ticket-grid">{event.tickets.map((type) => {
-      const state = status(type);
-      const next = "/events/" + event.id + "?ticket=" + encodeURIComponent(type.id);
-      return <article className="panel stack" key={type.id}>
-        <div className="list-heading"><h3>{type.name}</h3><span className="badge neutral">{state}</span></div>
-        <strong>{formatMoney(type.price)}</strong>
-        <p>Còn {sold(type)} vé · Giới hạn {type.limit} vé mỗi tài khoản</p>
-        <p>{formatDate(type.salesStart)} – {formatDate(type.salesEnd)} (GMT+7)</p>
-        {state === "Đang mở bán" && <div>{attendee ?
-          <button onClick={() => { request.current = null; setError(""); setSelected(type.id); }}>Chọn vé {type.name}</button> :
-          auth.state === "ready" ? <p>Cần quyền Người tham dự để giữ vé.</p> :
-          <Link className="button" href={"/login?" + new URLSearchParams({ next })}>Đăng nhập để giữ vé</Link>}</div>}
-      </article>;
-    })}</div>
-    {ticket && attendee && <Confirm title="Xác nhận giữ một vé" label={ticket.price === 0 ? "Nhận vé miễn phí" : "Giữ vé và mở VietQR"}
-      onConfirm={book} onClose={() => { setSelected(""); setError(""); }}>
-      <p>{event.title} · {ticket.name} · 1 vé</p><p>{formatMoney(ticket.price)}</p>
-      {ticket.price > 0 && <p>Đơn trả phí giữ suất 15 phút kể từ khi tạo.</p>}
-      <StateError message={error} />
-    </Confirm>}
-  </section>;
+  return (
+    <section
+      id="event-tickets"
+      className="ue-ticket-section"
+      data-screen="SC-F05-01"
+      aria-labelledby="fixture-tickets-heading"
+    >
+      <div className="ue-section-heading-group">
+        <h2 id="fixture-tickets-heading" className="ue-section-title">
+          Loại vé
+        </h2>
+        <p className="ue-section-subtitle">
+          Chọn loại vé đang mở bán để giữ suất hoặc nhận vé miễn phí ngay.
+        </p>
+      </div>
+
+      {event.tickets.length === 0 ? (
+        <EmptyState
+          title="Chưa có loại vé để hiển thị"
+          description="Ban tổ chức chưa cấu hình loại vé cho sự kiện này."
+        />
+      ) : (
+        <ul className="ue-ticket-tier-grid">
+          {event.tickets.map((type) => {
+            const state = status(type);
+            const left = remaining(type);
+            const pct =
+              type.quantity > 0
+                ? Math.min(100, Math.round((left / type.quantity) * 100))
+                : 0;
+            const next =
+              "/events/" + event.id + "?ticket=" + encodeURIComponent(type.id);
+            return (
+              <li
+                className={`ue-ticket-tier-card ${selected === type.id ? "is-selected" : ""}`}
+                key={type.id}
+              >
+                <div className="ue-ticket-tier-head">
+                  <h3 className="ue-ticket-tier-name">{type.name}</h3>
+                  <span className={`ue-status-badge ${state.tone}`}>
+                    {state.label}
+                  </span>
+                </div>
+                <div
+                  className={`ue-ticket-tier-price ${type.price === 0 ? "is-free" : ""}`}
+                >
+                  {formatMoney(type.price)}
+                </div>
+
+                <div className="ue-availability-bar">
+                  <div className="ue-availability-labels">
+                    <span>Còn lại</span>
+                    <span>
+                      {left} / {type.quantity} vé
+                    </span>
+                  </div>
+                  <div className="ue-availability-track" aria-hidden="true">
+                    <div
+                      className="ue-availability-fill"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="ue-ticket-tier-meta">
+                  <span className="ue-ticket-tier-meta-row">
+                    <TicketIcon size={14} aria-hidden="true" />
+                    Giới hạn {type.limit} vé mỗi tài khoản
+                  </span>
+                  <span className="ue-ticket-tier-meta-row">
+                    <Clock size={14} aria-hidden="true" />
+                    {formatDate(type.salesStart)} – {formatDate(type.salesEnd)}{" "}
+                    (GMT+7)
+                  </span>
+                </div>
+
+                {state.label === "Đang mở bán" && (
+                  <div className="ue-ticket-tier-foot">
+                    {attendee ? (
+                      <button
+                        type="button"
+                        className="ue-full-cta"
+                        onClick={() => {
+                          request.current = null;
+                          setError("");
+                          setSelected(type.id);
+                        }}
+                      >
+                        Chọn vé {type.name}
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </button>
+                    ) : auth.state === "ready" ? (
+                      <AlertBanner kind="info">
+                        Cần quyền Người tham dự để giữ vé.
+                      </AlertBanner>
+                    ) : (
+                      <Link
+                        className="button ue-full-cta"
+                        href={"/login?" + new URLSearchParams({ next })}
+                      >
+                        Đăng nhập để giữ vé
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {ticket && attendee && (
+        <Confirm
+          title="Xác nhận giữ một vé"
+          label={
+            ticket.price === 0 ? "Nhận vé miễn phí" : "Giữ vé và mở VietQR"
+          }
+          onConfirm={book}
+          onClose={() => {
+            setSelected("");
+            setError("");
+          }}
+        >
+          <p>
+            <strong>{event.title}</strong> · {ticket.name} · 1 vé
+          </p>
+          <p>
+            Tổng thanh toán: <strong>{formatMoney(ticket.price)}</strong>
+          </p>
+          {ticket.price > 0 && (
+            <p className="muted-meta">
+              Đơn trả phí giữ suất 15 phút kể từ khi tạo.
+            </p>
+          )}
+          <StateError message={error} />
+        </Confirm>
+      )}
+    </section>
+  );
 }
 
-export function Checkout({ fixtures, session, orderId }: { fixtures: Fixtures; session: Session; orderId: string }) {
+export function Checkout({
+  fixtures,
+  session,
+  orderId,
+}: {
+  fixtures: Fixtures;
+  session: Session;
+  orderId: string;
+}) {
   const { update } = useUniEvent();
   const now = useClock();
   const [error, setError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const [message, setMessage] = useState("");
-  const order = fixtures.sales.reservations.find((item) => item.id === orderId && item.attendeeId === session.id);
+  const order = fixtures.sales.reservations.find(
+    (item) => item.id === orderId && item.attendeeId === session.id,
+  );
   if (!order) return <Forbidden />;
   const status = reservationStatus(order, now);
   const event = fixtures.events.find((item) => item.id === order.eventId);
-  const ticket = fixtures.sales.tickets.find((item) => item.reservationId === order.id);
-  const exceptions = fixtures.sales.exceptions.filter((item) => item.reservationId === order.id && !item.resolution);
-  const seconds = Math.max(0, Math.ceil((Date.parse(order.expiresAt) - now) / 1000));
-  const countdown = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  const ticketType = event?.tickets.find((t) => t.id === order.ticketTypeId);
+  const ticket = fixtures.sales.tickets.find(
+    (item) => item.reservationId === order.id,
+  );
+  const exceptions = fixtures.sales.exceptions.filter(
+    (item) => item.reservationId === order.id && !item.resolution,
+  );
+  const seconds = Math.max(
+    0,
+    Math.ceil((Date.parse(order.expiresAt) - now) / 1000),
+  );
+  const countdown =
+    Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 
   function simulate(action: "confirm" | "expire" | "issue") {
     const result = update(null, orderId, (data) => {
-      const current = data.sales.reservations.find((item) => item.id === orderId && item.attendeeId === session.id);
+      const current = data.sales.reservations.find(
+        (item) => item.id === orderId && item.attendeeId === session.id,
+      );
       if (!current) throw new Error("Đơn không khả dụng.");
       if (action === "issue") {
         issue(data.sales, current);
-        const exception = data.sales.exceptions.find((item) => item.reservationId === current.id && item.kind === "ISSUANCE_FAILURE" && !item.resolution);
+        const exception = data.sales.exceptions.find(
+          (item) =>
+            item.reservationId === current.id &&
+            item.kind === "ISSUANCE_FAILURE" &&
+            !item.resolution,
+        );
         if (exception) exception.resolution = "Đã phát vé mẫu.";
       } else {
-        if (reservationStatus(current) !== "HOLDING") throw new Error("Đơn đã đổi trạng thái.");
+        if (reservationStatus(current) !== "HOLDING")
+          throw new Error("Đơn đã đổi trạng thái.");
         current.status = action === "confirm" ? "CONFIRMED" : "EXPIRED";
         if (action === "confirm") current.confirmedAt = new Date().toISOString();
       }
@@ -130,57 +374,246 @@ export function Checkout({ fixtures, session, orderId }: { fixtures: Fixtures; s
     setMessage("");
   }
 
-  return <section className="stack" data-screen="SC-F05-02">
-    <Link className="back-link" href={myTicketsPath}>← Vé của tôi</Link>
-    <div className="list-heading"><div><p className="scope-label">Người tham dự</p><h1>Thanh toán VietQR</h1></div>
-      {!unavailable && <span className={"badge " + (status === "ISSUED" ? "success" : status === "EXPIRED" ? "error" : "waiting")}>{orderLabel(order, now)}</span>}</div>
-    <section className="panel stack">
-      <h2>{event?.title ?? "Đơn đặt vé"}</h2>
-      <dl className="facts settlement">
-        <div><dt>Mã hóa đơn</dt><dd>{order.invoice}</dd></div>
-        <div><dt>Số tiền đã lưu</dt><dd>{formatMoney(order.amount)}</dd></div>
-        {order.amount > 0 && <div><dt>Hạn giữ gốc (GMT+7)</dt><dd><time dateTime={order.expiresAt}>{formatTimestamp(order.expiresAt)}</time>
-          {status === "HOLDING" && !unavailable && " · " + countdown}</dd></div>}
-      </dl>
-      {unavailable ? <Feedback kind="error">Chưa đọc được trạng thái của hóa đơn {order.invoice}. Hãy kiểm tra lại trước khi thao tác.</Feedback> :
-        status === "HOLDING" ? <div className="payment-qr">
-          <SampleQr value={"UNIEVENT-DEMO:" + order.invoice + ":" + order.amount} alt="Mã QR checkout mẫu, không dùng để chuyển khoản" />
-          <div className="stack">
-            <h3>SePay VietQR · Chuyển khoản VND</h3>
-            <p>Mã minh họa, không dùng để chuyển khoản. Khi quay về, kiểm tra trạng thái theo đúng mã hóa đơn này.</p>
+  const badgeTone = order.released
+    ? "ue-status-draft"
+    : status === "ISSUED"
+      ? "ue-status-published"
+      : status === "EXPIRED"
+        ? "ue-status-rejected"
+        : "ue-status-changes_requested";
+  const BadgeIcon =
+    status === "ISSUED" || order.released
+      ? CheckCircle2
+      : status === "EXPIRED"
+        ? XCircle
+        : Clock;
+
+  return (
+    <section className="ue-workspace-section" data-screen="SC-F05-02">
+      <PageHeader
+        backHref={myTicketsPath}
+        backLabel="Vé của tôi"
+        eyebrow="Người tham dự · Dữ liệu mẫu"
+        title="Thanh toán VietQR"
+        description={`${event?.title ?? "Đơn đặt vé"}${ticketType ? ` · ${ticketType.name}` : ""}`}
+        actions={
+          !unavailable ? (
+            <span className={`ue-status-badge ${badgeTone}`}>
+              <BadgeIcon size={14} aria-hidden="true" />
+              {orderLabel(order, now)}
+            </span>
+          ) : undefined
+        }
+      />
+
+      {!unavailable && exceptions.length > 0 && (
+        <AlertBanner kind="warning">
+          Đơn có khoản cần đối soát. Hãy giữ mã hóa đơn{" "}
+          <code>{order.invoice}</code> khi liên hệ hỗ trợ.
+        </AlertBanner>
+      )}
+
+      <div className="ue-checkout-layout">
+        <section className="panel stack">
+          <div className="ue-ticket-tier-head">
+            <h2>{event?.title ?? "Đơn đặt vé"}</h2>
+            {order.amount > 0 && status === "HOLDING" && !unavailable && (
+              <span className="ue-countdown-pill">
+                <Clock size={15} aria-hidden="true" />
+                Còn lại {countdown}
+              </span>
+            )}
           </div>
-        </div> : order.released ? <Feedback>Đã ghi nhận khoản hoàn ngoài hệ thống.</Feedback> :
-        status === "CONFIRMED" ? <Feedback>Đã xác nhận thanh toán. Vé sẽ hiện trong Vé của tôi sau khi phát hành.</Feedback> :
-        status === "EXPIRED" ? <Feedback>Hạn giữ đã qua. Có thể quay lại sự kiện để tạo đơn mới nếu còn vé.</Feedback> :
-        ticket && <div><Link className="button" href={myTicketsPath + "/" + ticket.id}>Mở vé đã phát</Link></div>}
-      {!unavailable && exceptions.length > 0 && <Feedback>Đơn có khoản cần đối soát. Hãy giữ mã hóa đơn khi liên hệ hỗ trợ.</Feedback>}
-      <div className="actions">
-        <button className="secondary" onClick={() => { setUnavailable(false); setMessage("Đã đọc lại trạng thái mẫu của " + order.invoice + "."); }}>
-          {unavailable ? "Thử lại" : "Kiểm tra trạng thái"}
-        </button>
-        {event && status === "EXPIRED" && <Link href={"/events/" + event.id}>Về sự kiện</Link>}
+
+          <dl className="facts settlement">
+            <div>
+              <dt>Mã hóa đơn</dt>
+              <dd>
+                <code>{order.invoice}</code>
+              </dd>
+            </div>
+            <div>
+              <dt>Số tiền đã lưu</dt>
+              <dd>
+                <strong>{formatMoney(order.amount)}</strong>
+              </dd>
+            </div>
+            {order.amount > 0 && (
+              <div>
+                <dt>Hạn giữ gốc (GMT+7)</dt>
+                <dd>
+                  <time dateTime={order.expiresAt}>
+                    {formatTimestamp(order.expiresAt)}
+                  </time>
+                </dd>
+              </div>
+            )}
+          </dl>
+
+          {unavailable ? (
+            <AlertBanner kind="error">
+              Chưa đọc được trạng thái của hóa đơn {order.invoice}. Hãy kiểm tra
+              lại trước khi thao tác.
+            </AlertBanner>
+          ) : order.released ? (
+            <AlertBanner kind="info">
+              Đã ghi nhận khoản hoàn ngoài hệ thống.
+            </AlertBanner>
+          ) : status === "CONFIRMED" ? (
+            <AlertBanner kind="success">
+              Đã xác nhận thanh toán mẫu. Vé sẽ hiện trong Vé của tôi sau khi
+              phát hành.
+            </AlertBanner>
+          ) : status === "EXPIRED" ? (
+            <AlertBanner kind="error">
+              Hạn giữ đã qua. Có thể quay lại sự kiện để tạo đơn mới nếu còn vé.
+            </AlertBanner>
+          ) : status === "ISSUED" && ticket ? (
+            <div>
+              <Link className="button" href={myTicketsPath + "/" + ticket.id}>
+                <QrCode size={16} aria-hidden="true" />
+                Mở vé đã phát
+              </Link>
+            </div>
+          ) : (
+            <ol className="ue-step-list">
+              <li>
+                <span className="ue-step-num">1</span>
+                <span>
+                  Quét mã VietQR minh họa bên cạnh (chế độ dữ liệu mẫu, không
+                  dùng chuyển khoản thật).
+                </span>
+              </li>
+              <li>
+                <span className="ue-step-num">2</span>
+                <span>
+                  Giữ đúng mã hóa đơn <code>{order.invoice}</code> và kiểm tra
+                  trạng thái sau khi hoàn tất.
+                </span>
+              </li>
+            </ol>
+          )}
+
+          <div className="actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setUnavailable(false);
+                setMessage(
+                  "Đã đọc lại trạng thái mẫu của " + order.invoice + ".",
+                );
+              }}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              {unavailable ? "Thử lại" : "Kiểm tra trạng thái"}
+            </button>
+            {event && status === "EXPIRED" && (
+              <Link className="button secondary" href={"/events/" + event.id}>
+                <ArrowLeft size={15} aria-hidden="true" />
+                Về sự kiện
+              </Link>
+            )}
+          </div>
+          <StateError message={error} />
+          {message && <AlertBanner kind="success">{message}</AlertBanner>}
+        </section>
+
+        {!unavailable && status === "HOLDING" && (
+          <aside className="ue-qr-stage" aria-label="Mã QR thanh toán mẫu">
+            <span className="ue-mode-pill">
+              <FlaskConical size={13} aria-hidden="true" />
+              VietQR minh họa · Dữ liệu mẫu
+            </span>
+            <SampleQr
+              value={"UNIEVENT-DEMO:" + order.invoice + ":" + order.amount}
+              alt="Mã QR checkout mẫu, không dùng để chuyển khoản"
+            />
+            <div className="stack" style={{ width: "100%" }}>
+              <CopySnippetRow
+                label="Số tiền chuyển khoản"
+                value={formatMoney(order.amount)}
+                copyText={String(order.amount)}
+              />
+              <CopySnippetRow
+                label="Nội dung chuyển khoản"
+                value={order.invoice}
+                copyText={order.invoice}
+                mono
+              />
+            </div>
+            <p className="muted-meta">
+              SePay VietQR · Chuyển khoản VND (mã minh họa, không dùng chuyển
+              khoản thật).
+            </p>
+          </aside>
+        )}
       </div>
-      <StateError message={error} />
-      {message && <Feedback kind="success">{message}</Feedback>}
+
+      <details className="panel demo-tools">
+        <summary>Điều khiển dữ liệu mẫu</summary>
+        <div className="actions">
+          {status === "HOLDING" && (
+            <>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => simulate("confirm")}
+              >
+                Mô phỏng xác nhận thanh toán
+              </button>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => simulate("expire")}
+              >
+                Mô phỏng hết hạn
+              </button>
+            </>
+          )}
+          {status === "CONFIRMED" &&
+            !order.released &&
+            !exceptions.some((item) => item.kind === "ISSUANCE_FAILURE") && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => simulate("issue")}
+              >
+                Mô phỏng phát vé
+              </button>
+            )}
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              setUnavailable(true);
+              setMessage("");
+            }}
+          >
+            Mô phỏng lỗi đọc trạng thái
+          </button>
+        </div>
+      </details>
     </section>
-    <details className="panel demo-tools"><summary>Điều khiển dữ liệu mẫu</summary>
-      <div className="actions">
-        {status === "HOLDING" && <>
-          <button className="secondary" onClick={() => simulate("confirm")}>Mô phỏng xác nhận thanh toán</button>
-          <button className="secondary" onClick={() => simulate("expire")}>Mô phỏng hết hạn</button>
-        </>}
-        {status === "CONFIRMED" && !order.released && !exceptions.some((item) => item.kind === "ISSUANCE_FAILURE") &&
-          <button className="secondary" onClick={() => simulate("issue")}>Mô phỏng phát vé</button>}
-        <button className="secondary" onClick={() => { setUnavailable(true); setMessage(""); }}>Mô phỏng lỗi đọc trạng thái</button>
-      </div>
-    </details>
-  </section>;
+  );
 }
 
-export function MyTickets({ fixtures, session, ticketId }: { fixtures: Fixtures; session: Session; ticketId?: string }) {
+export function MyTickets({
+  fixtures,
+  session,
+  ticketId,
+}: {
+  fixtures: Fixtures;
+  session: Session;
+  ticketId?: string;
+}) {
   const now = useClock();
-  const orders = fixtures.sales.reservations.filter((order) => order.attendeeId === session.id);
-  const owned = fixtures.sales.tickets.filter((ticket) => orders.some((order) => order.id === ticket.reservationId));
+  const orders = fixtures.sales.reservations.filter(
+    (order) => order.attendeeId === session.id,
+  );
+  const owned = fixtures.sales.tickets.filter((ticket) =>
+    orders.some((order) => order.id === ticket.reservationId),
+  );
   function eventFor(order: Reservation) {
     return fixtures.events.find((event) => event.id === order.eventId);
   }
@@ -188,42 +621,257 @@ export function MyTickets({ fixtures, session, ticketId }: { fixtures: Fixtures;
     const ticket = owned.find((item) => item.id === ticketId);
     const order = orders.find((item) => item.id === ticket?.reservationId);
     if (!ticket || !order) return <Forbidden />;
-    return <TicketDetail ticket={ticket} order={order} event={eventFor(order)} />;
+    return (
+      <TicketDetail
+        ticket={ticket}
+        order={order}
+        event={eventFor(order)}
+        clubName={
+          fixtures.organisations.find(
+            (org) => org.id === eventFor(order)?.clubId,
+          )?.name
+        }
+      />
+    );
   }
   const pending = orders.filter((order) => order.status !== "ISSUED");
-  return <section className="stack" data-screen="SC-F06-01">
-    <div><p className="scope-label">Người tham dự</p><h1>Vé của tôi</h1></div>
-    <h2>Vé đã phát</h2>
-    {owned.length ? <DataTable caption="Vé đã phát" headings={["Sự kiện", "Loại vé", "Trạng thái"]} rows={owned.map((ticket) => {
-      const order = orders.find((item) => item.id === ticket.reservationId)!;
-      const event = eventFor(order);
-      return [<Link key={ticket.id} href={myTicketsPath + "/" + ticket.id}>{event?.title ?? ticket.id}</Link>,
-        event?.tickets.find((type) => type.id === order.ticketTypeId)?.name ?? "—", "Đã phát vé"];
-    })} /> : <Feedback>Bạn chưa có vé đã phát. <Link href="/">Xem sự kiện</Link></Feedback>}
-    <h2>Đơn đang xử lý và đã hết hạn</h2>
-    <DataTable caption="Đơn chưa phát vé" headings={["Hóa đơn", "Sự kiện", "Trạng thái"]} rows={pending.map((order) => [
-      <Link key={order.id} href={orderPath + order.id}>{order.invoice}</Link>, eventFor(order)?.title,
-      <span key="status" className={"badge " + (reservationStatus(order, now) === "EXPIRED" ? "error" : "waiting")}>{orderLabel(order, now)}</span>,
-    ])} />
-  </section>;
+  return (
+    <section className="ue-workspace-section" data-screen="SC-F06-01">
+      <PageHeader
+        eyebrow="Người tham dự"
+        title="Vé của tôi"
+        description="Xem vé QR đã phát hành và trạng thái các đơn giữ chỗ của bạn."
+      />
+
+      <section className="stack" aria-labelledby="fixture-issued-heading">
+        <div className="ue-section-title-row">
+          <h2 id="fixture-issued-heading" className="ue-subhead-title">
+            Vé đã phát
+          </h2>
+          <span className="ue-count-pill">{owned.length} vé</span>
+        </div>
+
+        {owned.length ? (
+          <div className="ue-pass-grid">
+            {owned.map((ticket) => {
+              const order = orders.find(
+                (item) => item.id === ticket.reservationId,
+              )!;
+              const event = eventFor(order);
+              const typeName =
+                event?.tickets.find((type) => type.id === order.ticketTypeId)
+                  ?.name ?? "—";
+              return (
+                <article className="ue-pass-card" key={ticket.id}>
+                  <div className="ue-pass-head">
+                    <h3 className="ue-pass-title">
+                      {event?.title ?? ticket.id}
+                    </h3>
+                    <span className="ue-status-badge ue-status-published">
+                      <CheckCircle2 size={13} aria-hidden="true" />
+                      Đã phát vé
+                    </span>
+                  </div>
+                  <div className="ue-pass-meta">
+                    <span className="ue-ticket-tier-meta-row">
+                      <TicketIcon size={14} aria-hidden="true" />
+                      {typeName.toLowerCase() ===
+                      formatMoney(order.amount).toLowerCase()
+                        ? typeName
+                        : `${typeName} · ${formatMoney(order.amount)}`}
+                    </span>
+                    {event && (
+                      <>
+                        <span className="ue-ticket-tier-meta-row">
+                          <Calendar size={14} aria-hidden="true" />
+                          {formatDate(event.start)} (GMT+7)
+                        </span>
+                        <span className="ue-ticket-tier-meta-row">
+                          <MapPin size={14} aria-hidden="true" />
+                          {event.location}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <div className="ue-pass-foot">
+                    <code className="mono">{ticket.qr}</code>
+                    <Link
+                      className="button"
+                      href={myTicketsPath + "/" + ticket.id}
+                    >
+                      <QrCode size={15} aria-hidden="true" />
+                      Mở QR vé
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <EmptyState
+            title="Bạn chưa có vé đã phát"
+            description="Khám phá danh mục sự kiện để đặt vé miễn phí hoặc thanh toán qua VietQR."
+            action={
+              <Link className="button" href="/">
+                Xem sự kiện
+              </Link>
+            }
+          />
+        )}
+      </section>
+
+      <section className="stack" aria-labelledby="fixture-pending-heading">
+        <div className="ue-section-title-row">
+          <h2 id="fixture-pending-heading" className="ue-subhead-title">
+            Đơn đang xử lý và đã hết hạn
+          </h2>
+          <span className="ue-count-pill">{pending.length} đơn</span>
+        </div>
+
+        {pending.length === 0 ? (
+          <EmptyState
+            title="Không có đơn đang chờ"
+            description="Tất cả đơn giữ chỗ của bạn đã hoàn tất."
+          />
+        ) : (
+          <div className="ue-order-list">
+            {pending.map((order) => {
+              const st = reservationStatus(order, now);
+              const tone = order.released
+                ? "ue-status-draft"
+                : st === "EXPIRED"
+                  ? "ue-status-rejected"
+                  : "ue-status-changes_requested";
+              return (
+                <article className="ue-order-row-card" key={order.id}>
+                  <div className="ue-order-row-main">
+                    <strong>{eventFor(order)?.title ?? "Đơn đặt vé"}</strong>
+                    <span className="muted-meta">
+                      Mã hóa đơn: <code>{order.invoice}</code> ·{" "}
+                      {formatMoney(order.amount)}
+                    </span>
+                  </div>
+                  <div className="ue-order-row-right">
+                    <span className={`ue-status-badge ${tone}`}>
+                      {orderLabel(order, now)}
+                    </span>
+                    <Link
+                      className="button secondary"
+                      href={orderPath + order.id}
+                    >
+                      Xem đơn
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </section>
+  );
 }
 
-function TicketDetail({ ticket, order, event }: { ticket: Ticket; order: Reservation; event?: Event }) {
-  return <section className="stack" data-screen="SC-F06-01">
-    <Link className="back-link" href={myTicketsPath}>← Vé của tôi</Link>
-    <h1>{event?.title ?? "Chi tiết vé"}</h1>
-    <div className="panel payment-qr">
-      <SampleQr value={ticket.qr} alt="QR vé đã phát" />
-      <div className="stack">
-        <span className="badge success">Đã phát vé</span>
-        <dl className="facts">
-          <div><dt>Loại vé</dt><dd>{event?.tickets.find((type) => type.id === order.ticketTypeId)?.name ?? "—"}</dd></div>
-          {event && <><div><dt>Thời gian</dt><dd>{formatDate(event.start)} (GMT+7)</dd></div>
-            <div><dt>Địa điểm</dt><dd>{event.location}</dd></div></>}
-          <div><dt>Mã quét mẫu</dt><dd><code>{ticket.qr}</code></dd></div>
-        </dl>
-        <p>Xuất trình QR khi đến cổng. Mã này dùng cho lượt quét dữ liệu mẫu.</p>
-      </div>
-    </div>
-  </section>;
+function TicketDetail({
+  ticket,
+  order,
+  event,
+  clubName,
+}: {
+  ticket: Ticket;
+  order: Reservation;
+  event?: Event;
+  clubName?: string;
+}) {
+  const typeName =
+    event?.tickets.find((type) => type.id === order.ticketTypeId)?.name ?? "—";
+  return (
+    <section className="ue-workspace-section" data-screen="SC-F06-01">
+      <PageHeader
+        backHref={myTicketsPath}
+        backLabel="Vé của tôi"
+        eyebrow="Vé điện tử · Dữ liệu mẫu"
+        title={event?.title ?? "Chi tiết vé"}
+        actions={
+          <span className="ue-status-badge ue-status-published">
+            <CheckCircle2 size={14} aria-hidden="true" />
+            Đã phát vé
+          </span>
+        }
+      />
+
+      <article className="ue-pass-detail-card">
+        <div className="ue-pass-qr-col">
+          <SampleQr value={ticket.qr} alt="QR vé đã phát" />
+          <div style={{ width: "100%" }}>
+            <CopySnippetRow
+              label="Mã quét mẫu"
+              value={ticket.qr}
+              copyText={ticket.qr}
+              mono
+            />
+          </div>
+          <p className="muted-meta">
+            Xuất trình QR khi đến cổng. Mã này dùng cho lượt quét dữ liệu mẫu.
+          </p>
+        </div>
+
+        <div className="ue-pass-info-col">
+          <h2>Thông tin vé</h2>
+          <dl className="ue-info-list">
+            <div className="ue-info-item">
+              <span className="ue-info-icon" aria-hidden="true">
+                <TicketIcon size={18} />
+              </span>
+              <div>
+                <dt>Loại vé &amp; Giá chốt</dt>
+                <dd>
+                  {typeName.toLowerCase() ===
+                  formatMoney(order.amount).toLowerCase()
+                    ? typeName
+                    : `${typeName} · ${formatMoney(order.amount)}`}
+                </dd>
+              </div>
+            </div>
+            {event && (
+              <>
+                <div className="ue-info-item">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <Calendar size={18} />
+                  </span>
+                  <div>
+                    <dt>Thời gian (GMT+7)</dt>
+                    <dd>
+                      {formatDate(event.start)} – {formatDate(event.end)}
+                    </dd>
+                  </div>
+                </div>
+                <div className="ue-info-item">
+                  <span className="ue-info-icon" aria-hidden="true">
+                    <MapPin size={18} />
+                  </span>
+                  <div>
+                    <dt>Địa điểm</dt>
+                    <dd>{event.location}</dd>
+                  </div>
+                </div>
+              </>
+            )}
+            {clubName && (
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Building2 size={18} />
+                </span>
+                <div>
+                  <dt>CLB tổ chức</dt>
+                  <dd>{clubName}</dd>
+                </div>
+              </div>
+            )}
+          </dl>
+        </div>
+      </article>
+    </section>
+  );
 }

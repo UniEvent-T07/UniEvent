@@ -2,6 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  ShieldCheck,
+  Ticket,
+} from "lucide-react";
+import { AlertBanner, EmptyState, ErrorState, PageHeader } from "../../../../components/ui";
 import { authHref, authReturnTarget } from "../../../_unievent/auth-links";
 import {
   ReservationApiError,
@@ -23,6 +35,13 @@ type ViewState =
   | { status: "ready"; data: PublicEventTicketTypesResponse }
   | { status: "not-found" }
   | { status: "error"; message: string };
+
+const salesBadgeTone: Record<PublicTicketTypeItem["salesState"], string> = {
+  ON_SALE: "ue-status-published",
+  UPCOMING: "ue-status-submitted",
+  ENDED: "ue-status-draft",
+  SOLD_OUT: "ue-status-rejected",
+};
 
 async function loadPublicTicketView(
   eventId: string,
@@ -61,6 +80,7 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
   const [createdOrder, setCreatedOrder] = useState<ReservationDetail | null>(
     null,
   );
+  const [reloadCount, setReloadCount] = useState(0);
   const requestCodeRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -75,7 +95,7 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
 
     void load();
     return () => controller.abort();
-  }, [eventId]);
+  }, [eventId, reloadCount]);
 
   function openConfirmation(tt: PublicTicketTypeItem) {
     requestCodeRef.current = generateRequestCode();
@@ -140,21 +160,42 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
 
   if (view.status === "not-found") {
     return (
-      <section className="panel empty-state" data-screen="SC-F05-01">
-        <h2>Không tìm thấy sự kiện công khai</h2>
-        <p>Sự kiện chưa được công bố hoặc không tồn tại.</p>
-        <Link href="/">Quay lại danh sách sự kiện</Link>
+      <section className="stack" data-screen="SC-F05-01">
+        <Link className="ue-breadcrumb-back" href="/">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Danh sách sự kiện
+        </Link>
+        <EmptyState
+          title="Không tìm thấy sự kiện công khai"
+          description="Sự kiện chưa được công bố hoặc không tồn tại."
+          action={
+            <Link className="button" href="/">
+              Quay lại danh sách sự kiện
+            </Link>
+          }
+        />
       </section>
     );
   }
 
   if (view.status === "error") {
     return (
-      <section className="panel" data-screen="SC-F05-01">
-        <h2>Tạm thời không tải được vé</h2>
-        <p className="error-message" role="alert">
-          {view.message}
-        </p>
+      <section className="stack" data-screen="SC-F05-01">
+        <Link
+          className="ue-breadcrumb-back"
+          href={`/events/${encodeURIComponent(eventId)}`}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          Chi tiết sự kiện
+        </Link>
+        <ErrorState
+          title="Tạm thời không tải được vé"
+          message={view.message}
+          onRetry={() => {
+            setView({ status: "loading" });
+            setReloadCount((n) => n + 1);
+          }}
+        />
       </section>
     );
   }
@@ -162,44 +203,88 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
   const { event, ticketTypes } = view.data;
 
   return (
-    <div className="ticket-stack" data-screen="SC-F05-01">
-      <section className="panel ticket-summary">
-        <h2>{event.title}</h2>
-        <p>{event.description}</p>
-        <p>
-          Đơn vị tổ chức: <strong>{event.club.name}</strong> · Địa điểm:{" "}
-          <strong>{event.location}</strong>
-        </p>
-        <p>
-          Thời gian (+07:00):{" "}
-          <strong>{formatVietnamDateTime(event.eventStart)}</strong> –{" "}
-          <strong>{formatVietnamDateTime(event.eventEnd)}</strong>
-        </p>
+    <div className="ue-event-detail-shell" data-screen="SC-F05-01">
+      <PageHeader
+        backHref={`/events/${encodeURIComponent(event.id)}`}
+        backLabel="Chi tiết sự kiện"
+        eyebrow="Chọn & giữ vé trực tuyến"
+        title={event.title}
+        description={event.description}
+      />
+
+      <section className="ue-info-card" aria-label="Tóm tắt sự kiện">
+        <dl className="ue-info-list">
+          <div className="ue-info-item">
+            <span className="ue-info-icon" aria-hidden="true">
+              <Building2 size={18} />
+            </span>
+            <div>
+              <dt>Đơn vị tổ chức</dt>
+              <dd>{event.club.name}</dd>
+            </div>
+          </div>
+          <div className="ue-info-item">
+            <span className="ue-info-icon" aria-hidden="true">
+              <MapPin size={18} />
+            </span>
+            <div>
+              <dt>Địa điểm</dt>
+              <dd>{event.location}</dd>
+            </div>
+          </div>
+          <div className="ue-info-item">
+            <span className="ue-info-icon" aria-hidden="true">
+              <Calendar size={18} />
+            </span>
+            <div>
+              <dt>Thời gian (GMT+7)</dt>
+              <dd>
+                {formatVietnamDateTime(event.eventStart)} –{" "}
+                {formatVietnamDateTime(event.eventEnd)}
+              </dd>
+            </div>
+          </div>
+        </dl>
       </section>
 
       {createdOrder && (
-        <section className="panel lock-banner lock-banner-open" role="status">
-          <h3>
-            {createdOrder.status === "ISSUED"
-              ? "Đã phát hành vé miễn phí thành công!"
-              : "Đã giữ 1 vé thành công (hạn thanh toán 15 phút)!"}
-          </h3>
-          <p>
-            Loại vé: <strong>{createdOrder.ticketType.name}</strong> · Giá:{" "}
-            <strong>{formatVnd(createdOrder.priceVnd)}</strong>
+        <section className="ue-confirm-surface" role="status">
+          <div className="ue-ticket-tier-head">
+            <h2>
+              <CheckCircle2
+                size={18}
+                aria-hidden="true"
+                style={{ verticalAlign: "text-bottom", marginRight: "0.4rem", color: "var(--ue-success)" }}
+              />
+              {createdOrder.status === "ISSUED"
+                ? "Đã phát hành vé miễn phí thành công!"
+                : "Đã giữ 1 vé thành công (hạn thanh toán 15 phút)!"}
+            </h2>
+          </div>
+          <dl className="ue-confirm-summary-grid">
+            <div>
+              <dt>Loại vé</dt>
+              <dd>{createdOrder.ticketType.name}</dd>
+            </div>
+            <div>
+              <dt>Giá vé</dt>
+              <dd>{formatVnd(createdOrder.priceVnd)}</dd>
+            </div>
             {createdOrder.invoiceCode && (
-              <>
-                {" "}
-                · Mã hóa đơn: <code>{createdOrder.invoiceCode}</code>
-              </>
+              <div>
+                <dt>Mã hóa đơn</dt>
+                <dd>
+                  <code>{createdOrder.invoiceCode}</code>
+                </dd>
+              </div>
             )}
-          </p>
-          {createdOrder.expiresAt && (
-            <p>
-              Hạn giữ chỗ (+07:00):{" "}
-              <strong>{formatVietnamDateTime(createdOrder.expiresAt)}</strong>
-            </p>
-          )}
+            {createdOrder.expiresAt && (
+              <div>
+                <dt>Hạn giữ chỗ (GMT+7)</dt>
+                <dd>{formatVietnamDateTime(createdOrder.expiresAt)}</dd>
+              </div>
+            )}
+          </dl>
           <div className="form-actions">
             <Link
               className="button"
@@ -215,29 +300,43 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
 
       {selectedType && (
         <section
-          className="panel ticket-summary"
+          className="ue-confirm-surface"
           aria-labelledby="confirm-reservation-heading"
         >
           <h2 id="confirm-reservation-heading">Xác nhận giữ 1 vé</h2>
-          <p>
-            Sự kiện: <strong>{event.title}</strong> · Loại vé:{" "}
-            <strong>{selectedType.name}</strong> · Số lượng:{" "}
-            <strong>1 vé</strong> (BR-18) · Giá:{" "}
-            <strong>{formatVnd(selectedType.priceVnd)}</strong>
-          </p>
-          <p>
+          <dl className="ue-confirm-summary-grid">
+            <div>
+              <dt>Sự kiện</dt>
+              <dd>{event.title}</dd>
+            </div>
+            <div>
+              <dt>Loại vé</dt>
+              <dd>{selectedType.name}</dd>
+            </div>
+            <div>
+              <dt>Số lượng</dt>
+              <dd>1 vé mỗi đơn</dd>
+            </div>
+            <div>
+              <dt>Tổng thanh toán</dt>
+              <dd>{formatVnd(selectedType.priceVnd)}</dd>
+            </div>
+          </dl>
+          <p className="muted-meta">
+            <ShieldCheck
+              size={15}
+              aria-hidden="true"
+              style={{ verticalAlign: "text-bottom", marginRight: "0.35rem" }}
+            />
             {selectedType.priceVnd === 0
-              ? "Vé miễn phí (0 VND) sẽ được cấp ngay trong một giao dịch mà không qua cổng thanh toán."
+              ? "Vé miễn phí sẽ được cấp ngay trong một giao dịch mà không qua cổng thanh toán."
               : "Đơn trả phí sẽ giữ suất trong đúng 15 phút theo giờ máy chủ và thanh toán qua SePay VietQR."}
           </p>
-          {bookingError && (
-            <p className="error-message" role="alert">
-              {bookingError}
-            </p>
-          )}
+          {bookingError && <AlertBanner kind="error">{bookingError}</AlertBanner>}
           {needsSignIn && (
-            <p>
+            <div>
               <Link
+                className="button secondary"
                 href={authHref(
                   "/login",
                   authReturnTarget(`/events/${eventId}/tickets`),
@@ -245,7 +344,7 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
               >
                 Đi tới trang đăng nhập
               </Link>
-            </p>
+            </div>
           )}
           <div className="form-actions">
             <button
@@ -271,46 +370,88 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
         </section>
       )}
 
-      <section className="panel">
-        <h2>Các loại vé hiện mở</h2>
+      <section className="ue-ticket-section" aria-labelledby="open-ticket-types-heading">
+        <div className="ue-section-heading-group">
+          <h2 id="open-ticket-types-heading" className="ue-section-title">
+            Các loại vé hiện mở
+          </h2>
+          <p className="ue-section-subtitle">
+            Mỗi lần giữ chỗ áp dụng cho 1 vé theo giới hạn của từng tài khoản.
+          </p>
+        </div>
+
         {ticketTypes.length === 0 ? (
-          <div className="empty-state">
-            <h3>Chưa có loại vé nào được cấu hình</h3>
-          </div>
+          <EmptyState
+            title="Chưa có loại vé nào được cấu hình"
+            description="Vui lòng quay lại sau khi ban tổ chức mở bán vé."
+          />
         ) : (
-          <ul className="public-ticket-list">
+          <ul className="ue-ticket-tier-grid">
             {ticketTypes.map((tt) => {
               const canBook =
                 tt.salesState === "ON_SALE" && tt.availableCount > 0;
+              const pct =
+                tt.quantity > 0
+                  ? Math.min(100, Math.round((tt.availableCount / tt.quantity) * 100))
+                  : 0;
+              const isSelected = selectedType?.id === tt.id;
               return (
-                <li key={tt.id} className="public-ticket-card">
-                  <div className="ticket-header-row">
-                    <h3>{tt.name}</h3>
-                    <span className="status-badge">
+                <li
+                  key={tt.id}
+                  className={`ue-ticket-tier-card ${isSelected ? "is-selected" : ""}`}
+                >
+                  <div className="ue-ticket-tier-head">
+                    <h3 className="ue-ticket-tier-name">{tt.name}</h3>
+                    <span
+                      className={`ue-status-badge ${salesBadgeTone[tt.salesState]}`}
+                    >
                       {salesStateLabels[tt.salesState]}
                     </span>
                   </div>
-                  <p>
-                    Giá: <strong>{formatVnd(tt.priceVnd)}</strong> · Còn lại:{" "}
-                    <strong>
-                      {tt.availableCount} / {tt.quantity}
-                    </strong>{" "}
-                    vé · Giới hạn: <strong>{tt.perAccountLimit}</strong>{" "}
-                    vé/tài khoản
-                  </p>
-                  <p>
-                    Mở bán (+07:00): {formatVietnamDateTime(tt.salesStart)} –{" "}
-                    {formatVietnamDateTime(tt.salesEnd)}
-                  </p>
+                  <div
+                    className={`ue-ticket-tier-price ${tt.priceVnd === 0 ? "is-free" : ""}`}
+                  >
+                    {formatVnd(tt.priceVnd)}
+                  </div>
+
+                  <div className="ue-availability-bar">
+                    <div className="ue-availability-labels">
+                      <span>Còn lại</span>
+                      <span>
+                        {tt.availableCount} / {tt.quantity}
+                      </span>
+                    </div>
+                    <div className="ue-availability-track" aria-hidden="true">
+                      <div
+                        className="ue-availability-fill"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ue-ticket-tier-meta">
+                    <span className="ue-ticket-tier-meta-row">
+                      <Ticket size={14} aria-hidden="true" />
+                      Giới hạn {tt.perAccountLimit} vé / tài khoản
+                    </span>
+                    <span className="ue-ticket-tier-meta-row">
+                      <Clock size={14} aria-hidden="true" />
+                      {formatVietnamDateTime(tt.salesStart)} –{" "}
+                      {formatVietnamDateTime(tt.salesEnd)} (GMT+7)
+                    </span>
+                  </div>
+
                   {canBook && (
-                    <div className="form-actions">
+                    <div className="ue-ticket-tier-foot">
                       <button
                         type="button"
+                        className="ue-full-cta"
                         onClick={() => openConfirmation(tt)}
                       >
                         {tt.priceVnd === 0
                           ? `Nhận 1 vé ${tt.name}`
                           : `Giữ 1 vé ${tt.name}`}
+                        <ArrowRight size={15} aria-hidden="true" />
                       </button>
                     </div>
                   )}

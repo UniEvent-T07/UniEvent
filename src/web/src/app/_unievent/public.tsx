@@ -8,16 +8,22 @@ import type { FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRight,
   BarChart3,
+  Building2,
+  Calendar,
   FlaskConical,
   KeyRound,
+  MapPin,
   QrCode,
   ShieldCheck,
   Ticket,
+  Users,
 } from "lucide-react";
 import {
   AlertBanner,
   BrandMark,
+  EmptyState,
   EventCatalogueView,
   getTicketWindowLabel,
   type CatalogueEventCardData,
@@ -102,46 +108,140 @@ export function PublicEvent({
   const event = fixtures?.events.find(
     (item) => item.id === eventId && item.status === "Published",
   );
+  const clubName = event
+    ? fixtures?.organisations.find((item) => item.id === event.clubId)?.name
+    : undefined;
+  const prices = event?.tickets.map((ticket) => ticket.price) ?? [];
+  const minPrice = prices.length ? Math.min(...prices) : null;
+  const distinctPrices = new Set(prices).size;
+  const priceSummary =
+    minPrice === null
+      ? "Chưa mở vé"
+      : minPrice === 0
+        ? "Miễn phí"
+        : distinctPrices > 1
+          ? `Từ ${formatMoney(minPrice)}`
+          : formatMoney(minPrice);
+
   return (
-    <section data-screen="SC-F01-03" className="stack">
-      <Link className="back-link" href="/">
-        ← Sự kiện
-      </Link>
+    <section data-screen="SC-F01-03" className="ue-event-detail-shell">
+      <div className="ue-detail-topbar">
+        <Link className="ue-breadcrumb-back" href="/">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Sự kiện
+        </Link>
+        {fixtures && (
+          <span className="ue-mode-pill">
+            <FlaskConical size={13} aria-hidden="true" />
+            Dữ liệu mẫu
+          </span>
+        )}
+      </div>
+
       {fixtureMode && !fixtures ? (
         <Feedback>Đang tải sự kiện…</Feedback>
       ) : !event ? (
-        <Feedback kind="error">Không tìm thấy sự kiện công khai.</Feedback>
+        <EmptyState
+          title="Không tìm thấy sự kiện công khai"
+          description="Sự kiện không tồn tại hoặc chưa được công bố trong dữ liệu mẫu."
+          action={
+            <Link className="button" href="/">
+              Về danh mục sự kiện
+            </Link>
+          }
+        />
       ) : (
         <>
-          <div className="detail-heading">
-            <EventPoster event={event} priority />
-            <div className="stack">
-              <h1>{event.title}</h1>
-              <p>{event.description}</p>
-              <dl className="facts">
-                <div>
-                  <dt>Thời gian</dt>
-                  <dd>
-                    {formatDate(event.start)} – {formatDate(event.end)} (GMT+7)
-                  </dd>
-                </div>
-                <div>
-                  <dt>Địa điểm</dt>
-                  <dd>{event.location}</dd>
-                </div>
-                <div>
-                  <dt>Đơn vị tổ chức</dt>
-                  <dd>
-                    {
-                      fixtures?.organisations.find(
-                        (item) => item.id === event.clubId,
-                      )?.name
-                    }
-                  </dd>
-                </div>
-              </dl>
+          <div className="ue-event-detail-grid">
+            <div className="ue-detail-main">
+              <div className="ue-detail-poster-frame">
+                <Image
+                  src={event.poster}
+                  alt={"Poster " + event.title}
+                  fill
+                  sizes="(max-width: 1024px) 100vw, 760px"
+                  className="ue-detail-poster-img"
+                  loading="eager"
+                  unoptimized={event.poster.startsWith("data:")}
+                />
+              </div>
+
+              <article className="ue-detail-body-card">
+                {clubName && (
+                  <span className="ue-detail-org-pill">
+                    <Building2 size={14} aria-hidden="true" />
+                    {clubName}
+                  </span>
+                )}
+                <h1 className="ue-detail-title">{event.title}</h1>
+                <p className="ue-detail-desc">{event.description}</p>
+              </article>
             </div>
+
+            <aside className="ue-detail-aside" aria-label="Thông tin sự kiện và đặt vé">
+              <div className="ue-info-card">
+                <dl className="ue-info-list">
+                  <div className="ue-info-item">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Calendar size={18} />
+                    </span>
+                    <div>
+                      <dt>Thời gian (GMT+7)</dt>
+                      <dd>
+                        {formatDate(event.start)} – {formatDate(event.end)}
+                      </dd>
+                    </div>
+                  </div>
+                  <div className="ue-info-item">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <MapPin size={18} />
+                    </span>
+                    <div>
+                      <dt>Địa điểm</dt>
+                      <dd>{event.location}</dd>
+                    </div>
+                  </div>
+                  {clubName && (
+                    <div className="ue-info-item">
+                      <span className="ue-info-icon" aria-hidden="true">
+                        <Building2 size={18} />
+                      </span>
+                      <div>
+                        <dt>Đơn vị tổ chức</dt>
+                        <dd>{clubName}</dd>
+                      </div>
+                    </div>
+                  )}
+                  <div className="ue-info-item">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Users size={18} />
+                    </span>
+                    <div>
+                      <dt>Sức chứa</dt>
+                      <dd>{event.capacity} chỗ</dd>
+                    </div>
+                  </div>
+                </dl>
+
+                <div className="ue-booking-cta-box">
+                  <div className="ue-price-summary-row">
+                    <span className="ue-price-summary-label">Giá vé</span>
+                    <span
+                      className={`ue-price-summary-val ${minPrice === 0 ? "is-free" : ""}`}
+                    >
+                      {priceSummary}
+                    </span>
+                  </div>
+                  <a className="button ue-full-cta" href="#event-tickets">
+                    <Ticket size={16} aria-hidden="true" />
+                    Xem loại vé &amp; giữ chỗ
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+            </aside>
           </div>
+
           {fixtures && (
             <EventTickets
               key={event.id + (initialTicket ?? "")}

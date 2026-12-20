@@ -3,10 +3,20 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  ArrowLeft,
+  ArrowRight,
+  Building2,
+  Calendar,
+  Clock,
+  MapPin,
+  Ticket,
+  Users,
+} from "lucide-react";
+import { EmptyState, ErrorState } from "./ui";
+import {
   ApiError,
   fetchApiJson,
   formatDateTimeGmt7,
-  formatVnd,
   type PublicEventItem,
 } from "../lib/events-api";
 
@@ -15,6 +25,27 @@ type State =
   | { status: "not-found" }
   | { status: "error"; message: string }
   | { status: "ready"; event: PublicEventItem };
+
+function formatPriceClean(priceVnd: number): string {
+  if (priceVnd === 0) return "Miễn phí";
+  return `${new Intl.NumberFormat("vi-VN").format(priceVnd)} VND`;
+}
+
+function getTicketStatus(tt: PublicEventItem["ticketTypes"][number]) {
+  const now = Date.now();
+  const start = Date.parse(tt.salesStart);
+  const end = Date.parse(tt.salesEnd);
+  if (Number.isFinite(start) && start > now) {
+    return { label: "Sắp mở bán", tone: "ue-status-submitted" };
+  }
+  if (Number.isFinite(end) && end <= now) {
+    return { label: "Đã đóng bán", tone: "ue-status-draft" };
+  }
+  if (tt.availableCount <= 0) {
+    return { label: "Hết vé", tone: "ue-status-rejected" };
+  }
+  return { label: "Đang mở bán", tone: "ue-status-published" };
+}
 
 export default function PublicEventDetail({ eventId }: { eventId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
@@ -54,107 +85,261 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
 
   if (state.status === "loading") {
     return (
-      <div className="panel">
-        <p role="status">Đang tải thông tin sự kiện…</p>
+      <div className="ue-event-detail-shell" role="status" aria-label="Đang tải thông tin sự kiện">
+        <span className="sr-only">Đang tải thông tin sự kiện…</span>
+        <div className="ue-event-detail-grid">
+          <div className="ue-detail-main">
+            <div className="ue-skeleton-card">
+              <div className="ue-skeleton-media" />
+              <div className="ue-skeleton-body">
+                <div className="ue-skeleton-line ue-w-35" />
+                <div className="ue-skeleton-line ue-h-xl ue-w-75" />
+                <div className="ue-skeleton-line ue-w-85" />
+              </div>
+            </div>
+          </div>
+          <div className="ue-skeleton-card">
+            <div className="ue-skeleton-body">
+              <div className="ue-skeleton-line ue-w-45" />
+              <div className="ue-skeleton-line ue-w-75" />
+              <div className="ue-skeleton-line ue-w-65" />
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
 
   if (state.status === "not-found") {
     return (
-      <div className="panel stack">
-        <h1>Không tìm thấy sự kiện công khai</h1>
-        <p>Sự kiện không tồn tại hoặc chưa được công bố.</p>
-        <Link href="/">Quay lại danh sách sự kiện</Link>
+      <div className="ue-event-detail-shell">
+        <Link className="ue-breadcrumb-back" href="/">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Danh sách sự kiện công khai
+        </Link>
+        <EmptyState
+          title="Không tìm thấy sự kiện công khai"
+          description="Sự kiện không tồn tại hoặc chưa được công bố."
+          action={
+            <Link className="button" href="/">
+              Quay lại danh sách sự kiện
+            </Link>
+          }
+        />
       </div>
     );
   }
 
   if (state.status === "error") {
     return (
-      <div className="panel stack">
-        <p className="error-message" role="alert">
-          {state.message}
-        </p>
-        <button type="button" onClick={handleRetry}>
-          Thử lại
-        </button>
+      <div className="ue-event-detail-shell">
+        <Link className="ue-breadcrumb-back" href="/">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Danh sách sự kiện công khai
+        </Link>
+        <ErrorState
+          title="Tạm thời không tải được sự kiện"
+          message={state.message}
+          onRetry={handleRetry}
+        />
       </div>
     );
   }
 
   const { event } = state;
+  const prices = event.ticketTypes.map((tt) => tt.priceVnd);
+  const minPrice = prices.length ? Math.min(...prices) : null;
+  const distinctPrices = new Set(prices).size;
+  const priceSummary =
+    minPrice === null
+      ? "Chưa mở vé"
+      : minPrice === 0
+        ? "Miễn phí"
+        : distinctPrices > 1
+          ? `Từ ${formatPriceClean(minPrice)}`
+          : formatPriceClean(minPrice);
+  const totalAvailable = event.ticketTypes.reduce(
+    (sum, tt) => sum + Math.max(0, tt.availableCount),
+    0,
+  );
+  const ticketsHref = `/events/${encodeURIComponent(event.id)}/tickets`;
 
   return (
-    <div className="stack">
-      <Link href="/">← Danh sách sự kiện công khai</Link>
-      <div className="panel stack">
-        <p className="muted-meta">{event.club.name}</p>
-        <h1>{event.title}</h1>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={event.poster}
-          alt={`Poster ${event.title}`}
-          className="poster-preview"
-        />
-        <p>{event.description}</p>
-        <dl className="facts-grid">
-          <div>
-            <dt>Thời gian</dt>
-            <dd>
-              {formatDateTimeGmt7(event.eventStart)} –{" "}
-              {formatDateTimeGmt7(event.eventEnd)} (GMT+7)
-            </dd>
-          </div>
-          <div>
-            <dt>Địa điểm</dt>
-            <dd>{event.location}</dd>
-          </div>
-          <div>
-            <dt>Sức chứa</dt>
-            <dd>{event.capacity}</dd>
-          </div>
-        </dl>
+    <div className="ue-event-detail-shell" data-screen="SC-F01-03">
+      <div className="ue-detail-topbar">
+        <Link className="ue-breadcrumb-back" href="/">
+          <ArrowLeft size={16} aria-hidden="true" />
+          Danh sách sự kiện công khai
+        </Link>
       </div>
 
-      <section className="panel stack" aria-labelledby="public-tickets-heading">
-        <div className="ticket-header-row">
-          <h2 id="public-tickets-heading">Loại vé</h2>
+      <div className="ue-event-detail-grid">
+        <div className="ue-detail-main">
+          <div className="ue-detail-poster-frame">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={event.poster}
+              alt={`Poster ${event.title}`}
+              className="ue-detail-poster-img"
+            />
+          </div>
+
+          <article className="ue-detail-body-card">
+            <span className="ue-detail-org-pill">
+              <Building2 size={14} aria-hidden="true" />
+              {event.club.name}
+            </span>
+            <h1 className="ue-detail-title">{event.title}</h1>
+            <p className="ue-detail-desc">{event.description}</p>
+          </article>
+        </div>
+
+        <aside className="ue-detail-aside" aria-label="Thông tin và đặt vé">
+          <div className="ue-info-card">
+            <dl className="ue-info-list">
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Calendar size={18} />
+                </span>
+                <div>
+                  <dt>Thời gian (GMT+7)</dt>
+                  <dd>
+                    {formatDateTimeGmt7(event.eventStart)} –{" "}
+                    {formatDateTimeGmt7(event.eventEnd)}
+                  </dd>
+                </div>
+              </div>
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <MapPin size={18} />
+                </span>
+                <div>
+                  <dt>Địa điểm</dt>
+                  <dd>{event.location}</dd>
+                </div>
+              </div>
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Building2 size={18} />
+                </span>
+                <div>
+                  <dt>Đơn vị tổ chức</dt>
+                  <dd>{event.club.name}</dd>
+                </div>
+              </div>
+              <div className="ue-info-item">
+                <span className="ue-info-icon" aria-hidden="true">
+                  <Users size={18} />
+                </span>
+                <div>
+                  <dt>Sức chứa</dt>
+                  <dd>{event.capacity} chỗ</dd>
+                </div>
+              </div>
+            </dl>
+
+            <div className="ue-booking-cta-box">
+              <div className="ue-price-summary-row">
+                <span className="ue-price-summary-label">Giá vé</span>
+                <span
+                  className={`ue-price-summary-val ${minPrice === 0 ? "is-free" : ""}`}
+                >
+                  {priceSummary}
+                </span>
+              </div>
+              {event.ticketTypes.length > 0 ? (
+                <>
+                  <p className="muted-meta">
+                    {totalAvailable > 0
+                      ? `Còn ${totalAvailable} suất khả dụng trên ${event.ticketTypes.length} loại vé.`
+                      : "Hiện chưa còn suất khả dụng trực tuyến."}
+                  </p>
+                  <Link className="button ue-full-cta" href={ticketsHref}>
+                    <Ticket size={16} aria-hidden="true" />
+                    Chọn &amp; giữ vé
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </>
+              ) : (
+                <p className="muted-meta">Sự kiện chưa có loại vé khả dụng.</p>
+              )}
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <section
+        className="ue-ticket-section"
+        aria-labelledby="public-tickets-heading"
+      >
+        <div className="ue-section-toolbar">
+          <div className="ue-section-heading-group">
+            <h2 id="public-tickets-heading" className="ue-section-title">
+              Loại vé
+            </h2>
+            <p className="ue-section-subtitle">
+              Kiểm tra giá vé, thời gian mở bán và số suất còn lại trước khi giữ chỗ.
+            </p>
+          </div>
           {event.ticketTypes.length > 0 && (
-            <Link href={`/events/${encodeURIComponent(event.id)}/tickets`}>
-              Chọn &amp; giữ vé →
+            <Link className="button secondary" href={ticketsHref}>
+              Chọn &amp; giữ vé
+              <ArrowRight size={15} aria-hidden="true" />
             </Link>
           )}
         </div>
+
         {event.ticketTypes.length === 0 ? (
-          <p>Sự kiện chưa có loại vé khả dụng.</p>
+          <EmptyState
+            title="Sự kiện chưa có loại vé khả dụng"
+            description="Ban tổ chức chưa công bố đợt mở bán cho sự kiện này."
+          />
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Tên loại vé</th>
-                  <th>Giá</th>
-                  <th>Mở bán</th>
-                  <th>Kết thúc bán</th>
-                  <th>Còn lại</th>
-                </tr>
-              </thead>
-              <tbody>
-                {event.ticketTypes.map((tt) => (
-                  <tr key={tt.id}>
-                    <td>{tt.name}</td>
-                    <td>{formatVnd(tt.priceVnd)}</td>
-                    <td>{formatDateTimeGmt7(tt.salesStart)}</td>
-                    <td>{formatDateTimeGmt7(tt.salesEnd)}</td>
-                    <td>
-                      {tt.availableCount} / {tt.quantity}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="ue-ticket-tier-grid">
+            {event.ticketTypes.map((tt) => {
+              const badge = getTicketStatus(tt);
+              const pct =
+                tt.quantity > 0
+                  ? Math.min(100, Math.round((tt.availableCount / tt.quantity) * 100))
+                  : 0;
+              return (
+                <li key={tt.id} className="ue-ticket-tier-card">
+                  <div className="ue-ticket-tier-head">
+                    <h3 className="ue-ticket-tier-name">{tt.name}</h3>
+                    <span className={`ue-status-badge ${badge.tone}`}>
+                      {badge.label}
+                    </span>
+                  </div>
+                  <div
+                    className={`ue-ticket-tier-price ${tt.priceVnd === 0 ? "is-free" : ""}`}
+                  >
+                    {formatPriceClean(tt.priceVnd)}
+                  </div>
+                  <div className="ue-availability-bar">
+                    <div className="ue-availability-labels">
+                      <span>Còn lại</span>
+                      <span>
+                        {tt.availableCount} / {tt.quantity} vé
+                      </span>
+                    </div>
+                    <div className="ue-availability-track" aria-hidden="true">
+                      <div
+                        className="ue-availability-fill"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="ue-ticket-tier-meta">
+                    <span className="ue-ticket-tier-meta-row">
+                      <Clock size={14} aria-hidden="true" />
+                      {formatDateTimeGmt7(tt.salesStart)} –{" "}
+                      {formatDateTimeGmt7(tt.salesEnd)} (GMT+7)
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
     </div>
