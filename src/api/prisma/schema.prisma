@@ -7,6 +7,16 @@ datasource db {
   provider = "postgresql"
 }
 
+model DemoRun {
+  id         String   @id
+  schemaName String   @unique @map("schema_name")
+  active     Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // The migration maintains a partial unique index for the single active run.
+  @@map("demo_runs")
+}
+
 enum UserStatus {
   UNVERIFIED
   ACTIVE

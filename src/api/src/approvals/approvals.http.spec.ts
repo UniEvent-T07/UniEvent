@@ -18,6 +18,7 @@ import { configureApp } from '../configure-app.js';
 import { EventsSharedModule } from '../events/events-shared.module.js';
 import { PrismaModule } from '../prisma.module.js';
 import { PrismaService } from '../prisma.service.js';
+import { DemoService } from '../demo/demo.service.js';
 import { ApprovalsModule } from './approvals.module.js';
 
 describe('Approvals HTTP routes (Supertest)', () => {
@@ -91,6 +92,7 @@ describe('Approvals HTTP routes (Supertest)', () => {
         ApprovalsModule,
       ],
       providers: [
+        { provide: DemoService, useValue: { enabled: false } },
         { provide: SessionService, useValue: mockSessionService },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_GUARD, useClass: RolesGuard },

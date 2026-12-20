@@ -29,6 +29,7 @@ import {
 } from '../events/test-image-fixtures.js';
 import { PrismaModule } from '../prisma.module.js';
 import { PrismaService } from '../prisma.service.js';
+import { DemoService } from '../demo/demo.service.js';
 import { ProposalsModule } from './proposals.module.js';
 
 describe('Proposals HTTP routes (Supertest)', () => {
@@ -102,6 +103,7 @@ describe('Proposals HTTP routes (Supertest)', () => {
         ProposalsModule,
       ],
       providers: [
+        { provide: DemoService, useValue: { enabled: false } },
         { provide: SessionService, useValue: mockSessionService },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_GUARD, useClass: RolesGuard },

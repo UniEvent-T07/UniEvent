@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
-import { PublicHeader, UniEventProvider } from "./_unievent/shell";
+import { PublicDemoControls, PublicHeader, UniEventProvider } from "./_unievent/shell";
 import "./globals.css";
 
 const beVietnamPro = Be_Vietnam_Pro({
@@ -30,6 +30,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <UniEventProvider>
           <a className="skip-link" href="#main-content">Đến nội dung chính</a>
           <PublicHeader />
+          <PublicDemoControls />
           <main className="page" id="main-content" tabIndex={-1}>{children}</main>
           <footer className="site-footer">
             <div className="site-footer-inner">
