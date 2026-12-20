@@ -8,13 +8,21 @@ import { PrismaService } from '../src/prisma.service.js';
 import { DemoService } from '../src/demo/demo.service.js';
 import { demoNames } from '../src/demo/demo-seed.js';
 
-requireLocalDatabaseUrl(process.env.DATABASE_URL);
+const databaseUrl = requireLocalDatabaseUrl(process.env.DATABASE_URL);
 if (
   process.env.NODE_ENV === 'production' ||
   process.env.DEV_LOGIN_ENABLED !== 'true'
 )
   throw new Error('This fixture requires non-production local dev-login.');
-const config = new ConfigService({ ...process.env, DEMO_ENABLED: 'true' });
+// Ignore inherited staging overrides: every connection used by this local-only
+// fixture must resolve to the same database that passed the loopback guard.
+const config = new ConfigService({
+  ...process.env,
+  DATABASE_URL: databaseUrl,
+  DIRECT_URL: databaseUrl,
+  DEMO_DATABASE_URL: databaseUrl,
+  DEMO_ENABLED: 'true',
+});
 const db = new PrismaService(config);
 try {
   for (let slot = 1; slot <= 6; slot++) {
