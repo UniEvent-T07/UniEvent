@@ -17,15 +17,31 @@ export type CatalogueEventCardData = {
 };
 
 export function getTicketWindowLabel(
-  tickets: ReadonlyArray<{ salesStart: string; salesEnd: string }>,
+  tickets: ReadonlyArray<{
+    salesStart: string;
+    salesEnd: string;
+    availableCount?: number;
+  }>,
+  nowMs = Date.now(),
 ): string | undefined {
   if (!tickets.length) return undefined;
-  const now = Date.now();
-  const hasOpen = tickets.some(
-    (t) => Date.parse(t.salesStart) <= now && now < Date.parse(t.salesEnd),
-  );
-  if (hasOpen) return "Đang mở bán";
-  const hasUpcoming = tickets.some((t) => now < Date.parse(t.salesStart));
+  const openTickets = tickets.filter((t) => {
+    const start = Date.parse(t.salesStart);
+    const end = Date.parse(t.salesEnd);
+    return (
+      (!Number.isFinite(start) || start <= nowMs) &&
+      (!Number.isFinite(end) || nowMs < end)
+    );
+  });
+  if (openTickets.length > 0) {
+    const hasBookable = openTickets.some(
+      (t) => t.availableCount === undefined || t.availableCount > 0,
+    );
+    if (hasBookable) return "Đang mở bán";
+    const hasUpcoming = tickets.some((t) => nowMs < Date.parse(t.salesStart));
+    return hasUpcoming ? "Sắp mở bán" : "Hết vé";
+  }
+  const hasUpcoming = tickets.some((t) => nowMs < Date.parse(t.salesStart));
   if (hasUpcoming) return "Sắp mở bán";
   return "Đã đóng bán";
 }

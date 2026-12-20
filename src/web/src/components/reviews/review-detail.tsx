@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -35,6 +36,8 @@ type State =
   | { status: "ready"; detail: ReviewDetailItem };
 
 export default function ReviewDetail({ eventId }: { eventId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
   const [state, setState] = useState<State>({ status: "loading" });
   const [pendingAction, setPendingAction] = useState<ReviewOutcome | null>(null);
   const [reason, setReason] = useState("");
@@ -130,6 +133,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
     outcome: ReviewOutcome,
     trigger: HTMLButtonElement | null,
   ) {
+    if (!canMutate) return;
     lastDecisionTriggerRef.current = trigger;
     setSubmitError("");
     setSubmitMessage("");
@@ -153,7 +157,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
     if (state.status !== "ready" || !state.detail.currentPendingRound || !pendingAction) {
       return;
     }
-    if (isSubmitting) return;
+    if (isSubmitting || !canMutate) return;
 
     setIsSubmitting(true);
     setSubmitError("");
@@ -181,6 +185,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
         `Đã ghi nhận quyết định: ${REVIEW_OUTCOME_LABELS[pendingAction]}.`,
       );
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) uniEvent?.reportUnauthorized();
       if (error instanceof ApiError) {
         if (error.status === 409 && error.code === "ROUND_NOT_PENDING") {
           setPendingAction(null);
@@ -413,7 +418,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
             <div className="button-row">
               <button
                 type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !canMutate}
                 onClick={(event) => startDecision("APPROVED", event.currentTarget)}
               >
                 <CheckCircle2 size={16} aria-hidden="true" />
@@ -422,7 +427,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
               <button
                 type="button"
                 className="ue-btn-warning"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !canMutate}
                 onClick={(event) =>
                   startDecision("CHANGES_REQUESTED", event.currentTarget)
                 }
@@ -433,7 +438,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
               <button
                 type="button"
                 className="button-danger"
-                disabled={isSubmitting}
+                disabled={isSubmitting || !canMutate}
                 onClick={(event) => startDecision("REJECTED", event.currentTarget)}
               >
                 <XCircle size={16} aria-hidden="true" />
@@ -450,7 +455,12 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
           {detail.ticketTypes.length === 0 ? (
             <p className="muted-meta">Chưa cấu hình loại vé.</p>
           ) : (
-            <div className="table-wrap" tabIndex={0}>
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Bảng loại vé đã cấu hình"
+            >
               <table className="data-table">
                 <thead>
                   <tr>

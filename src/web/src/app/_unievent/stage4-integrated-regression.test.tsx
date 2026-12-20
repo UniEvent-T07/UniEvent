@@ -138,11 +138,13 @@ function makeCheckoutPayload(order: ReturnType<typeof makeOrder>) {
 }
 
 beforeEach(() => {
+  window.name = "";
   navigationState.pathname = "/proposals/new";
   sessionStorage.clear();
 });
 
 afterEach(() => {
+  window.name = "";
   cleanup();
   sessionStorage.clear();
   vi.useRealTimers();
@@ -400,6 +402,8 @@ describe("Stage 4 Integrated Regression Suite (D1-D7)", () => {
 
     // 2) Authenticated Server Demo session -> MUST render PublicDemoControls and check /api/demo/status
     sessionStorage.clear();
+    // Model a fresh tab; clearing storage alone must retain local fixture intent.
+    window.name = "";
     const serverDemoFetch = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
       if (url === "/api/auth/me") {
@@ -438,6 +442,7 @@ describe("Stage 4 Integrated Regression Suite (D1-D7)", () => {
   it("D3 (PAY-01 delayed POST past expiresAt): stale HOLDING checkout arriving after deadline never resurrects QR or extends countdown", async () => {
     let fakeNow = Date.parse("2026-12-20T10:00:00.000Z");
     vi.spyOn(Date, "now").mockImplementation(() => fakeNow);
+      vi.spyOn(performance, "now").mockImplementation(() => fakeNow);
 
     const shortOrder = makeOrder({
       remainingSeconds: 3,

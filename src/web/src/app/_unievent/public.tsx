@@ -28,6 +28,7 @@ import {
   formatEventPriceRange,
   getTicketWindowLabel,
   summarizePublicTicketAvailability,
+  useSalesWindowNow,
   type CatalogueEventCardData,
 } from "../../components/ui";
 import { fixtureMode, formatDate } from "./fixtures";
@@ -66,6 +67,8 @@ export function Catalogue() {
   const { fixtures } = useUniEvent();
   const published =
     fixtures?.events.filter((event) => event.status === "Published") ?? [];
+  const allTicketWindows = published.flatMap((event) => event.tickets);
+  const now = useSalesWindowNow(allTicketWindows);
 
   const cards: CatalogueEventCardData[] = published.map((event) => {
     const prices = event.tickets.map((ticket) => ticket.price);
@@ -75,6 +78,13 @@ export function Catalogue() {
     const clubName = fixtures?.organisations.find(
       (org) => org.id === event.clubId,
     )?.name;
+    const ticketAvailability = fixtures
+      ? event.tickets.map((ticket) => ({
+          salesStart: ticket.salesStart,
+          salesEnd: ticket.salesEnd,
+          availableCount: remainingTickets(fixtures.sales, ticket, now),
+        }))
+      : event.tickets;
     return {
       id: event.id,
       title: event.title,
@@ -87,7 +97,7 @@ export function Catalogue() {
       isFree: hasFreeTickets && !hasPaidTickets,
       hasFreeTickets,
       hasPaidTickets,
-      ticketStateLabel: getTicketWindowLabel(event.tickets),
+      ticketStateLabel: getTicketWindowLabel(ticketAvailability, now),
     };
   });
 
@@ -364,6 +374,12 @@ function Login() {
   const [error, setError] = useState("");
   const [sampleError, setSampleError] = useState("");
   const [busy, setBusy] = useState(false);
+  const availableSampleAccounts =
+    fixtures?.accounts.filter(
+      (account) => Boolean(account) && !account.locked && account.verified,
+    ) ?? [];
+  const selectedSampleAccount =
+    availableSampleAccounts.find((account) => account.id === sampleId) ?? null;
 
   const result = params.get("microsoft");
   useEffect(() => {
@@ -622,14 +638,21 @@ function Login() {
                 required
               >
                 <option value="">Chọn tài khoản</option>
-                {fixtures?.accounts
-                  .filter((account) => !account.locked && account.verified)
-                  .map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {account.displayName}
-                    </option>
-                  ))}
+                {availableSampleAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.displayName}
+                  </option>
+                ))}
               </select>
+              {selectedSampleAccount && (
+                <p
+                  className="muted-meta ue-selected-sample-summary"
+                  data-testid="selected-sample-account-name"
+                  aria-live="polite"
+                >
+                  Đang chọn: <strong>{selectedSampleAccount.displayName}</strong>
+                </p>
+              )}
             </div>
             {sampleError && (
               <AlertBanner kind="error">{sampleError}</AlertBanner>

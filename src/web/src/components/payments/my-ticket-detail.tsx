@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   Building2,
   Calendar,
@@ -36,6 +37,11 @@ type State =
   | { status: "ready"; ticket: MyTicketDetail };
 
 export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
 
@@ -45,12 +51,14 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
     async function run() {
       try {
         const ticket = await fetchMyTicketDetail(ticketId, controller.signal);
+        if (controller.signal.aborted) return;
         setState({ status: "ready", ticket });
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {

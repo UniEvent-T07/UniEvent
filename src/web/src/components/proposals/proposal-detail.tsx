@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   ArrowLeft,
   Calendar,
@@ -51,6 +52,8 @@ function formatApiErrorMessage(error: unknown, fallback: string): string {
 }
 
 export default function ProposalDetail({ eventId }: { eventId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
   const [state, setState] = useState<State>({ status: "loading" });
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
@@ -113,7 +116,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
   }
 
   async function handleConfirmSubmit() {
-    if (isMutating) return;
+    if (isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -126,6 +129,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
       setConfirmSubmit(false);
       setActionMessage("Đã gửi đề xuất tới đơn vị duyệt.");
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) uniEvent?.reportUnauthorized();
       setConfirmSubmit(false);
       setActionError(
         formatApiErrorMessage(error, "Không thể gửi đề xuất. Vui lòng thử lại."),
@@ -136,7 +140,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
   }
 
   async function handlePublish() {
-    if (isMutating) return;
+    if (isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -153,6 +157,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
           : "Đã công bố sự kiện lên danh mục công khai.",
       );
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) uniEvent?.reportUnauthorized();
       setActionError(
         formatApiErrorMessage(
           error,
@@ -301,7 +306,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
               <button
                 ref={submitTriggerRef}
                 type="button"
-                disabled={isMutating}
+                disabled={isMutating || !canMutate}
                 onClick={() => setConfirmSubmit(true)}
               >
                 <Send size={15} aria-hidden="true" />
@@ -311,7 +316,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
             {proposal.status === "APPROVED" && (
               <button
                 type="button"
-                disabled={isMutating}
+                disabled={isMutating || !canMutate}
                 onClick={() => void handlePublish()}
               >
                 <Globe size={15} aria-hidden="true" />
@@ -398,7 +403,12 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
           {proposal.ticketTypes.length === 0 ? (
             <p className="muted-meta">Chưa cấu hình loại vé.</p>
           ) : (
-            <div className="table-wrap" tabIndex={0}>
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Bảng loại vé đã cấu hình"
+            >
               <table className="data-table">
                 <thead>
                   <tr>

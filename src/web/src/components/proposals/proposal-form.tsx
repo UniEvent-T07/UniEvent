@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   ApiError,
   EVENT_STATUS_LABELS,
@@ -62,6 +63,13 @@ function focusFirstInvalidField(errors: Record<string, string>) {
 
 export default function ProposalForm({ eventId }: ProposalFormProps) {
   const router = useRouter();
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+  const sessionVerifiedForWrite =
+    !uniEvent || uniEvent.sessionAuthority === "verified";
   const isEdit = Boolean(eventId);
 
   const [prevEventId, setPrevEventId] = useState(eventId);
@@ -173,6 +181,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setLoadState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -358,6 +367,13 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
 
     setFormError("");
 
+    if (!sessionVerifiedForWrite) {
+      setFormError(
+        "Phiên đăng nhập chưa được xác minh với máy chủ. Bản nháp vẫn được giữ nguyên; vui lòng bấm Thử lại ở thanh thông báo để xác minh phiên trước khi lưu.",
+      );
+      return;
+    }
+
     const replacementDataUrl =
       selectedPoster.status === "ready" ? selectedPoster.dataUrl : null;
     const activePosterError =
@@ -442,6 +458,13 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     } catch (error) {
       if (isStaleResponse()) return;
       if (error instanceof ApiError) {
+        if (error.status === 401) {
+          setIsSaving(false);
+          isSubmittingRef.current = false;
+          setLoadState({ status: "unauthenticated" });
+          reportUnauthorizedRef.current?.();
+          return;
+        }
         const localizedFields = localizeEventApiFieldErrors(error.fieldErrors);
         if (Object.keys(localizedFields).length > 0) {
           setFieldErrors(localizedFields);
@@ -897,7 +920,11 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
           >
             Hủy bỏ
           </button>
-          <button type="submit" disabled={isSaving || isReadingPoster}>
+          <button
+            type="submit"
+            disabled={isSaving || isReadingPoster}
+            aria-disabled={!sessionVerifiedForWrite || undefined}
+          >
             {isSaving
               ? "Đang lưu…"
               : isEdit

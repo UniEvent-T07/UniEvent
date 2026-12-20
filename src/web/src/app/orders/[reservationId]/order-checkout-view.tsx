@@ -23,6 +23,7 @@ import {
   PageHeader,
 } from "../../../components/ui";
 import { authHref, authReturnTarget } from "../../_unievent/auth-links";
+import { useOptionalUniEvent } from "../../_unievent/shell";
 import {
   ReservationApiError,
   fetchReservation,
@@ -111,8 +112,101 @@ function returnNoticeText(returnHint: string | null): string | null {
   return "Trạng thái đơn dưới đây luôn được đọc trực tiếp từ máy chủ UniEvent, không dựa vào tham số chuyển hướng trình duyệt.";
 }
 
-function isEmvCoQrPayload(payload: string | null): payload is string {
-  return typeof payload === "string" && payload.startsWith("000201");
+const TRUSTED_SEPAY_HOSTS = new Set([
+  "pay-sandbox.sepay.vn",
+  "pay.sepay.vn",
+]);
+
+function isTrustedSePayCheckoutUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
+    if (!TRUSTED_SEPAY_HOSTS.has(parsed.hostname.toLowerCase())) return false;
+    if (parsed.pathname !== "/v1/checkout/init") return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function crc16CcittFalse(input: string): string {
+  let crc = 0xffff;
+  for (let i = 0; i < input.length; i += 1) {
+    crc ^= input.charCodeAt(i) << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc =
+        (crc & 0x8000) !== 0
+          ? ((crc << 1) ^ 0x1021) & 0xffff
+          : (crc << 1) & 0xffff;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, "0");
+}
+
+function isValidEmvCoQrPayload(payload: string | null): payload is string {
+  if (typeof payload !== "string") return false;
+  const trimmed = payload.trim();
+  if (!trimmed.startsWith("000201") || trimmed.length < 24) return false;
+  let idx = 0;
+  let firstTag = "";
+  let lastTag = "";
+  let lastValue = "";
+  let hasMerchantInfo = false;
+  let hasCurrency = false;
+  let hasCountry = false;
+  while (idx < trimmed.length) {
+    if (idx + 4 > trimmed.length) return false;
+    const tag = trimmed.slice(idx, idx + 2);
+    const lenStr = trimmed.slice(idx + 2, idx + 4);
+    if (!/^\d{2}$/.test(tag) || !/^\d{2}$/.test(lenStr)) return false;
+    const len = Number.parseInt(lenStr, 10);
+    if (!Number.isInteger(len) || len <= 0 || idx + 4 + len > trimmed.length) {
+      return false;
+    }
+    const value = trimmed.slice(idx + 4, idx + 4 + len);
+    if (!firstTag) firstTag = tag;
+    lastTag = tag;
+    lastValue = value;
+    const tagNum = Number.parseInt(tag, 10);
+    if (tagNum >= 26 && tagNum <= 51) hasMerchantInfo = true;
+    if (tag === "53") hasCurrency = true;
+    if (tag === "58") hasCountry = true;
+    idx += 4 + len;
+  }
+  if (
+    firstTag !== "00" ||
+    lastTag !== "63" ||
+    !/^[0-9A-F]{4}$/.test(lastValue)
+  ) {
+    return false;
+  }
+  if (!hasMerchantInfo || !hasCurrency || !hasCountry) return false;
+  return lastValue === crc16CcittFalse(trimmed.slice(0, -4));
+}
+
+function isValidPreparedCheckout(checkout: PreparedCheckout | null): checkout is PreparedCheckout {
+  if (!checkout || typeof checkout !== "object") return false;
+  if (checkout.mode === "MOCK") return true;
+  if (checkout.mode !== "LIVE") return false;
+  if (!isTrustedSePayCheckoutUrl(checkout.checkoutUrl)) return false;
+  if (!checkout.signedFields || typeof checkout.signedFields !== "object") {
+    return false;
+  }
+  const fields = checkout.signedFields;
+  return (
+    typeof fields.signature === "string" &&
+    fields.signature.trim().length > 0 &&
+    typeof fields.merchant === "string" &&
+    fields.merchant.trim().length > 0 &&
+    typeof fields.order_invoice_number === "string" &&
+    fields.order_invoice_number.trim().length > 0 &&
+    typeof fields.order_amount === "string" &&
+    fields.order_amount.trim().length > 0
+  );
 }
 
 function computeRemainingFromDeadline(
@@ -126,19 +220,97 @@ function computeRemainingFromDeadline(
   return Math.max(0, Math.ceil((deadlineClientMs - nowMs) / 1_000));
 }
 
-function reservationAuthorityRank(order: ReservationDetail): number {
-  if (order.status === "ISSUED") return 4;
-  if (
-    order.isRefundReleased ||
-    order.status === "CONFIRMED" ||
-    order.status === "PENDING_COMMIT_EVIDENCE" ||
-    order.isPendingCommitEvidence
-  ) {
-    return 3;
+function computeServerRemainingMs(order: ReservationDetail): number {
+  if (order.status !== "HOLDING" || order.remainingSeconds <= 0) {
+    return 0;
   }
-  if (order.status === "EXPIRED" || order.remainingSeconds <= 0) return 2;
-  return 1;
+  const remainingFromFieldMs = Math.max(0, order.remainingSeconds * 1_000);
+  const parsedServerNow = Date.parse(order.serverNow);
+  const parsedExpiresAt = order.expiresAt
+    ? Date.parse(order.expiresAt)
+    : Number.NaN;
+  if (Number.isFinite(parsedServerNow) && Number.isFinite(parsedExpiresAt)) {
+    const serverDiffMs = Math.max(0, parsedExpiresAt - parsedServerNow);
+    return Math.min(serverDiffMs, remainingFromFieldMs);
+  }
+  return remainingFromFieldMs;
 }
+
+function effectiveServerStatus(
+  order: ReservationDetail,
+  expiredByClock: boolean,
+): ReservationDetail["status"] {
+  if (order.isRefundReleased) return "CONFIRMED";
+  if (
+    order.isPendingCommitEvidence ||
+    order.status === "PENDING_COMMIT_EVIDENCE"
+  ) {
+    return "PENDING_COMMIT_EVIDENCE";
+  }
+  if (
+    order.status === "HOLDING" &&
+    (expiredByClock || order.remainingSeconds <= 0)
+  ) {
+    return "EXPIRED";
+  }
+  return order.status;
+}
+
+function isAllowedReservationTransition(
+  current: { order: ReservationDetail; locallyExpired: boolean } | null,
+  next: ReservationDetail,
+  nextExpiredByClock: boolean,
+  source: "load" | "refresh" | "checkout",
+): boolean {
+  const nextStatus = effectiveServerStatus(next, nextExpiredByClock);
+  if (!current) return true;
+  if (current.order.id !== next.id) return false;
+
+  const cur = current.order;
+  const curStatus = effectiveServerStatus(cur, current.locallyExpired);
+
+  if (curStatus === "ISSUED" || cur.persistedStatus === "ISSUED") {
+    return nextStatus === "ISSUED";
+  }
+  if (cur.isRefundReleased) {
+    return Boolean(next.isRefundReleased);
+  }
+  if (cur.persistedStatus === "CONFIRMED") {
+    if (
+      nextStatus === "HOLDING" ||
+      nextStatus === "EXPIRED" ||
+      next.persistedStatus === "HOLDING" ||
+      next.persistedStatus === "EXPIRED"
+    ) {
+      return false;
+    }
+    return true;
+  }
+  if (curStatus === "PENDING_COMMIT_EVIDENCE") {
+    // Pre-commit BR-20 rollback (persisted HOLDING) may validly sweep to EXPIRED or settle to CONFIRMED/ISSUED/refund.
+    // It must never regress back to payable HOLDING.
+    return nextStatus !== "HOLDING";
+  }
+  if (curStatus === "EXPIRED") {
+    // Expired reservation must never regress back to HOLDING, but may advance if IPN settled before deadline.
+    return nextStatus !== "HOLDING";
+  }
+  if (source === "checkout" && current.locallyExpired && nextStatus === "HOLDING") {
+    return false;
+  }
+  return true;
+}
+
+type CheckoutAuthority =
+  | { status: "idle" }
+  | { status: "active"; reservationId: string; data: PreparedCheckout }
+  | {
+      status: "revoked";
+      reservationId: string;
+      reason: "conflict" | "unauthorized" | "forbidden" | "expired" | "superseded";
+    };
+
+type ReconciliationState = "idle" | "reconciling" | "failed";
 
 export default function OrderCheckoutView({
   reservationId,
@@ -147,11 +319,35 @@ export default function OrderCheckoutView({
   reservationId: string;
   returnHint: string | null;
 }) {
+  return <OwnedOrderCheckout key={reservationId} reservationId={reservationId} returnHint={returnHint} />;
+}
+
+function OwnedOrderCheckout({
+  reservationId,
+  returnHint,
+}: {
+  reservationId: string;
+  returnHint: string | null;
+}) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const canMutateRef = useRef(canMutate);
+  useEffect(() => { canMutateRef.current = canMutate; }, [canMutate]);
+  const [elapsedClock] = useState(() => ({ wall: Date.now(), elapsed: performance.now() }));
+  const checkoutNow = useCallback(() => {
+    return elapsedClock.wall + performance.now() - elapsedClock.elapsed;
+  }, [elapsedClock]);
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
-  const [checkoutState, setCheckoutState] = useState<{
-    reservationId: string;
-    data: PreparedCheckout;
-  } | null>(null);
+  const [checkoutAuthority, setCheckoutAuthority] = useState<CheckoutAuthority>({
+    status: "idle",
+  });
+  const [reconciliationState, setReconciliationState] =
+    useState<ReconciliationState>("idle");
   const [actionError, setActionError] = useState("");
   const [actionNotice, setActionNotice] = useState("");
   const [isPreparing, setIsPreparing] = useState(false);
@@ -160,14 +356,17 @@ export default function OrderCheckoutView({
     reservationId: string;
     ms: number;
   } | null>(null);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [nowMs, setNowMs] = useState<number>(() => checkoutNow());
   const autoRefreshedDeadlineRef = useRef<number | null>(null);
   const qrStageRef = useRef<HTMLElement | null>(null);
   const mountedRef = useRef(true);
   const activeReservationIdRef = useRef(reservationId);
   const requestSeqRef = useRef(0);
   const latestAuthoritativeSeqRef = useRef(0);
-  const latestAuthoritativeRankRef = useRef(0);
+  const latestCommittedRef = useRef<{
+    order: ReservationDetail;
+    locallyExpired: boolean;
+  } | null>(null);
   const lockedDeadlineRef = useRef<{
     reservationId: string;
     expiresAt: string | null;
@@ -175,8 +374,6 @@ export default function OrderCheckoutView({
   } | null>(null);
   const pendingScrollToQrRef = useRef(false);
 
-  const checkout =
-    checkoutState?.reservationId === reservationId ? checkoutState.data : null;
   const deadlineClientMs =
     deadlineState?.reservationId === reservationId ? deadlineState.ms : null;
 
@@ -191,7 +388,7 @@ export default function OrderCheckoutView({
     activeReservationIdRef.current = reservationId;
     requestSeqRef.current = 0;
     latestAuthoritativeSeqRef.current = 0;
-    latestAuthoritativeRankRef.current = 0;
+    latestCommittedRef.current = null;
     lockedDeadlineRef.current = null;
     autoRefreshedDeadlineRef.current = null;
     pendingScrollToQrRef.current = false;
@@ -202,6 +399,7 @@ export default function OrderCheckoutView({
       next: ViewState,
       seq: number,
       source: "load" | "refresh" | "checkout",
+      requestStartedAt: number,
     ): { accepted: boolean; holdingEligible: boolean } => {
       if (!mountedRef.current) {
         return { accepted: false, holdingEligible: false };
@@ -212,6 +410,22 @@ export default function OrderCheckoutView({
           return { accepted: false, holdingEligible: false };
         }
         latestAuthoritativeSeqRef.current = seq;
+        if (next.status === "unauthorized") {
+          setCheckoutAuthority({
+            status: "revoked",
+            reservationId: activeReservationIdRef.current,
+            reason: "unauthorized",
+          });
+          setActionNotice("");
+          reportUnauthorizedRef.current?.();
+        } else if (next.status === "forbidden" || next.status === "not-found") {
+          setCheckoutAuthority({
+            status: "revoked",
+            reservationId: activeReservationIdRef.current,
+            reason: "forbidden",
+          });
+          setActionNotice("");
+        }
         setView(next);
         setDeadlineState(null);
         return { accepted: true, holdingEligible: false };
@@ -221,112 +435,111 @@ export default function OrderCheckoutView({
       if (data.id !== activeReservationIdRef.current) {
         return { accepted: false, holdingEligible: false };
       }
+      if (seq < latestAuthoritativeSeqRef.current) {
+        return { accepted: false, holdingEligible: false };
+      }
 
-      const syncedAt = Date.now();
+      const receivedAt = checkoutNow();
+      const serverRemainingMs = computeServerRemainingMs(data);
       let effectiveDeadline: number | null = null;
       let expiredByClock = false;
 
-      if (data.status === "HOLDING" && data.remainingSeconds > 0) {
-        const computedFromRemaining = syncedAt + data.remainingSeconds * 1_000;
-        const parsedExpiresAt = data.expiresAt
-          ? Date.parse(data.expiresAt)
-          : Number.NaN;
-        const clockAligned =
-          Number.isFinite(parsedExpiresAt) &&
-          Math.abs(parsedExpiresAt - computedFromRemaining) <= 120_000;
-        const candidateDeadline = clockAligned
-          ? Math.min(parsedExpiresAt, computedFromRemaining)
-          : computedFromRemaining;
-
+      if (data.status === "HOLDING" && serverRemainingMs > 0) {
+        // Anchor deadline to server-calculated remaining duration minus request elapsed time:
+        // immune to client clock skew (+60s / -60s) and never extended by slow network responses.
+        const candidateDeadline = Math.min(
+          receivedAt + serverRemainingMs,
+          requestStartedAt + serverRemainingMs,
+        );
         const prevLocked = lockedDeadlineRef.current;
         if (
           prevLocked &&
           prevLocked.reservationId === data.id &&
           prevLocked.expiresAt === data.expiresAt
         ) {
-          // Never extend an existing reservation deadline forward from a delayed or stale response.
           effectiveDeadline = Math.min(
             prevLocked.deadlineClientMs,
             candidateDeadline,
           );
         } else {
           effectiveDeadline = candidateDeadline;
-          lockedDeadlineRef.current = {
-            reservationId: data.id,
-            expiresAt: data.expiresAt,
-            deadlineClientMs: effectiveDeadline,
-          };
         }
-        if (syncedAt >= effectiveDeadline) {
+        lockedDeadlineRef.current = {
+          reservationId: data.id,
+          expiresAt: data.expiresAt,
+          deadlineClientMs: effectiveDeadline,
+        };
+        if (receivedAt >= effectiveDeadline) {
           expiredByClock = true;
         }
+      } else if (data.status === "HOLDING") {
+        expiredByClock = true;
       }
 
-      const rawRank = reservationAuthorityRank(data);
-      const effectiveRank =
-        rawRank === 1 && expiredByClock ? 2 : rawRank;
+      const allowed = isAllowedReservationTransition(
+        latestCommittedRef.current,
+        data,
+        expiredByClock,
+        source,
+      );
+      if (!allowed) {
+        return { accepted: false, holdingEligible: false };
+      }
+
+      const nextEffectiveStatus = effectiveServerStatus(data, expiredByClock);
 
       if (source === "checkout") {
-        // Reject stale checkout snapshots superseded by a newer refresh, higher authoritative state,
-        // or a reservation whose deadline has already elapsed.
         if (
-          seq < latestAuthoritativeSeqRef.current ||
-          effectiveRank < latestAuthoritativeRankRef.current
-        ) {
-          return { accepted: false, holdingEligible: false };
-        }
-        if (
-          effectiveRank >= 2 ||
+          nextEffectiveStatus !== "HOLDING" ||
           !data.canCheckout ||
           data.isRefundReleased ||
           data.isPendingCommitEvidence
         ) {
           latestAuthoritativeSeqRef.current = seq;
-          latestAuthoritativeRankRef.current = Math.max(
-            latestAuthoritativeRankRef.current,
-            effectiveRank,
-          );
+          latestCommittedRef.current = {
+            order: data,
+            locallyExpired: expiredByClock,
+          };
           setView(next);
-          setNowMs(syncedAt);
+          setNowMs(receivedAt);
           setDeadlineState(
             effectiveDeadline !== null
               ? { reservationId: data.id, ms: effectiveDeadline }
               : null,
           );
-          setCheckoutState(null);
+          setCheckoutAuthority({
+            status: "revoked",
+            reservationId: data.id,
+            reason: nextEffectiveStatus === "EXPIRED" ? "expired" : "superseded",
+          });
           setActionNotice("");
           return { accepted: true, holdingEligible: false };
-        }
-      } else {
-        if (seq < latestAuthoritativeSeqRef.current) {
-          return { accepted: false, holdingEligible: false };
-        }
-        if (effectiveRank < latestAuthoritativeRankRef.current) {
-          return { accepted: false, holdingEligible: false };
         }
       }
 
       latestAuthoritativeSeqRef.current = seq;
-      latestAuthoritativeRankRef.current = Math.max(
-        latestAuthoritativeRankRef.current,
-        effectiveRank,
-      );
+      latestCommittedRef.current = {
+        order: data,
+        locallyExpired: expiredByClock,
+      };
       setView(next);
-      setNowMs(syncedAt);
+      setNowMs(receivedAt);
 
-      if (effectiveRank === 1 && effectiveDeadline !== null) {
+      if (nextEffectiveStatus === "HOLDING" && effectiveDeadline !== null) {
         setDeadlineState({ reservationId: data.id, ms: effectiveDeadline });
         autoRefreshedDeadlineRef.current = null;
-        if (!data.canCheckout) {
-          setCheckoutState(null);
+        const eligible =
+          data.canCheckout &&
+          !data.isRefundReleased &&
+          !data.isPendingCommitEvidence;
+        if (!eligible) {
+          setCheckoutAuthority({
+            status: "revoked",
+            reservationId: data.id,
+            reason: "superseded",
+          });
         }
-        return {
-          accepted: true,
-          holdingEligible:
-            data.canCheckout &&
-            !data.isRefundReleased &&
-            !data.isPendingCommitEvidence,
-        };
+        return { accepted: true, holdingEligible: eligible };
       }
 
       setDeadlineState(
@@ -334,29 +547,34 @@ export default function OrderCheckoutView({
           ? { reservationId: data.id, ms: effectiveDeadline }
           : null,
       );
-      setCheckoutState(null);
-      if (effectiveRank >= 2 && source === "load") {
+      setCheckoutAuthority({
+        status: "revoked",
+        reservationId: data.id,
+        reason: nextEffectiveStatus === "EXPIRED" ? "expired" : "superseded",
+      });
+      if (nextEffectiveStatus !== "HOLDING") {
         setActionNotice("");
       }
       return { accepted: true, holdingEligible: false };
     },
-    [],
+    [checkoutNow],
   );
 
   useEffect(() => {
     const controller = new AbortController();
     const seq = ++requestSeqRef.current;
+    const startedAt = checkoutNow();
 
     async function run() {
       const next = await loadOrderState(reservationId, controller.signal);
       if (next && !controller.signal.aborted) {
-        applyViewState(next, seq, "load");
+        applyViewState(next, seq, "load", startedAt);
       }
     }
 
     void run();
     return () => controller.abort();
-  }, [applyViewState, reservationId]);
+  }, [applyViewState, reservationId, checkoutNow]);
 
   const liveSecondsForGuard =
     view.status === "ready"
@@ -366,14 +584,26 @@ export default function OrderCheckoutView({
           view.data.remainingSeconds,
         )
       : 0;
+  const checkoutRevokedOrReconciling =
+    !canMutate ||
+    reconciliationState !== "idle" ||
+    (checkoutAuthority.status === "revoked" &&
+      checkoutAuthority.reservationId === reservationId);
   const checkoutStillAllowed =
     view.status === "ready" &&
+    !checkoutRevokedOrReconciling &&
     view.data.status === "HOLDING" &&
     view.data.canCheckout &&
     !view.data.isRefundReleased &&
     !view.data.isPendingCommitEvidence &&
     liveSecondsForGuard > 0;
-  const activeCheckout = checkoutStillAllowed ? checkout : null;
+  const activeCheckout =
+    checkoutStillAllowed &&
+    checkoutAuthority.status === "active" &&
+    checkoutAuthority.reservationId === reservationId &&
+    isValidPreparedCheckout(checkoutAuthority.data)
+      ? checkoutAuthority.data
+      : null;
 
   useEffect(() => {
     if (!activeCheckout || !pendingScrollToQrRef.current) return;
@@ -413,6 +643,7 @@ export default function OrderCheckoutView({
 
   const refreshStatus = useCallback(async () => {
     const seq = ++requestSeqRef.current;
+    const startedAt = checkoutNow();
     const targetId = reservationId;
     setIsRefreshing(true);
     setActionError("");
@@ -421,16 +652,39 @@ export default function OrderCheckoutView({
       return;
     }
     if (next) {
-      const outcome = applyViewState(next, seq, "refresh");
-      if (outcome.accepted && next.status === "ready") {
-        setActionNotice("Đã cập nhật trạng thái chính thức từ máy chủ.");
-        if (!outcome.holdingEligible) {
-          setCheckoutState(null);
+      const outcome = applyViewState(next, seq, "refresh", startedAt);
+      if (outcome.accepted) {
+        setReconciliationState("idle");
+        if (next.status === "ready") {
+          setActionNotice("Đã cập nhật trạng thái chính thức từ máy chủ.");
+          if (outcome.holdingEligible) {
+            setCheckoutAuthority((prev) =>
+              prev.status === "revoked" ? { status: "idle" } : prev,
+            );
+          } else {
+            setCheckoutAuthority({
+              status: "revoked",
+              reservationId: targetId,
+              reason: "superseded",
+            });
+          }
         }
+      } else {
+        // Never leave the view stuck on loading after a manual retry if a stale transition is rejected.
+        setView((prev) => {
+          if (prev.status !== "loading") return prev;
+          if (latestCommittedRef.current) {
+            return { status: "ready", data: latestCommittedRef.current.order };
+          }
+          return {
+            status: "error",
+            message: "Không thể xác minh trạng thái mới nhất của đơn giữ vé.",
+          };
+        });
       }
     }
     setIsRefreshing(false);
-  }, [applyViewState, reservationId]);
+  }, [applyViewState, reservationId, checkoutNow]);
 
   const isHoldingWithDeadline =
     view.status === "ready" &&
@@ -449,15 +703,21 @@ export default function OrderCheckoutView({
     };
 
     const syncClock = () => {
-      const current = Date.now();
+      const current = checkoutNow();
       setNowMs(current);
       if (current >= deadlineClientMs) {
         stopTimer();
-        latestAuthoritativeRankRef.current = Math.max(
-          latestAuthoritativeRankRef.current,
-          2,
-        );
-        setCheckoutState(null);
+        if (latestCommittedRef.current) {
+          latestCommittedRef.current = {
+            ...latestCommittedRef.current,
+            locallyExpired: true,
+          };
+        }
+        setCheckoutAuthority({
+          status: "revoked",
+          reservationId: activeReservationIdRef.current,
+          reason: "expired",
+        });
         setActionNotice("");
         if (autoRefreshedDeadlineRef.current !== deadlineClientMs) {
           autoRefreshedDeadlineRef.current = deadlineClientMs;
@@ -467,7 +727,7 @@ export default function OrderCheckoutView({
     };
 
     syncClock();
-    if (Date.now() < deadlineClientMs) {
+    if (checkoutNow() < deadlineClientMs) {
       timer = window.setInterval(syncClock, 1_000);
     }
 
@@ -484,10 +744,12 @@ export default function OrderCheckoutView({
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", syncClock);
     };
-  }, [deadlineClientMs, isHoldingWithDeadline, refreshStatus]);
+  }, [deadlineClientMs, isHoldingWithDeadline, refreshStatus, checkoutNow]);
 
   async function handlePrepareCheckout() {
+    if (!canMutateRef.current || checkoutRevokedOrReconciling || isPreparing) return;
     const seq = ++requestSeqRef.current;
+    const startedAt = checkoutNow();
     const targetId = reservationId;
     setIsPreparing(true);
     setActionError("");
@@ -497,18 +759,39 @@ export default function OrderCheckoutView({
       if (!mountedRef.current || activeReservationIdRef.current !== targetId) {
         return;
       }
+      if (!canMutateRef.current) {
+        setCheckoutAuthority({ status: "revoked", reservationId: targetId, reason: "superseded" });
+        return;
+      }
       const outcome = applyViewState(
         { status: "ready", data: result.reservation },
         seq,
         "checkout",
+        startedAt,
       );
       if (!outcome.accepted || !outcome.holdingEligible) {
-        // Stale or already-expired snapshot: never resurrect QR or display checkout notice.
-        setCheckoutState(null);
+        setCheckoutAuthority({
+          status: "revoked",
+          reservationId: targetId,
+          reason: "superseded",
+        });
+        return;
+      }
+      if (!isValidPreparedCheckout(result.checkout)) {
+        setCheckoutAuthority({ status: "idle" });
+        setActionNotice("");
+        setActionError(
+          "Cấu hình liên kết cổng thanh toán SePay từ máy chủ không hợp lệ. Vui lòng không chuyển khoản và liên hệ ban tổ chức.",
+        );
         return;
       }
       pendingScrollToQrRef.current = true;
-      setCheckoutState({ reservationId: targetId, data: result.checkout });
+      setReconciliationState("idle");
+      setCheckoutAuthority({
+        status: "active",
+        reservationId: targetId,
+        data: result.checkout,
+      });
       setActionNotice(
         `Đã khởi tạo phiên SePay VietQR cho đúng hóa đơn ${result.checkout.invoiceCode}.`,
       );
@@ -516,24 +799,90 @@ export default function OrderCheckoutView({
       if (!mountedRef.current || activeReservationIdRef.current !== targetId) {
         return;
       }
-      if (seq < latestAuthoritativeSeqRef.current) {
+      if (seq < latestAuthoritativeSeqRef.current &&
+          !(error instanceof ReservationApiError && [401, 403, 409].includes(error.status))) {
         return;
       }
       if (error instanceof ReservationApiError) {
-        setActionError(error.message);
+        if (error.status === 401) {
+          setCheckoutAuthority({
+            status: "revoked",
+            reservationId: targetId,
+            reason: "unauthorized",
+          });
+          setReconciliationState("idle");
+          setActionNotice("");
+          setActionError("");
+          setView({ status: "unauthorized" });
+          reportUnauthorizedRef.current?.();
+          return;
+        }
+        if (error.status === 403) {
+          const msg =
+            error.message.trim().toLowerCase() === "forbidden"
+              ? "Bạn không có quyền mở thanh toán cho đơn đặt vé này."
+              : error.message;
+          setCheckoutAuthority({
+            status: "revoked",
+            reservationId: targetId,
+            reason: "forbidden",
+          });
+          setReconciliationState("idle");
+          setActionNotice("");
+          setActionError("");
+          setView({ status: "forbidden", message: msg });
+          return;
+        }
         if (error.status === 409) {
+          // Immediately revoke old gateway, QR, copy fields, and instructions BEFORE waiting for GET reconciliation.
+          setCheckoutAuthority({
+            status: "revoked",
+            reservationId: targetId,
+            reason: "conflict",
+          });
+          setReconciliationState("reconciling");
+          setActionNotice("");
+          setActionError(error.message);
+
           const refreshSeq = ++requestSeqRef.current;
+          const refreshStartedAt = checkoutNow();
           const refreshed = await loadOrderState(targetId);
           if (
             refreshed &&
             mountedRef.current &&
             activeReservationIdRef.current === targetId
           ) {
-            applyViewState(refreshed, refreshSeq, "refresh");
+            if (refreshed.status === "error") {
+              setReconciliationState("failed");
+            } else {
+              const outcome = applyViewState(
+                refreshed,
+                refreshSeq,
+                "refresh",
+                refreshStartedAt,
+              );
+              if (outcome.accepted) {
+                setReconciliationState("idle");
+                if (refreshed.status === "ready" && outcome.holdingEligible) {
+                  setCheckoutAuthority({ status: "idle" });
+                }
+              } else {
+                setReconciliationState("failed");
+              }
+            }
           }
-          setCheckoutState(null);
+          return;
         }
+        setActionNotice("");
+        setCheckoutAuthority((prev) =>
+          prev.status === "active" ? { status: "idle" } : prev,
+        );
+        setActionError(error.message);
       } else {
+        setActionNotice("");
+        setCheckoutAuthority((prev) =>
+          prev.status === "active" ? { status: "idle" } : prev,
+        );
         setActionError(
           "Không thể khởi tạo phiên thanh toán SePay. Vui lòng thử lại.",
         );
@@ -635,40 +984,60 @@ export default function OrderCheckoutView({
       : order.status === "HOLDING" && liveRemainingSeconds === 0
         ? "EXPIRED"
         : order.status;
-  const statusBadgeLabel = order.isRefundReleased
-    ? "Đã hoàn tiền ngoài hệ thống"
-    : reservationStatusLabels[displayStatus];
+  const isHoldingRevokedOrReconciling =
+    displayStatus === "HOLDING" &&
+    (reconciliationState !== "idle" ||
+      (checkoutAuthority.status === "revoked" &&
+        checkoutAuthority.reservationId === reservationId &&
+        checkoutAuthority.reason === "conflict"));
 
-  const badgeTone = order.isRefundReleased
-    ? "ue-status-draft"
-    : displayStatus === "ISSUED" || displayStatus === "CONFIRMED"
-      ? "ue-status-published"
-      : displayStatus === "EXPIRED"
-        ? "ue-status-rejected"
-        : "ue-status-changes_requested";
+  const statusBadgeLabel = isHoldingRevokedOrReconciling
+    ? reconciliationState === "reconciling"
+      ? "Đang đối soát trạng thái đơn"
+      : "Phiên thanh toán đã thu hồi"
+    : order.isRefundReleased
+      ? "Đã hoàn tiền ngoài hệ thống"
+      : reservationStatusLabels[displayStatus];
 
-  const BadgeIcon = order.isRefundReleased
-    ? CheckCircle2
-    : displayStatus === "ISSUED" || displayStatus === "CONFIRMED"
+  const badgeTone = isHoldingRevokedOrReconciling
+    ? "ue-status-changes_requested"
+    : order.isRefundReleased
+      ? "ue-status-draft"
+      : displayStatus === "ISSUED" || displayStatus === "CONFIRMED"
+        ? "ue-status-published"
+        : displayStatus === "EXPIRED"
+          ? "ue-status-rejected"
+          : "ue-status-changes_requested";
+
+  const BadgeIcon = isHoldingRevokedOrReconciling
+    ? Clock
+    : order.isRefundReleased
       ? CheckCircle2
-      : displayStatus === "EXPIRED"
-        ? XCircle
-        : Clock;
+      : displayStatus === "ISSUED" || displayStatus === "CONFIRMED"
+        ? CheckCircle2
+        : displayStatus === "EXPIRED"
+          ? XCircle
+          : Clock;
 
   const hasQrAsideFirst =
-    (Boolean(activeCheckout) && displayStatus === "HOLDING" && order.canCheckout) ||
+    (Boolean(activeCheckout) &&
+      !checkoutRevokedOrReconciling &&
+      displayStatus === "HOLDING" &&
+      order.canCheckout) ||
     (displayStatus === "ISSUED" && Boolean(order.ticket));
 
   const orderInfoPanel = (
     <section className="panel stack ue-checkout-info-col">
       <div className="ue-ticket-tier-head">
         <h2>Thông tin đơn giữ vé</h2>
-        {displayStatus === "HOLDING" && order.expiresAt && (
-          <span className="ue-countdown-pill" aria-live="off">
-            <Clock size={15} aria-hidden="true" />
-            Còn lại {formatCountdown(liveRemainingSeconds)}
-          </span>
-        )}
+        {!checkoutRevokedOrReconciling &&
+          displayStatus === "HOLDING" &&
+          order.expiresAt && (
+            <span className="ue-countdown-pill" aria-live="off">
+              <Clock size={15} aria-hidden="true" />
+              Còn lại {formatCountdown(liveRemainingSeconds)}
+            </span>
+          )}
       </div>
 
       <dl className="facts-grid">
@@ -704,7 +1073,32 @@ export default function OrderCheckoutView({
         )}
       </dl>
 
-      {displayStatus === "HOLDING" && order.canCheckout && (
+      {checkoutRevokedOrReconciling && displayStatus === "HOLDING" && (
+        <div className="stack">
+          <AlertBanner kind="warning">
+            {reconciliationState === "reconciling"
+              ? "Phiên thanh toán trước đã bị thu hồi theo phản hồi từ máy chủ. Đang đối soát trạng thái đơn mới nhất — không chuyển khoản thêm."
+              : "Phiên thanh toán trước đã bị thu hồi và chưa xác minh được trạng thái đơn mới nhất. Vui lòng kiểm tra trạng thái từ máy chủ trước khi thao tác."}
+          </AlertBanner>
+          <div className="form-actions">
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => void refreshStatus()}
+              disabled={isRefreshing || reconciliationState === "reconciling"}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              {isRefreshing || reconciliationState === "reconciling"
+                ? "Đang đối soát…"
+                : "Kiểm tra trạng thái từ máy chủ"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!checkoutRevokedOrReconciling &&
+        displayStatus === "HOLDING" &&
+        order.canCheckout && (
         <div className="stack">
           <p>
             Thanh toán qua kênh{" "}
@@ -740,7 +1134,9 @@ export default function OrderCheckoutView({
         </div>
       )}
 
-      {displayStatus === "HOLDING" && !order.canCheckout && (
+      {!checkoutRevokedOrReconciling &&
+        displayStatus === "HOLDING" &&
+        !order.canCheckout && (
         <div className="stack">
           <AlertBanner kind="warning">
             {order.hasOpenPaymentException
@@ -824,7 +1220,10 @@ export default function OrderCheckoutView({
         hasQrAsideFirst ? "ue-checkout-qr-aside" : ""
       }`}
     >
-      {activeCheckout && displayStatus === "HOLDING" && order.canCheckout ? (
+      {activeCheckout &&
+      !checkoutRevokedOrReconciling &&
+      displayStatus === "HOLDING" &&
+      order.canCheckout ? (
         <section
           ref={qrStageRef}
           className="ue-qr-stage"
@@ -852,7 +1251,7 @@ export default function OrderCheckoutView({
                 Mã QR mô phỏng (chỉ dùng cho kiểm thử tự động CI/local).
               </small>
             </div>
-          ) : isEmvCoQrPayload(activeCheckout.qrPayload) ? (
+          ) : isValidEmvCoQrPayload(activeCheckout.qrPayload) ? (
             <QrPreview
               value={activeCheckout.qrPayload}
               alt={`Mã QR thanh toán SePay cho hóa đơn ${activeCheckout.invoiceCode}`}
@@ -875,27 +1274,30 @@ export default function OrderCheckoutView({
             Phương thức: <strong>{activeCheckout.paymentMethod}</strong> · Tiền
             tệ: <strong>{activeCheckout.currency}</strong>
           </p>
-          {activeCheckout.mode === "LIVE" && (
-            <>
-              <p className="muted-meta">
-                Bấm nút bên dưới để chuyển tới cổng thanh toán SePay và quét
-                mã VietQR chính thức từ ngân hàng.
-              </p>
-              <form
-                method="POST"
-                action={activeCheckout.checkoutUrl}
-                style={{ width: "100%" }}
-              >
-                {Object.entries(activeCheckout.signedFields).map(([key, val]) => (
-                  <input key={key} type="hidden" name={key} value={val} />
-                ))}
-                <button type="submit" className="ue-full-cta">
-                  Chuyển tới cổng SePay
-                  <ExternalLink size={15} aria-hidden="true" />
-                </button>
-              </form>
-            </>
-          )}
+          {activeCheckout.mode === "LIVE" &&
+            isTrustedSePayCheckoutUrl(activeCheckout.checkoutUrl) && (
+              <>
+                <p className="muted-meta">
+                  Bấm nút bên dưới để chuyển tới cổng thanh toán SePay và quét
+                  mã VietQR chính thức từ ngân hàng.
+                </p>
+                <form
+                  method="POST"
+                  action={activeCheckout.checkoutUrl}
+                  style={{ width: "100%" }}
+                >
+                  {Object.entries(activeCheckout.signedFields).map(
+                    ([key, val]) => (
+                      <input key={key} type="hidden" name={key} value={val} />
+                    ),
+                  )}
+                  <button type="submit" className="ue-full-cta">
+                    Chuyển tới cổng SePay
+                    <ExternalLink size={15} aria-hidden="true" />
+                  </button>
+                </form>
+              </>
+            )}
         </section>
       ) : displayStatus === "ISSUED" && order.ticket ? (
         <section
@@ -924,7 +1326,9 @@ export default function OrderCheckoutView({
             </p>
           </div>
         </section>
-      ) : displayStatus === "HOLDING" && order.canCheckout ? (
+      ) : !checkoutRevokedOrReconciling &&
+        displayStatus === "HOLDING" &&
+        order.canCheckout ? (
         <section className="ue-info-card">
           <h3>Hướng dẫn thanh toán an toàn</h3>
           <ol className="ue-step-list">

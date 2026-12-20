@@ -13,7 +13,16 @@ import {
   ShieldCheck,
   Ticket,
 } from "lucide-react";
-import { AlertBanner, EmptyState, ErrorState, PageHeader } from "../../../../components/ui";
+import {
+  AlertBanner,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  computeTicketSalesState,
+  isTicketTierBookable,
+  readCurrentTimestampMs,
+  useSalesWindowNow,
+} from "../../../../components/ui";
 import { authHref, authReturnTarget } from "../../../_unievent/auth-links";
 import {
   ReservationApiError,
@@ -32,7 +41,11 @@ import {
 
 type ViewState =
   | { status: "loading" }
-  | { status: "ready"; data: PublicEventTicketTypesResponse }
+  | {
+      status: "ready";
+      data: PublicEventTicketTypesResponse;
+      serverOffsetMs: number;
+    }
   | { status: "not-found" }
   | { status: "error"; message: string };
 
@@ -49,7 +62,11 @@ async function loadPublicTicketView(
 ): Promise<ViewState | null> {
   try {
     const data = await fetchPublicEventTicketTypes(eventId, signal);
-    return { status: "ready", data };
+    const parsedServerTime = Date.parse(data.serverTime);
+    const serverOffsetMs = Number.isFinite(parsedServerTime)
+      ? parsedServerTime - Date.now()
+      : 0;
+    return { status: "ready", data, serverOffsetMs };
   } catch (error) {
     if (signal?.aborted) return null;
     if (error instanceof TicketTypeApiError && error.status === 404) {
@@ -97,6 +114,9 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
   const requestCodeRef = useRef<string | null>(null);
   const confirmationRef = useRef<HTMLElement | null>(null);
   const createdOrderRef = useRef<HTMLElement | null>(null);
+  const ticketWindows = view.status === "ready" ? view.data.ticketTypes : [];
+  const serverOffsetMs = view.status === "ready" ? view.serverOffsetMs : 0;
+  const effectiveNow = useSalesWindowNow(ticketWindows, serverOffsetMs);
 
   async function reloadPublicView() {
     setView({ status: "loading" });
@@ -124,19 +144,34 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
     if (!selectedType) return;
     const node = confirmationRef.current;
     if (!node) return;
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     node.focus({ preventScroll: true });
-    node.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    node.scrollIntoView?.({
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+      block: "nearest",
+    });
   }, [selectedType]);
 
   useEffect(() => {
     if (!createdOrder) return;
     const node = createdOrderRef.current;
     if (!node) return;
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     node.focus({ preventScroll: true });
-    node.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    node.scrollIntoView?.({
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+      block: "nearest",
+    });
   }, [createdOrder]);
 
   function openConfirmation(tt: PublicTicketTypeItem) {
+    if (!isTicketTierBookable(tt, readCurrentTimestampMs(serverOffsetMs))) {
+      return;
+    }
     requestCodeRef.current = generateRequestCode();
     setSelectedType(tt);
     setBookingError("");
@@ -152,6 +187,18 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
 
   async function handleConfirmReservation() {
     if (!selectedType || isSubmitting) return;
+    const liveTier =
+      (view.status === "ready"
+        ? view.data.ticketTypes.find((t) => t.id === selectedType.id)
+        : null) ?? selectedType;
+    if (
+      !isTicketTierBookable(liveTier, readCurrentTimestampMs(serverOffsetMs))
+    ) {
+      setBookingError(
+        "Loại vé này đã đóng thời gian bán hoặc hết suất nên không thể gửi yêu cầu giữ vé.",
+      );
+      return;
+    }
     setIsSubmitting(true);
     setBookingError("");
     setNeedsSignIn(false);
@@ -237,6 +284,12 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
   }
 
   const { event, ticketTypes } = view.data;
+  const selectedLiveTier = selectedType
+    ? (ticketTypes.find((tt) => tt.id === selectedType.id) ?? selectedType)
+    : null;
+  const selectedStillBookable = selectedLiveTier
+    ? isTicketTierBookable(selectedLiveTier, effectiveNow)
+    : false;
 
   return (
     <div className="ue-event-detail-shell" data-screen="SC-F05-01">
@@ -375,6 +428,12 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
               ? "Vé miễn phí sẽ được cấp ngay trong một giao dịch mà không qua cổng thanh toán."
               : "Đơn trả phí sẽ giữ suất trong đúng 15 phút theo giờ máy chủ và thanh toán qua SePay VietQR."}
           </p>
+          {!selectedStillBookable && (
+            <AlertBanner kind="warning">
+              Loại vé này hiện đã đóng thời gian bán hoặc hết suất nên không thể
+              tiếp tục giữ vé.
+            </AlertBanner>
+          )}
           {bookingError && <AlertBanner kind="error">{bookingError}</AlertBanner>}
           {needsSignIn && (
             <div>
@@ -393,7 +452,7 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
             <button
               type="button"
               onClick={() => void handleConfirmReservation()}
-              disabled={isSubmitting}
+              disabled={isSubmitting || !selectedStillBookable}
             >
               {isSubmitting
                 ? "Đang xử lý giữ vé…"
@@ -431,8 +490,8 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
         ) : (
           <ul className="ue-ticket-tier-grid">
             {ticketTypes.map((tt) => {
-              const canBook =
-                tt.salesState === "ON_SALE" && tt.availableCount > 0;
+              const liveSalesState = computeTicketSalesState(tt, effectiveNow);
+              const canBook = liveSalesState === "ON_SALE";
               const pct =
                 tt.quantity > 0
                   ? Math.min(100, Math.round((tt.availableCount / tt.quantity) * 100))
@@ -446,9 +505,9 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
                   <div className="ue-ticket-tier-head">
                     <h3 className="ue-ticket-tier-name">{tt.name}</h3>
                     <span
-                      className={`ue-status-badge ${salesBadgeTone[tt.salesState]}`}
+                      className={`ue-status-badge ${salesBadgeTone[liveSalesState]}`}
                     >
-                      {salesStateLabels[tt.salesState]}
+                      {salesStateLabels[liveSalesState]}
                     </span>
                   </div>
                   <div

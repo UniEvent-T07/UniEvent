@@ -31,7 +31,7 @@ export function Workspace({
   club?: string;
   eventId?: string;
 }) {
-  const { auth } = useUniEvent();
+  const { auth, sessionBoundaryKey } = useUniEvent();
   const usesFixtureData =
     fixtureMode &&
     (path[0] !== "reports" || (auth.state === "ready" && auth.sample));
@@ -46,6 +46,7 @@ export function Workspace({
             </div>
           )}
           <WorkspaceContent
+            key={sessionBoundaryKey}
             path={path}
             club={club}
             eventId={eventId}
@@ -110,6 +111,7 @@ function WorkspaceContent({
       <Missing />
     ) : (
       <Scanner
+        key={eventId ?? "default"}
         fixtures={fixtures}
         session={session}
         initialEventId={eventId}

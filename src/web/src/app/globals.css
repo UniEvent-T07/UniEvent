@@ -2095,6 +2095,19 @@ button.button-danger:hover:not(:disabled),
   color: var(--ue-text-secondary);
 }
 
+.ue-selected-sample-summary {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+button[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 .ue-auth-fixture-badge {
   display: inline-flex;
   align-items: center;

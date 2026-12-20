@@ -15,9 +15,11 @@ import {
 import {
   EmptyState,
   ErrorState,
+  computeTicketSalesState,
   formatEventPriceRange,
   formatVndAmount,
   summarizePublicTicketAvailability,
+  useSalesWindowNow,
 } from "./ui";
 import {
   ApiError,
@@ -36,15 +38,14 @@ function getTicketStatus(
   tt: PublicEventItem["ticketTypes"][number],
   now: number,
 ) {
-  const start = Date.parse(tt.salesStart);
-  const end = Date.parse(tt.salesEnd);
-  if (Number.isFinite(start) && start > now) {
+  const computed = computeTicketSalesState(tt, now);
+  if (computed === "UPCOMING") {
     return { label: "Sắp mở bán", tone: "ue-status-submitted" };
   }
-  if (Number.isFinite(end) && end <= now) {
+  if (computed === "ENDED") {
     return { label: "Đã đóng bán", tone: "ue-status-draft" };
   }
-  if (tt.availableCount <= 0) {
+  if (computed === "SOLD_OUT") {
     return { label: "Hết vé", tone: "ue-status-rejected" };
   }
   return { label: "Đang mở bán", tone: "ue-status-published" };
@@ -53,40 +54,8 @@ function getTicketStatus(
 export default function PublicEventDetail({ eventId }: { eventId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
-  const [now, setNow] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    if (state.status !== "ready") return;
-    let nextBoundary: number | null = null;
-    for (const tt of state.event.ticketTypes) {
-      for (const raw of [tt.salesStart, tt.salesEnd]) {
-        const ts = Date.parse(raw);
-        if (Number.isFinite(ts) && ts > now) {
-          if (nextBoundary === null || ts < nextBoundary) {
-            nextBoundary = ts;
-          }
-        }
-      }
-    }
-    const syncNow = () => setNow(Date.now());
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") syncNow();
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    window.addEventListener("focus", syncNow);
-
-    let timer: number | null = null;
-    if (nextBoundary !== null) {
-      const delayMs = Math.min(2_147_483_647, Math.max(50, nextBoundary - now + 50));
-      timer = window.setTimeout(syncNow, delayMs);
-    }
-
-    return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", handleVisibility);
-      window.removeEventListener("focus", syncNow);
-    };
-  }, [state, now]);
+  const ticketWindows = state.status === "ready" ? state.event.ticketTypes : [];
+  const now = useSalesWindowNow(ticketWindows);
 
   useEffect(() => {
     const controller = new AbortController();

@@ -25,6 +25,16 @@ export {
   AttendanceProgressBar,
 } from "./stat-card";
 export {
+  computeTicketSalesState,
+  findNextSalesWindowBoundary,
+  isTicketTierBookable,
+  readCurrentTimestampMs,
+  useSalesWindowNow,
+  type BookableTierLike,
+  type ComputedSalesState,
+  type SalesWindowLike,
+} from "./sales-window";
+export {
   EventCard,
   getTicketWindowLabel,
   type CatalogueEventCardData,

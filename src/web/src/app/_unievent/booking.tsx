@@ -24,6 +24,9 @@ import {
   CopyFieldRow,
   EmptyState,
   PageHeader,
+  computeTicketSalesState,
+  isTicketTierBookable,
+  readCurrentTimestampMs,
 } from "../../components/ui";
 import { formatDate, formatMoney, formatTimestamp, hasRole } from "./fixtures";
 import type { Event, Fixtures, Session } from "./fixtures";
@@ -38,8 +41,18 @@ const orderPath = "/workspace/orders/";
 export function useClock() {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
+    const sync = () => setNow(Date.now());
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    const timer = window.setInterval(sync, 1000);
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", sync);
+    };
   }, []);
   return now;
 }
@@ -88,17 +101,54 @@ export function EventTickets({
     return remainingTickets(fixtures.sales, type, now);
   }
   function status(type: Event["tickets"][number]) {
-    if (Date.parse(type.salesStart) > now)
+    const computed = computeTicketSalesState(
+      {
+        salesStart: type.salesStart,
+        salesEnd: type.salesEnd,
+        availableCount: remaining(type),
+      },
+      now,
+    );
+    if (computed === "UPCOMING") {
       return { label: "Sắp mở bán", tone: "ue-status-submitted" };
-    if (Date.parse(type.salesEnd) <= now)
+    }
+    if (computed === "ENDED") {
       return { label: "Đã đóng bán", tone: "ue-status-draft" };
-    return remaining(type)
-      ? { label: "Đang mở bán", tone: "ue-status-published" }
-      : { label: "Hết vé", tone: "ue-status-rejected" };
+    }
+    if (computed === "SOLD_OUT") {
+      return { label: "Hết vé", tone: "ue-status-rejected" };
+    }
+    return { label: "Đang mở bán", tone: "ue-status-published" };
   }
+
+  const selectedBookable = ticket
+    ? isTicketTierBookable(
+        {
+          salesStart: ticket.salesStart,
+          salesEnd: ticket.salesEnd,
+          availableCount: remaining(ticket),
+        },
+        now,
+      )
+    : false;
+  const unavailableSelectedTicket = Boolean(selected && ticket && !selectedBookable);
 
   function book() {
     if (!ticket || !attendee || pending.current) return;
+    const liveNow = readCurrentTimestampMs();
+    if (
+      !isTicketTierBookable(
+        {
+          salesStart: ticket.salesStart,
+          salesEnd: ticket.salesEnd,
+          availableCount: remainingTickets(fixtures.sales, ticket, liveNow),
+        },
+        liveNow,
+      )
+    ) {
+      setError("Loại vé hiện nằm ngoài giờ bán hoặc đã hết suất.");
+      return;
+    }
     pending.current = true;
     const requestId = request.current ?? crypto.randomUUID();
     request.current = requestId;
@@ -232,7 +282,14 @@ export function EventTickets({
         </ul>
       )}
 
-      {ticket && attendee && (
+      {unavailableSelectedTicket && ticket && (
+        <AlertBanner kind="warning">
+          Loại vé <strong>{ticket.name}</strong> hiện nằm ngoài thời gian mở bán
+          hoặc đã hết suất nên không thể mở hộp xác nhận giữ vé.
+        </AlertBanner>
+      )}
+
+      {ticket && attendee && selectedBookable && (
         <Confirm
           title="Xác nhận giữ một vé"
           label={

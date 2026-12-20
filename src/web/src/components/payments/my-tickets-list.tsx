@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   Calendar,
   CheckCircle2,
@@ -38,6 +39,12 @@ type State =
     };
 
 export default function MyTicketsList() {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [reportingId, setReportingId] = useState<string | null>(null);
@@ -55,6 +62,7 @@ export default function MyTicketsList() {
     async function run() {
       try {
         const data = await fetchMyTickets(controller.signal);
+        if (controller.signal.aborted) return;
         setState({
           status: "ready",
           tickets: data.tickets,
@@ -65,6 +73,7 @@ export default function MyTicketsList() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -90,7 +99,7 @@ export default function MyTicketsList() {
 
   async function handleReportSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!reportingId || reportBusy) return;
+    if (!reportingId || reportBusy || !canMutate) return;
     setReportBusy(true);
     setReportFeedback(null);
     try {
@@ -109,6 +118,12 @@ export default function MyTicketsList() {
       setReportEvidence("");
       setReloadCount((n) => n + 1);
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setReportingId(null);
+        setState({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
+        return;
+      }
       setReportFeedback({
         kind: "error",
         message:
@@ -346,7 +361,7 @@ export default function MyTicketsList() {
             />
           </label>
           <div className="actions">
-            <button type="submit" disabled={reportBusy}>
+            <button type="submit" disabled={reportBusy || !canMutate}>
               {reportBusy ? "Đang gửi báo cáo…" : "Gửi báo cáo đối soát"}
             </button>
             <button

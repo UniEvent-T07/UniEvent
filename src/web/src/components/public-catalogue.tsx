@@ -5,6 +5,7 @@ import {
   EventCatalogueView,
   EventStatusBadge,
   getTicketWindowLabel,
+  useSalesWindowNow,
   type CatalogueEventCardData,
 } from "./ui";
 import {
@@ -30,6 +31,11 @@ export function StatusBadge({ status }: { status: EventStatus }) {
 export default function PublicCatalogue() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
+  const allTicketWindows =
+    state.status === "ready"
+      ? state.events.flatMap((event) => event.ticketTypes)
+      : [];
+  const now = useSalesWindowNow(allTicketWindows);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -78,7 +84,7 @@ export default function PublicCatalogue() {
             isFree: hasFreeTickets && !hasPaidTickets,
             hasFreeTickets,
             hasPaidTickets,
-            ticketStateLabel: getTicketWindowLabel(event.ticketTypes),
+            ticketStateLabel: getTicketWindowLabel(event.ticketTypes, now),
           };
         })
       : [];

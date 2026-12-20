@@ -155,7 +155,7 @@ export function readDate(value: string) {
   return new Date(value + "+07:00").toISOString();
 }
 export function hasRole(session: Session, role: RoleAssignment["role"], scope?: string) {
-  return session.roles.some((grant) => grant.role === role && (scope === undefined || grant.scopeId === scope));
+  return Array.isArray(session?.roles) && session.roles.some((grant) => grant && grant.role === role && (scope === undefined || grant.scopeId === scope));
 }
 export function editable(event: Event) {
   return event.status === "Draft" || event.status === "Changes Requested";

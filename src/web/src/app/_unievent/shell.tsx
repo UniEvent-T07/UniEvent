@@ -36,27 +36,58 @@ import { DemoControls } from "./demo-controls";
 
 const fixturesKey = "unievent.pa51.fixtures.v1";
 const sessionKey = "unievent.pa51.session.v1";
+const tabFixtureIntentToken = "unievent.pa51.fixture-intent=1";
+const VALID_ROLES = new Set([
+  "ATTENDEE",
+  "ORGANISER",
+  "APPROVER",
+  "CHECKER",
+  "ADMINISTRATOR",
+]);
+
 type Auth =
   | { state: "loading" | "guest" | "unavailable" | "expired" }
   | { state: "ready"; session: Session; sample: boolean };
+export type SessionAuthority =
+  | "loading"
+  | "verified"
+  | "degraded"
+  | "unverified"
+  | "guest"
+  | "expired"
+  | "sample";
 type SampleStorageStatus = "pending" | "absent" | "id" | "corrupted" | "denied";
+type FixturesStorageStatus = "absent" | "valid" | "corrupted" | "denied";
 type Update = (current: Fixtures) => void;
 type Context = {
   auth: Auth;
+  sessionAuthority: SessionAuthority;
   fixtures: Fixtures | null;
   sampleInvalid: boolean;
   sampleCorrupted: boolean;
+  fixturesCorrupted: boolean;
   sampleStoragePending: boolean;
   fixtureIntent: boolean;
+  dataModeBlocked: boolean;
+  tabHadFixtureIntent: boolean;
   sessionBoundaryKey: string;
   sessionProbeDegraded: boolean;
   signInSample: (id: string) => Session | undefined;
   clearSampleSession: () => void;
+  resetCorruptedFixtures: () => void;
+  confirmServerMode: () => void;
+  reportUnauthorized: () => void;
   signOut: () => Promise<void>;
   retrySession: () => void;
   update: (action: string | null, target: string, apply: Update) => string;
 };
 const UniEventContext = createContext<Context | null>(null);
+
+export function sessionOwnerKey(session: Session, sample: boolean): string {
+  const mode = sample ? "sample" : session.demo ? "demo" : "regular";
+  const run = session.demo ? (session.demoRun ?? "") : "";
+  return `${mode}:${session.id}:${run}`;
+}
 
 export function useUniEvent() {
   const context = useContext(UniEventContext);
@@ -74,6 +105,43 @@ type StoredSessionInspection =
   | { kind: "corrupted" }
   | { kind: "denied" };
 
+type StoredFixturesInspection =
+  | { kind: "absent" }
+  | { kind: "valid"; value: Fixtures }
+  | { kind: "corrupted" }
+  | { kind: "denied" };
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function readTabFixtureIntent(): boolean {
+  if (!fixtureMode || typeof window === "undefined") return false;
+  try {
+    return (
+      typeof window.name === "string" &&
+      window.name.includes(tabFixtureIntentToken)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function setTabFixtureIntent(active: boolean) {
+  if (!fixtureMode || typeof window === "undefined") return;
+  try {
+    const current = typeof window.name === "string" ? window.name : "";
+    const parts = current
+      .split(";")
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0 && part !== tabFixtureIntentToken);
+    if (active) parts.push(tabFixtureIntentToken);
+    window.name = parts.join(";");
+  } catch {
+    // Ignore when browser restricts window.name writes.
+  }
+}
+
 function inspectSessionStorage(): StoredSessionInspection {
   if (!fixtureMode) return { kind: "absent" };
   try {
@@ -90,37 +158,201 @@ function inspectSessionStorage(): StoredSessionInspection {
   }
 }
 
-function isValidFixtures(value: unknown): value is Fixtures {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Partial<Fixtures>;
+function isValidRoleAssignment(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  if (typeof value.role !== "string" || !VALID_ROLES.has(value.role)) {
+    return false;
+  }
   if (
-    !Array.isArray(candidate.accounts) ||
-    !Array.isArray(candidate.organisations) ||
-    !Array.isArray(candidate.events) ||
-    !Array.isArray(candidate.audit)
+    value.scopeType !== undefined &&
+    value.scopeType !== null &&
+    typeof value.scopeType !== "string"
   ) {
     return false;
   }
-  if (candidate.sales !== undefined) {
-    const sales = candidate.sales as Partial<Fixtures["sales"]> | null;
-    if (
-      !sales ||
-      typeof sales !== "object" ||
-      !Array.isArray(sales.reservations) ||
-      !Array.isArray(sales.tickets)
-    ) {
-      return false;
-    }
+  if (
+    value.scopeId !== undefined &&
+    value.scopeId !== null &&
+    typeof value.scopeId !== "string"
+  ) {
+    return false;
   }
   return true;
 }
 
-function readStorage<T>(key: string): T | undefined {
+function isValidAccount(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    value.id.trim().length > 0 &&
+    typeof value.displayName === "string" &&
+    typeof value.email === "string" &&
+    typeof value.locked === "boolean" &&
+    typeof value.verified === "boolean" &&
+    Array.isArray(value.roles) &&
+    value.roles.every(isValidRoleAssignment)
+  );
+}
+
+function isValidOrganisation(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    (value.approvalUnitId === undefined || typeof value.approvalUnitId === "string") &&
+    (value.kind === "CLUB" || value.kind === "APPROVAL_UNIT") &&
+    typeof value.active === "boolean"
+  );
+}
+
+function isValidFixtureTicket(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.price === "number" &&
+    Number.isFinite(value.price) &&
+    typeof value.quantity === "number" &&
+    Number.isFinite(value.quantity) &&
+    typeof value.limit === "number" &&
+    Number.isFinite(value.limit) &&
+    typeof value.allocated === "number" &&
+    Number.isFinite(value.allocated) &&
+    isValidDate(value.salesStart) &&
+    isValidDate(value.salesEnd)
+  );
+}
+
+function isValidDate(value: unknown): boolean {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isValidReviewRound(value: unknown): boolean {
+  return isPlainRecord(value) &&
+    Number.isInteger(value.number) &&
+    isValidDate(value.submittedAt) &&
+    (value.decision === undefined || ["Approved", "Rejected", "Changes Requested"].includes(String(value.decision))) &&
+    (value.reason === undefined || typeof value.reason === "string");
+}
+
+function isValidFixtureEvent(value: unknown, legacy: boolean): boolean {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    typeof value.title === "string" &&
+    typeof value.description === "string" &&
+    typeof value.location === "string" &&
+    typeof value.poster === "string" &&
+    typeof value.clubId === "string" &&
+    typeof value.unitId === "string" &&
+    typeof value.capacity === "number" && Number.isFinite(value.capacity) &&
+    isValidDate(value.start) && isValidDate(value.end) &&
+    ["Draft", "Submitted", "Approved", "Rejected", "Changes Requested", "Published"].includes(String(value.status)) &&
+    Array.isArray(value.tickets) &&
+    value.tickets.every(isValidFixtureTicket) &&
+    ((legacy && value.rounds === undefined) ||
+      (Array.isArray(value.rounds) && value.rounds.every(isValidReviewRound))) &&
+    ((legacy && value.checkerIds === undefined) ||
+      (Array.isArray(value.checkerIds) &&
+        value.checkerIds.every((id) => typeof id === "string")))
+  );
+}
+
+function isValidAuditEntry(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  return (
+    typeof value.id === "string" &&
+    isValidDate(value.at) &&
+    typeof value.actor === "string" &&
+    typeof value.action === "string" &&
+    typeof value.target === "string"
+  );
+}
+
+function isValidSalesFixtures(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  if (!Array.isArray(value.reservations) || !Array.isArray(value.tickets)) {
+    return false;
+  }
+  const reservationsValid = value.reservations.every(
+    (item) =>
+      isPlainRecord(item) &&
+      typeof item.id === "string" &&
+      typeof item.attendeeId === "string" &&
+      typeof item.eventId === "string" &&
+      typeof item.ticketTypeId === "string" &&
+      typeof item.requestId === "string" && typeof item.invoice === "string" &&
+      typeof item.amount === "number" && Number.isFinite(item.amount) &&
+      isValidDate(item.expiresAt) &&
+      (item.confirmedAt === undefined || isValidDate(item.confirmedAt)) &&
+      (item.released === undefined || typeof item.released === "boolean") &&
+      ["HOLDING", "CONFIRMED", "ISSUED", "EXPIRED"].includes(String(item.status)),
+  );
+  const ticketsValid = value.tickets.every(
+    (item) =>
+      isPlainRecord(item) &&
+      typeof item.id === "string" &&
+      typeof item.reservationId === "string" &&
+      typeof item.qr === "string" && isValidDate(item.issuedAt) &&
+      (item.checkIn === undefined || isValidDate(item.checkIn)) &&
+      (item.checkOut === undefined || isValidDate(item.checkOut)),
+  );
+  const exceptionsValid =
+    value.exceptions === undefined ||
+    (Array.isArray(value.exceptions) &&
+      value.exceptions.every(
+        (item) =>
+          isPlainRecord(item) &&
+          typeof item.id === "string" &&
+          ["LATE_PAYMENT", "MISMATCH", "EXTRA_TRANSFER", "ISSUANCE_FAILURE", "EMAIL_FAILURE"].includes(String(item.kind)) &&
+          typeof item.receipt === "string" &&
+          typeof item.amount === "number" && Number.isFinite(item.amount) &&
+          (item.reservationId === undefined || typeof item.reservationId === "string") &&
+          (item.resolution === undefined || typeof item.resolution === "string") &&
+          (item.refund === undefined || (isPlainRecord(item.refund) &&
+            typeof item.refund.reference === "string" && isValidDate(item.refund.at) &&
+            typeof item.refund.amount === "number" && Number.isFinite(item.refund.amount) &&
+            typeof item.refund.proof === "string" && typeof item.refund.reason === "string" &&
+            typeof item.refund.notified === "string")),
+      ));
+  return reservationsValid && ticketsValid && exceptionsValid;
+}
+
+function isValidFixtures(value: unknown): value is Fixtures {
+  if (!isPlainRecord(value)) return false;
+  if (
+    !Array.isArray(value.accounts) ||
+    !Array.isArray(value.organisations) ||
+    !Array.isArray(value.events) ||
+    !Array.isArray(value.audit)
+  ) {
+    return false;
+  }
+  if (
+    !value.accounts.every(isValidAccount) ||
+    !value.organisations.every(isValidOrganisation) ||
+    !value.events.every((event) => isValidFixtureEvent(event, value.sales === undefined)) ||
+    !value.audit.every(isValidAuditEntry)
+  ) {
+    return false;
+  }
+  if (value.sales !== undefined && !isValidSalesFixtures(value.sales)) {
+    return false;
+  }
+  return true;
+}
+
+function inspectFixturesStorage(): StoredFixturesInspection {
+  if (!fixtureMode) return { kind: "absent" };
   try {
-    const value = sessionStorage.getItem(key);
-    return value ? (JSON.parse(value) as T) : undefined;
-  } catch {
-    return undefined;
+    const raw = sessionStorage.getItem(fixturesKey);
+    if (raw === null) return { kind: "absent" };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isValidFixtures(parsed)) return { kind: "corrupted" };
+    return { kind: "valid", value: parsed };
+  } catch (error) {
+    if (error instanceof SyntaxError) return { kind: "corrupted" };
+    return { kind: "denied" };
   }
 }
 
@@ -154,21 +386,39 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   const [sampleId, setSampleId] = useState<string | null>(null);
   const [sampleStorageStatus, setSampleStorageStatus] =
     useState<SampleStorageStatus>(fixtureMode ? "pending" : "absent");
+  const [fixturesStorageStatus, setFixturesStorageStatus] =
+    useState<FixturesStorageStatus>("absent");
+  const [tabHadFixtureIntent, setTabHadFixtureIntent] = useState(false);
+  const [explicitServerMode, setExplicitServerMode] = useState(false);
   const [apiAuth, setApiAuth] = useState<Auth>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [boundaryEpoch, setBoundaryEpoch] = useState(0);
   const [sessionProbeDegraded, setSessionProbeDegraded] = useState(false);
   const signedIn = useRef(false);
-  const lastVerifiedSessionRef = useRef<Session | null>(null);
+  const lastVerifiedOwnerKeyRef = useRef<string | null>(null);
   const prevAuthKindRef = useRef<Auth["state"]>("loading");
+  const sessionProbeRef = useRef<AbortController | null>(null);
+  const boundaryEpochRef = useRef(0);
+
+  function advanceBoundary() {
+    boundaryEpochRef.current += 1;
+    setBoundaryEpoch(boundaryEpochRef.current);
+  }
+
+  function revokeSessionProbe() {
+    sessionProbeRef.current?.abort();
+    sessionProbeRef.current = null;
+  }
 
   useEffect(() => {
     if (!fixtureMode) return;
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      const rawStored = readStorage<unknown>(fixturesKey);
-      const validStored = isValidFixtures(rawStored) ? rawStored : undefined;
+      const fixturesInspected = inspectFixturesStorage();
+      setFixturesStorageStatus(fixturesInspected.kind);
+      const validStored =
+        fixturesInspected.kind === "valid" ? fixturesInspected.value : undefined;
       const seed = createFixtures();
       const data: Fixtures =
         validStored && !validStored.sales
@@ -185,6 +435,10 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
               ],
               events: validStored.events.map((event) => ({
                 ...event,
+                rounds: Array.isArray(event.rounds) ? event.rounds : [],
+                checkerIds: Array.isArray(event.checkerIds)
+                  ? event.checkerIds
+                  : [],
                 tickets: Array.isArray(event.tickets)
                   ? event.tickets.map((ticket) =>
                       ticket.id === "tt_locked" || ticket.id === "tt_free_open"
@@ -195,12 +449,37 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
               })),
               sales: createSalesFixtures(),
             }
-          : validStored ?? seed;
-      if (data !== validStored) writeStorage(fixturesKey, data);
+          : validStored
+            ? {
+                ...validStored,
+                sales: {
+                  ...validStored.sales,
+                  exceptions: Array.isArray(validStored.sales.exceptions)
+                    ? validStored.sales.exceptions
+                    : [],
+                },
+              }
+            : seed;
+      if (fixturesInspected.kind === "absent" || (validStored && !validStored.sales)) {
+        writeStorage(fixturesKey, data);
+      }
       latest.current = data;
       setFixtures(data);
 
       const inspected = inspectSessionStorage();
+      const hadTabIntent = readTabFixtureIntent();
+      if (inspected.kind === "id") {
+        setTabFixtureIntent(true);
+        setTabHadFixtureIntent(true);
+      } else if (inspected.kind === "denied") {
+        setTabHadFixtureIntent(hadTabIntent);
+      } else if (inspected.kind === "absent") {
+        // A missing persisted ID cannot erase explicit fixture intent. Writes
+        // may have failed while reads still work, or storage may be evicted.
+        setTabHadFixtureIntent(hadTabIntent);
+      } else {
+        setTabHadFixtureIntent(true);
+      }
       setSampleStorageStatus(inspected.kind);
       setSampleId(inspected.kind === "id" ? inspected.id : null);
     });
@@ -210,19 +489,36 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sampleCorrupted = fixtureMode && sampleStorageStatus === "corrupted";
+  const fixturesCorrupted =
+    fixtureMode && fixturesStorageStatus === "corrupted";
   const sampleStoragePending =
     fixtureMode && sampleStorageStatus === "pending";
+  const dataModeBlocked =
+    fixtureMode &&
+    (sampleStorageStatus === "denied" ||
+      (sampleStorageStatus === "absent" && tabHadFixtureIntent)) &&
+    !explicitServerMode &&
+    sampleId === null;
   const fixtureIntent =
     fixtureMode && (sampleId !== null || sampleCorrupted);
 
   useEffect(() => {
     if (fixtureMode) {
       if (sampleStorageStatus === "pending") return;
-      if (fixtureIntent) return;
-      const inspected = inspectSessionStorage();
-      if (inspected.kind === "id" || inspected.kind === "corrupted") return;
+      if (fixtureIntent || dataModeBlocked) return;
+      if (!explicitServerMode) {
+        const inspected = inspectSessionStorage();
+        if (
+          inspected.kind === "id" ||
+          inspected.kind === "corrupted" ||
+          inspected.kind === "denied"
+        ) {
+          return;
+        }
+      }
     }
     const controller = new AbortController();
+    sessionProbeRef.current = controller;
     async function loadSession() {
       try {
         const response = await fetch("/api/auth/me", {
@@ -233,15 +529,15 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
         if (response.status === 401) {
           setSessionProbeDegraded(false);
           const hadOwnerOrUnverified =
-            lastVerifiedSessionRef.current !== null ||
+            lastVerifiedOwnerKeyRef.current !== null ||
             prevAuthKindRef.current === "unavailable";
-          lastVerifiedSessionRef.current = null;
+          lastVerifiedOwnerKeyRef.current = null;
           const nextState: Auth["state"] = signedIn.current
             ? "expired"
             : "guest";
           prevAuthKindRef.current = nextState;
           if (hadOwnerOrUnverified) {
-            setBoundaryEpoch((value) => value + 1);
+            advanceBoundary();
           }
           setApiAuth({ state: nextState });
           return;
@@ -250,22 +546,23 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
         const session: Session = await response.json();
         if (controller.signal.aborted) return;
         setSessionProbeDegraded(false);
-        const prevOwner = lastVerifiedSessionRef.current?.id ?? null;
+        const nextOwnerKey = sessionOwnerKey(session, false);
+        const prevOwnerKey = lastVerifiedOwnerKeyRef.current;
         const prevKind = prevAuthKindRef.current;
         const shouldResetBoundary =
-          (prevOwner !== null && prevOwner !== session.id) ||
+          (prevOwnerKey !== null && prevOwnerKey !== nextOwnerKey) ||
           prevKind === "guest" ||
           prevKind === "expired";
-        lastVerifiedSessionRef.current = session;
+        lastVerifiedOwnerKeyRef.current = nextOwnerKey;
         signedIn.current = true;
         prevAuthKindRef.current = "ready";
         if (shouldResetBoundary) {
-          setBoundaryEpoch((value) => value + 1);
+          advanceBoundary();
         }
         setApiAuth({ state: "ready", session, sample: false });
       } catch {
         if (controller.signal.aborted) return;
-        if (lastVerifiedSessionRef.current !== null) {
+        if (lastVerifiedOwnerKeyRef.current !== null) {
           // Transient 5xx/network probe failure after a verified session:
           // keep the verified shell/form intact and surface retry feedback.
           setSessionProbeDegraded(true);
@@ -277,65 +574,143 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     }
     void loadSession();
     return () => controller.abort();
-  }, [pathname, attempt, sampleId, sampleStorageStatus, fixtureIntent]);
+  }, [
+    pathname,
+    attempt,
+    sampleId,
+    sampleStorageStatus,
+    fixtureIntent,
+    dataModeBlocked,
+    explicitServerMode,
+  ]);
 
   const sample = fixtures?.accounts.find(
-    (account) => account.id === sampleId && account.verified && !account.locked,
+    (account) =>
+      Boolean(account) &&
+      account.id === sampleId &&
+      account.verified &&
+      !account.locked,
   );
   const sampleInvalid = Boolean(
-    fixtureMode && (sampleCorrupted || (sampleId && fixtures && !sample)),
+    fixtureMode &&
+      (sampleCorrupted ||
+        (sampleId && fixturesCorrupted) ||
+        (sampleId && fixtures && !sample)),
   );
   const auth: Auth = sampleStoragePending
     ? { state: "loading" }
-    : sampleCorrupted
-      ? { state: "expired" }
-      : sampleId
-        ? sample
-          ? { state: "ready", session: sample, sample: true }
-          : { state: "expired" }
-        : apiAuth;
+    : dataModeBlocked
+      ? { state: "guest" }
+      : sampleCorrupted || (sampleId && fixturesCorrupted)
+        ? { state: "expired" }
+        : sampleId
+          ? sample
+            ? { state: "ready", session: sample, sample: true }
+            : { state: "expired" }
+          : apiAuth;
+
+  const sessionAuthority: SessionAuthority =
+    sampleStoragePending || auth.state === "loading"
+      ? "loading"
+      : auth.state === "ready"
+        ? auth.sample
+          ? "sample"
+          : sessionProbeDegraded
+            ? "degraded"
+            : "verified"
+        : auth.state === "unavailable"
+          ? "unverified"
+          : auth.state;
 
   function signInSample(id: string) {
     const account = latest.current?.accounts.find(
-      (item) => item.id === id && item.verified && !item.locked,
+      (item) => Boolean(item) && item.id === id && item.verified && !item.locked,
     );
     if (!fixtureMode || !account) return;
+    revokeSessionProbe();
+    setExplicitServerMode(false);
+    setTabFixtureIntent(true);
+    setTabHadFixtureIntent(true);
     setSampleStorageStatus("id");
     setSampleId(id);
+    advanceBoundary();
     writeStorage(sessionKey, id);
     return account;
   }
 
+  function resetCorruptedFixtures() {
+    if (!fixtureMode) return;
+    const fresh = createFixtures();
+    latest.current = fresh;
+    setFixtures(fresh);
+    setFixturesStorageStatus("valid");
+    writeStorage(fixturesKey, fresh);
+    advanceBoundary();
+  }
+
   function clearSampleSession() {
+    revokeSessionProbe();
     removeStorage(sessionKey);
+    setTabFixtureIntent(false);
+    setTabHadFixtureIntent(false);
+    if (fixturesStorageStatus === "corrupted") {
+      const fresh = createFixtures();
+      latest.current = fresh;
+      setFixtures(fresh);
+      setFixturesStorageStatus("valid");
+      writeStorage(fixturesKey, fresh);
+    }
     setSampleId(null);
+    setExplicitServerMode(true);
     setSampleStorageStatus("absent");
     setSessionProbeDegraded(false);
-    lastVerifiedSessionRef.current = null;
+    lastVerifiedOwnerKeyRef.current = null;
     prevAuthKindRef.current = "loading";
+    advanceBoundary();
     setApiAuth({ state: "loading" });
     setAttempt((value) => value + 1);
   }
 
+  function confirmServerMode() {
+    revokeSessionProbe();
+    setTabFixtureIntent(false);
+    setTabHadFixtureIntent(false);
+    removeStorage(sessionKey);
+    setSampleId(null);
+    setExplicitServerMode(true);
+    setSessionProbeDegraded(false);
+    lastVerifiedOwnerKeyRef.current = null;
+    prevAuthKindRef.current = "loading";
+    advanceBoundary();
+    setApiAuth({ state: "loading" });
+    setAttempt((value) => value + 1);
+  }
+
+  function reportUnauthorized() {
+    if (sampleId || sampleCorrupted || dataModeBlocked) return;
+    // A response owned by an unmounted boundary must not expire its successor.
+    if (boundaryEpoch !== boundaryEpochRef.current) return;
+    revokeSessionProbe();
+    setSessionProbeDegraded(false);
+    lastVerifiedOwnerKeyRef.current = null;
+    prevAuthKindRef.current = "expired";
+    advanceBoundary();
+    setApiAuth({ state: "expired" });
+  }
+
   async function signOut() {
-    if (sampleId || sampleCorrupted) {
-      removeStorage(sessionKey);
-      setSampleId(null);
-      setSampleStorageStatus("absent");
-      setSessionProbeDegraded(false);
-      lastVerifiedSessionRef.current = null;
-      prevAuthKindRef.current = "loading";
-      setApiAuth({ state: "loading" });
-      setAttempt((value) => value + 1);
+    if (sampleId || sampleCorrupted || dataModeBlocked) {
+      clearSampleSession();
       return;
     }
     const response = await fetch("/api/auth/logout", { method: "POST" });
     if (!response.ok && response.status !== 401) throw new Error();
+    revokeSessionProbe();
     signedIn.current = false;
-    lastVerifiedSessionRef.current = null;
+    lastVerifiedOwnerKeyRef.current = null;
     prevAuthKindRef.current = "guest";
     setSessionProbeDegraded(false);
-    setBoundaryEpoch((value) => value + 1);
+    advanceBoundary();
     setApiAuth({ state: "guest" });
   }
 
@@ -366,15 +741,22 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     <UniEventContext.Provider
       value={{
         auth,
+        sessionAuthority,
         fixtures,
         sampleInvalid,
         sampleCorrupted,
+        fixturesCorrupted,
         sampleStoragePending,
         fixtureIntent,
+        dataModeBlocked,
+        tabHadFixtureIntent,
         sessionBoundaryKey: `session-${boundaryEpoch}`,
         sessionProbeDegraded,
         signInSample,
         clearSampleSession,
+        resetCorruptedFixtures,
+        confirmServerMode,
+        reportUnauthorized,
         signOut,
         update,
         retrySession: () => setAttempt((value) => value + 1),
@@ -560,13 +942,39 @@ export function PublicEventSource({
   sample: ReactNode;
   children: ReactNode;
 }) {
-  const { auth, retrySession, clearSampleSession, sampleInvalid } = useUniEvent();
+  const {
+    auth,
+    retrySession,
+    clearSampleSession,
+    confirmServerMode,
+    sampleInvalid,
+    dataModeBlocked,
+    tabHadFixtureIntent,
+  } = useUniEvent();
   if (!fixtureMode) return children;
   if (auth.state === "loading")
     return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
   if (auth.state === "ready" && !auth.sample) return children;
   return (
     <>
+      {dataModeBlocked && (
+        <div className="ue-alert ue-alert-warning" role="status">
+          <div className="ue-alert-body ue-alert-inline-row">
+            <span>
+              {tabHadFixtureIntent
+                ? "Trình duyệt đang chặn đọc lưu trữ của phiên dữ liệu mẫu. Đang giữ chế độ dữ liệu mẫu cục bộ và không gọi API máy chủ."
+                : "Trình duyệt đang chặn đọc sessionStorage nên chưa thể xác định chế độ phiên. Chọn tiếp tục với máy chủ nếu bạn muốn đọc dữ liệu thật."}
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={confirmServerMode}
+            >
+              <span>Tiếp tục với phiên máy chủ thật</span>
+            </button>
+          </div>
+        </div>
+      )}
       {auth.state === "unavailable" && (
         <div className="ue-alert ue-alert-warning" role="status">
           <div className="ue-alert-body ue-alert-inline-row">
@@ -924,7 +1332,16 @@ export function AccessRequired({
 }: {
   children: (session: Session) => ReactNode;
 }) {
-  const { auth, retrySession } = useUniEvent();
+  const {
+    auth,
+    retrySession,
+    dataModeBlocked,
+    tabHadFixtureIntent,
+    confirmServerMode,
+    fixturesCorrupted,
+    resetCorruptedFixtures,
+    clearSampleSession,
+  } = useUniEvent();
   const pathname = usePathname();
   const router = useRouter();
   const loginPath =
@@ -934,8 +1351,68 @@ export function AccessRequired({
       ...(auth.state === "expired" ? { expired: "1" } : {}),
     });
   useEffect(() => {
-    if (auth.state === "expired") router.replace(loginPath);
-  }, [auth.state, loginPath, router]);
+    if (!dataModeBlocked && !fixturesCorrupted && auth.state === "expired") {
+      router.replace(loginPath);
+    }
+  }, [auth.state, dataModeBlocked, fixturesCorrupted, loginPath, router]);
+  if (dataModeBlocked) {
+    return (
+      <section
+        className="ue-form-section"
+        role="alert"
+        data-testid="sample-mode-api-block"
+      >
+        <h1>
+          {tabHadFixtureIntent
+            ? "Không thể đọc phiên dữ liệu mẫu đã chọn"
+            : "Không xác định được nguồn dữ liệu của tab này"}
+        </h1>
+        <p>
+          Trình duyệt đang chặn quyền đọc lưu trữ phiên mẫu. Hãy chọn lại nguồn
+          dữ liệu rõ ràng trước khi tiếp tục.
+        </p>
+        <div className="actions">
+          <Link className="button" href={loginPath}>
+            Mở lại trang đăng nhập
+          </Link>
+          <button
+            type="button"
+            className="secondary"
+            onClick={confirmServerMode}
+          >
+            Tiếp tục với phiên máy chủ thật
+          </button>
+        </div>
+      </section>
+    );
+  }
+  if (fixturesCorrupted) {
+    return (
+      <section
+        className="ue-form-section"
+        role="alert"
+        data-testid="sample-mode-api-block"
+      >
+        <h1>Dữ liệu mẫu lưu trong trình duyệt không hợp lệ</h1>
+        <p>
+          Cấu trúc dữ liệu mẫu trong tab đã bị hỏng. Bạn có thể khôi phục dữ
+          liệu mẫu mặc định hoặc thoát phiên mẫu để dùng API thật.
+        </p>
+        <div className="actions">
+          <button type="button" onClick={resetCorruptedFixtures}>
+            Khôi phục dữ liệu mẫu mặc định
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={clearSampleSession}
+          >
+            Thoát phiên mẫu để dùng API thật
+          </button>
+        </div>
+      </section>
+    );
+  }
   if (auth.state === "ready") return children(auth.session);
   if (auth.state === "loading")
     return <Feedback>Đang tải thông tin tài khoản…</Feedback>;
@@ -1222,27 +1699,114 @@ export function WorkspaceShell({
   );
 }
 
+type SampleBlockReason =
+  | "active"
+  | "invalid"
+  | "corrupted"
+  | "storage-denied"
+  | "ambiguous-denied";
+
+function SampleModeApiEquivalentLink({ pathname }: { pathname: string | null }) {
+  const params = useSearchParams();
+  const search = params.toString();
+  const fullPath = pathname
+    ? search
+      ? `${pathname}?${search}`
+      : pathname
+    : null;
+  const sampleHref = toFixtureEquivalentPath(fullPath) ?? "/me";
+  return (
+    <Link className="button" href={sampleHref}>
+      Mở màn hình dữ liệu mẫu tương ứng
+    </Link>
+  );
+}
+
+function ProtectedSignInLink({ expired }: { expired: boolean }) {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const search = params.toString();
+  const currentPath = pathname
+    ? search
+      ? `${pathname}?${search}`
+      : pathname
+    : "/";
+  const returnTarget = authReturnTarget(currentPath);
+  const href = expired
+    ? `/login?${new URLSearchParams({
+        ...(returnTarget ? { next: returnTarget } : {}),
+        expired: "1",
+      }).toString()}`
+    : authHref("/login", returnTarget);
+  return (
+    <Link className="button" href={href}>
+      Đăng nhập
+    </Link>
+  );
+}
+
+function ProtectedSignInRequired({ expired }: { expired: boolean }) {
+  return (
+    <section className="ue-form-section signed-out" role="alert">
+      <h1>
+        {expired
+          ? "Phiên đăng nhập đã hết hạn"
+          : "Cần đăng nhập để tiếp tục"}
+      </h1>
+      <p>
+        {expired
+          ? "Phiên của bạn đã hết hạn hoặc bị thu hồi. Vui lòng đăng nhập lại để truy cập dữ liệu tài khoản."
+          : "Bạn cần đăng nhập bằng tài khoản hợp lệ để truy cập màn hình này."}
+      </p>
+      <div className="actions">
+        <Suspense
+          fallback={
+            <Link className="button" href="/login">
+              Đăng nhập
+            </Link>
+          }
+        >
+          <ProtectedSignInLink expired={expired} />
+        </Suspense>
+      </div>
+    </section>
+  );
+}
+
 function SampleModeApiBlock({
   reason = "active",
 }: {
-  reason?: "active" | "invalid" | "corrupted";
+  reason?: SampleBlockReason;
 }) {
   const pathname = usePathname();
-  const { clearSampleSession } = useUniEvent();
-  const sampleHref = toFixtureEquivalentPath(pathname) ?? "/me";
+  const {
+    clearSampleSession,
+    confirmServerMode,
+    resetCorruptedFixtures,
+    fixturesCorrupted,
+  } = useUniEvent();
+  const fallbackHref = toFixtureEquivalentPath(pathname) ?? "/me";
 
   const heading =
-    reason === "corrupted"
-      ? "Phiên dữ liệu mẫu trong trình duyệt không hợp lệ"
-      : reason === "invalid"
-        ? "Phiên dữ liệu mẫu đã lưu không còn khả dụng"
-        : "Đang dùng phiên dữ liệu mẫu";
+    reason === "storage-denied"
+      ? "Không thể đọc phiên dữ liệu mẫu đã chọn"
+      : reason === "ambiguous-denied"
+        ? "Cần xác nhận nguồn dữ liệu cho tab này"
+        : reason === "corrupted"
+          ? "Dữ liệu hoặc phiên mẫu trong trình duyệt không hợp lệ"
+          : reason === "invalid"
+            ? "Phiên dữ liệu mẫu đã lưu không còn khả dụng"
+            : "Đang dùng phiên dữ liệu mẫu";
   const body =
-    reason === "corrupted"
-      ? "Dữ liệu phiên mẫu lưu trong tab bị hỏng nên màn hình API thật đã bị chặn trước khi gửi yêu cầu để tránh thao tác nhầm dưới phiên máy chủ khác."
-      : reason === "invalid"
-        ? "Tài khoản mẫu đã lưu không tồn tại, chưa xác minh hoặc đã bị khóa. Màn hình API thật vẫn bị chặn trước khi gửi yêu cầu cho tới khi bạn thoát phiên mẫu."
-        : "Màn hình API thật này đã bị chặn trước khi gửi yêu cầu để đảm bảo phiên dữ liệu mẫu không đọc hoặc ghi nhầm dữ liệu trên máy chủ.";
+    reason === "storage-denied"
+      ? "Tab này đã chọn phiên dữ liệu mẫu nhưng trình duyệt hiện đang chặn đọc sessionStorage. Màn hình API thật đã bị chặn trước khi gửi yêu cầu để không tự chuyển ngầm sang phiên máy chủ."
+      : reason === "ambiguous-denied"
+        ? "Trình duyệt đang chặn đọc sessionStorage nên hệ thống không thể xác minh tab này có đang giữ phiên dữ liệu mẫu hay không. Vui lòng chọn rõ nguồn dữ liệu trước khi gửi yêu cầu nghiệp vụ."
+        : reason === "corrupted"
+          ? "Dữ liệu mẫu hoặc phiên mẫu lưu trong tab bị hỏng nên màn hình API thật đã bị chặn trước khi gửi yêu cầu để tránh thao tác nhầm dưới phiên máy chủ khác."
+          : reason === "invalid"
+            ? "Tài khoản mẫu đã lưu không tồn tại, chưa xác minh hoặc đã bị khóa. Màn hình API thật vẫn bị chặn trước khi gửi yêu cầu cho tới khi bạn thoát phiên mẫu."
+            : "Màn hình API thật này đã bị chặn trước khi gửi yêu cầu để đảm bảo phiên dữ liệu mẫu không đọc hoặc ghi nhầm dữ liệu trên máy chủ.";
 
   return (
     <section
@@ -1264,18 +1828,48 @@ function SampleModeApiBlock({
       <p>{body}</p>
       <div className="actions">
         {reason === "active" && (
-          <Link className="button" href={sampleHref}>
-            Mở màn hình dữ liệu mẫu tương ứng
-          </Link>
+          <Suspense
+            fallback={
+              <Link className="button" href={fallbackHref}>
+                Mở màn hình dữ liệu mẫu tương ứng
+              </Link>
+            }
+          >
+            <SampleModeApiEquivalentLink pathname={pathname} />
+          </Suspense>
         )}
-        <button
-          type="button"
-          className={reason === "active" ? "secondary" : "button"}
-          onClick={clearSampleSession}
-        >
-          <LogOut size={16} aria-hidden="true" />
-          <span>Thoát phiên mẫu để dùng API thật</span>
-        </button>
+        {reason === "corrupted" && fixturesCorrupted && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={resetCorruptedFixtures}
+          >
+            <RefreshCw size={15} aria-hidden="true" />
+            <span>Khôi phục dữ liệu mẫu mặc định</span>
+          </button>
+        )}
+        {reason === "ambiguous-denied" ? (
+          <>
+            <button
+              type="button"
+              onClick={confirmServerMode}
+            >
+              <span>Tiếp tục với phiên máy chủ thật</span>
+            </button>
+            <Link className="button secondary" href="/login">
+              Chọn phiên dữ liệu mẫu
+            </Link>
+          </>
+        ) : (
+          <button
+            type="button"
+            className={reason === "active" ? "secondary" : "button"}
+            onClick={clearSampleSession}
+          >
+            <LogOut size={16} aria-hidden="true" />
+            <span>Thoát phiên mẫu để dùng API thật</span>
+          </button>
+        )}
       </div>
     </section>
   );
@@ -1297,22 +1891,30 @@ export function ApiRouteGuard({
       </div>
     );
   }
+  if (ctx.dataModeBlocked) {
+    return (
+      <SampleModeApiBlock
+        reason={ctx.tabHadFixtureIntent ? "storage-denied" : "ambiguous-denied"}
+      />
+    );
+  }
   if (ctx.fixtureIntent) {
-    const reason = ctx.sampleCorrupted
-      ? "corrupted"
-      : ctx.auth.state === "ready" && ctx.auth.sample
-        ? "active"
-        : "invalid";
+    const reason: SampleBlockReason =
+      ctx.sampleCorrupted || ctx.fixturesCorrupted
+        ? "corrupted"
+        : ctx.auth.state === "ready" && ctx.auth.sample
+          ? "active"
+          : "invalid";
     return <SampleModeApiBlock reason={reason} />;
   }
-  if (fixtureMode && ctx.auth.state === "loading") {
+  if ((requireSession || fixtureMode) && ctx.auth.state === "loading") {
     return (
       <div className="panel" data-testid="session-loading">
         <p role="status">Đang kiểm tra phiên đăng nhập…</p>
       </div>
     );
   }
-  if (requireSession && fixtureMode && ctx.auth.state === "unavailable") {
+  if (requireSession && ctx.auth.state === "unavailable") {
     return (
       <section className="ue-form-section" role="alert">
         <h1>Không thể xác minh phiên đăng nhập</h1>
@@ -1325,19 +1927,41 @@ export function ApiRouteGuard({
             <RefreshCw size={15} aria-hidden="true" />
             <span>Thử lại</span>
           </button>
-          <Link className="button secondary" href="/login">
-            Đăng nhập
-          </Link>
+          <Suspense
+            fallback={
+              <Link className="button secondary" href="/login">
+                Đăng nhập
+              </Link>
+            }
+          >
+            <ProtectedSignInLink expired={false} />
+          </Suspense>
         </div>
       </section>
     );
   }
-  return <>{children}</>;
+  if (
+    requireSession &&
+    (ctx.auth.state === "guest" || ctx.auth.state === "expired")
+  ) {
+    return <ProtectedSignInRequired expired={ctx.auth.state === "expired"} />;
+  }
+  return (
+    <div key={ctx.sessionBoundaryKey} className="ue-session-boundary">
+      {children}
+    </div>
+  );
 }
 
 export function ManagementPageShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const ctx = useOptionalUniEvent();
   if (!ctx) return <>{children}</>;
+  // Only the blank new-proposal draft may mount before initial verification.
+  // Private records and editors of existing records require a verified owner.
+  if (ctx.auth.state === "unavailable" && pathname.split("?")[0] !== "/proposals/new") {
+    return <ApiRouteGuard requireSession>{children}</ApiRouteGuard>;
+  }
   if (ctx.sampleStoragePending) {
     return (
       <div className="panel" data-testid="session-loading">
@@ -1345,7 +1969,17 @@ export function ManagementPageShell({ children }: { children: ReactNode }) {
       </div>
     );
   }
+  if (ctx.dataModeBlocked) {
+    return (
+      <SampleModeApiBlock
+        reason={ctx.tabHadFixtureIntent ? "storage-denied" : "ambiguous-denied"}
+      />
+    );
+  }
   if (ctx.fixtureIntent) {
+    if (ctx.sampleCorrupted || ctx.fixturesCorrupted) {
+      return <SampleModeApiBlock reason="corrupted" />;
+    }
     if (ctx.auth.state === "ready" && ctx.auth.sample) {
       return (
         <WorkspaceShell session={ctx.auth.session} sampleData>
@@ -1353,11 +1987,7 @@ export function ManagementPageShell({ children }: { children: ReactNode }) {
         </WorkspaceShell>
       );
     }
-    return (
-      <SampleModeApiBlock
-        reason={ctx.sampleCorrupted ? "corrupted" : "invalid"}
-      />
-    );
+    return <SampleModeApiBlock reason="invalid" />;
   }
   if (ctx.auth.state === "loading") {
     return (
@@ -1366,18 +1996,22 @@ export function ManagementPageShell({ children }: { children: ReactNode }) {
       </div>
     );
   }
+  if (ctx.auth.state === "guest" || ctx.auth.state === "expired") {
+    return <ProtectedSignInRequired expired={ctx.auth.state === "expired"} />;
+  }
   const activeSession =
     ctx.auth.state === "ready" && !ctx.auth.sample ? ctx.auth.session : null;
   return (
     <div className={activeSession ? "workspace" : "ue-workspace-single"}>
       {activeSession ? <WorkspaceChrome session={activeSession} /> : null}
       <div className="workspace-content">
-        {ctx.sessionProbeDegraded ? (
+        {ctx.sessionProbeDegraded || ctx.auth.state === "unavailable" ? (
           <div className="ue-alert ue-alert-warning" role="status">
             <div className="ue-alert-body ue-alert-inline-row">
               <span>
-                Tạm thời không xác minh lại được phiên máy chủ. Dữ liệu đang
-                nhập vẫn được giữ nguyên.
+                {ctx.sessionProbeDegraded
+                  ? "Tạm thời không xác minh lại được phiên máy chủ. Dữ liệu đang nhập vẫn được giữ nguyên."
+                  : "Chưa xác minh được phiên máy chủ. Bản nháp đang được giữ tạm; hãy thử lại để xác minh phiên trước khi lưu."}
               </span>
               <button
                 type="button"
@@ -1385,7 +2019,9 @@ export function ManagementPageShell({ children }: { children: ReactNode }) {
                 onClick={ctx.retrySession}
               >
                 <RefreshCw size={14} aria-hidden="true" />
-                <span>Thử lại</span>
+                <span>
+                  {ctx.sessionProbeDegraded ? "Thử lại" : "Xác minh lại phiên"}
+                </span>
               </button>
             </div>
           </div>
