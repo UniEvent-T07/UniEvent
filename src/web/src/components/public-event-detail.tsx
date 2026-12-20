@@ -32,8 +32,10 @@ type State =
   | { status: "error"; message: string }
   | { status: "ready"; event: PublicEventItem };
 
-function getTicketStatus(tt: PublicEventItem["ticketTypes"][number]) {
-  const now = Date.now();
+function getTicketStatus(
+  tt: PublicEventItem["ticketTypes"][number],
+  now: number,
+) {
   const start = Date.parse(tt.salesStart);
   const end = Date.parse(tt.salesEnd);
   if (Number.isFinite(start) && start > now) {
@@ -51,6 +53,40 @@ function getTicketStatus(tt: PublicEventItem["ticketTypes"][number]) {
 export default function PublicEventDetail({ eventId }: { eventId: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
+  const [now, setNow] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (state.status !== "ready") return;
+    let nextBoundary: number | null = null;
+    for (const tt of state.event.ticketTypes) {
+      for (const raw of [tt.salesStart, tt.salesEnd]) {
+        const ts = Date.parse(raw);
+        if (Number.isFinite(ts) && ts > now) {
+          if (nextBoundary === null || ts < nextBoundary) {
+            nextBoundary = ts;
+          }
+        }
+      }
+    }
+    const syncNow = () => setNow(Date.now());
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") syncNow();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("focus", syncNow);
+
+    let timer: number | null = null;
+    if (nextBoundary !== null) {
+      const delayMs = Math.min(2_147_483_647, Math.max(50, nextBoundary - now + 50));
+      timer = window.setTimeout(syncNow, delayMs);
+    }
+
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("focus", syncNow);
+    };
+  }, [state, now]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -152,7 +188,7 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
   const hasFreeOnly =
     prices.length > 0 && prices.every((price) => price === 0);
   const priceSummary = formatEventPriceRange(prices);
-  const availability = summarizePublicTicketAvailability(event.ticketTypes);
+  const availability = summarizePublicTicketAvailability(event.ticketTypes, now);
   const ticketsHref = `/events/${encodeURIComponent(event.id)}/tickets`;
 
   return (
@@ -203,11 +239,22 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
                   </span>
                   <span className="muted-meta">{availability.summaryText}</span>
                 </div>
-                <Link className="button ue-full-cta" href={ticketsHref}>
-                  <Ticket size={16} aria-hidden="true" />
-                  Chọn &amp; giữ vé
-                  <ArrowRight size={15} aria-hidden="true" />
-                </Link>
+                {availability.hasBookableSeats ? (
+                  <Link className="button ue-full-cta" href={ticketsHref}>
+                    <Ticket size={16} aria-hidden="true" />
+                    Chọn &amp; giữ vé
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                ) : (
+                  <Link
+                    className="button secondary ue-full-cta"
+                    href={ticketsHref}
+                  >
+                    <Ticket size={16} aria-hidden="true" />
+                    Xem thông tin loại vé
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                )}
               </div>
             )}
 
@@ -271,11 +318,22 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
               {event.ticketTypes.length > 0 ? (
                 <>
                   <p className="muted-meta">{availability.summaryText}</p>
-                  <Link className="button ue-full-cta" href={ticketsHref}>
-                    <Ticket size={16} aria-hidden="true" />
-                    Chọn &amp; giữ vé
-                    <ArrowRight size={15} aria-hidden="true" />
-                  </Link>
+                  {availability.hasBookableSeats ? (
+                    <Link className="button ue-full-cta" href={ticketsHref}>
+                      <Ticket size={16} aria-hidden="true" />
+                      Chọn &amp; giữ vé
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <Link
+                      className="button secondary ue-full-cta"
+                      href={ticketsHref}
+                    >
+                      <Ticket size={16} aria-hidden="true" />
+                      Xem thông tin loại vé
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+                  )}
                 </>
               ) : (
                 <p className="muted-meta">{availability.summaryText}</p>
@@ -300,7 +358,9 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
           </div>
           {event.ticketTypes.length > 0 && (
             <Link className="button secondary" href={ticketsHref}>
-              Chọn &amp; giữ vé
+              {availability.hasBookableSeats
+                ? "Chọn & giữ vé"
+                : "Xem thông tin loại vé"}
               <ArrowRight size={15} aria-hidden="true" />
             </Link>
           )}
@@ -314,7 +374,7 @@ export default function PublicEventDetail({ eventId }: { eventId: string }) {
         ) : (
           <ul className="ue-ticket-tier-grid">
             {event.ticketTypes.map((tt) => {
-              const badge = getTicketStatus(tt);
+              const badge = getTicketStatus(tt, now);
               const pct =
                 tt.quantity > 0
                   ? Math.min(100, Math.round((tt.availableCount / tt.quantity) * 100))

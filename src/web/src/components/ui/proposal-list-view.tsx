@@ -200,6 +200,13 @@ export function ProposalListView({
                   type="button"
                   className={`ue-chip ${statusFilter === option.value ? "is-active" : ""}`}
                   aria-pressed={statusFilter === option.value}
+                  onFocus={(event) => {
+                    event.currentTarget.scrollIntoView?.({
+                      inline: "nearest",
+                      block: "nearest",
+                      behavior: "auto",
+                    });
+                  }}
                   onClick={() => setStatusFilter(option.value)}
                 >
                   {chipLabel} ({count})

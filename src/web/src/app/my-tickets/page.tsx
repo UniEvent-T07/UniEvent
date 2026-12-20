@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/ui";
 
 export default function MyTicketsPage() {
   return (
-    <ApiRouteGuard>
+    <ApiRouteGuard requireSession>
       <div className="stack">
         <PageHeader
           eyebrow="Người tham dự"

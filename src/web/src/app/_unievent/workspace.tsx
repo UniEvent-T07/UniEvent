@@ -22,7 +22,15 @@ import { Forbidden } from "./ui";
 
 const administration = ["roles", "organisations", "accounts", "audit"];
 
-export function Workspace({ path, club }: { path: string[]; club?: string }) {
+export function Workspace({
+  path,
+  club,
+  eventId,
+}: {
+  path: string[];
+  club?: string;
+  eventId?: string;
+}) {
   const { auth } = useUniEvent();
   const usesFixtureData =
     fixtureMode &&
@@ -37,7 +45,12 @@ export function Workspace({ path, club }: { path: string[]; club?: string }) {
               <span>Dữ liệu mẫu · chỉ lưu trong tab này</span>
             </div>
           )}
-          <WorkspaceContent path={path} club={club} session={session} />
+          <WorkspaceContent
+            path={path}
+            club={club}
+            eventId={eventId}
+            session={session}
+          />
         </WorkspaceShell>
       )}
     </AccessRequired>
@@ -47,10 +60,12 @@ export function Workspace({ path, club }: { path: string[]; club?: string }) {
 function WorkspaceContent({
   path,
   club,
+  eventId,
   session,
 }: {
   path: string[];
   club?: string;
+  eventId?: string;
   session: Session;
 }) {
   const { fixtures, auth } = useUniEvent();
@@ -91,7 +106,15 @@ function WorkspaceContent({
   if (!fixtures) return <Feedback>Đang tải dữ liệu mẫu…</Feedback>;
 
   if (section === "checker")
-    return id ? <Missing /> : <Scanner fixtures={fixtures} session={session} />;
+    return id ? (
+      <Missing />
+    ) : (
+      <Scanner
+        fixtures={fixtures}
+        session={session}
+        initialEventId={eventId}
+      />
+    );
   if (section === "my-tickets")
     return tab ? (
       <Missing />

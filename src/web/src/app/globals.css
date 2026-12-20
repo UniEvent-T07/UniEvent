@@ -1783,7 +1783,6 @@ button.button-danger:hover:not(:disabled),
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   border-radius: var(--radius-2xl);
-  overflow: hidden;
   border: 1px solid var(--ue-border);
   background: var(--ue-surface);
   box-shadow: var(--ue-shadow-lg);
@@ -1796,6 +1795,7 @@ button.button-danger:hover:not(:disabled),
   justify-content: flex-start;
   gap: 1.625rem;
   padding: clamp(1.75rem, 3.2vw, 2.5rem);
+  border-radius: calc(var(--radius-2xl) - 1px) 0 0 calc(var(--radius-2xl) - 1px);
   background: linear-gradient(155deg, var(--ue-navy-deep) 0%, var(--ue-navy) 52%, var(--ue-primary) 100%);
   color: #ffffff;
   overflow: hidden;
@@ -1907,39 +1907,55 @@ button.button-danger:hover:not(:disabled),
 .ue-auth-form-pane {
   padding: clamp(1.5rem, 3vw, 2.25rem);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.0625rem;
   align-content: start;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 0 calc(var(--radius-2xl) - 1px) calc(var(--radius-2xl) - 1px) 0;
 }
 
 .ue-auth-mobile-banner {
   display: none;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.75rem;
   padding: 0.875rem 1rem;
   border-radius: var(--radius-lg);
   background: linear-gradient(135deg, var(--ue-navy-deep), var(--ue-primary));
   color: #ffffff;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ue-auth-mobile-banner > div {
+  min-width: 0;
+  flex: 1 1 8rem;
 }
 
 .ue-auth-mobile-banner strong {
   display: block;
   font-size: 0.95rem;
   color: #ffffff;
+  overflow-wrap: break-word;
 }
 
 .ue-auth-mobile-banner span {
   display: block;
   font-size: 0.78rem;
   color: #ccfbf1;
+  overflow-wrap: break-word;
 }
 
 .ue-auth-head {
   display: grid;
   gap: 0.375rem;
+  min-width: 0;
 }
 
 .ue-auth-head h1 {
   font-size: clamp(1.5rem, 2.2vw, 1.75rem);
+  overflow-wrap: break-word;
 }
 
 .ue-auth-head p {
@@ -1950,11 +1966,16 @@ button.button-danger:hover:not(:disabled),
 .ue-auth-primary-box {
   display: grid;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .ue-microsoft-btn {
   width: 100%;
+  max-width: 100%;
   min-height: 48px;
+  height: auto;
+  white-space: normal;
+  text-align: center;
   background: var(--ue-primary);
   color: #ffffff;
   font-size: 0.95rem;
@@ -1982,6 +2003,7 @@ button.button-danger:hover:not(:disabled),
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+  min-width: 0;
 }
 
 .ue-divider::before,
@@ -1994,23 +2016,51 @@ button.button-danger:hover:not(:disabled),
 
 .ue-auth-secondary-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   padding: 1rem 1.125rem;
   border-radius: var(--radius-xl);
   background: var(--ue-bg);
   border: 1px solid var(--ue-border);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ue-auth-secondary-card label,
+.ue-auth-fixture-card label {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ue-auth-secondary-card input,
+.ue-auth-fixture-card select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ue-auth-secondary-card button,
+.ue-auth-fixture-card button {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  height: auto;
 }
 
 .ue-auth-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .ue-auth-card-head h2 {
   font-size: 0.975rem;
   font-weight: 700;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .ue-auth-card-badge {
@@ -2030,11 +2080,14 @@ button.button-danger:hover:not(:disabled),
 
 .ue-auth-fixture-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   padding: 1rem 1.125rem;
   border-radius: var(--radius-xl);
   background: #f0fdfa;
   border: 1px dashed #5eead4;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ue-auth-fixture-card p {
@@ -2266,10 +2319,17 @@ button.button-danger:hover:not(:disabled),
   flex-shrink: 0;
 }
 
+.ue-workspace-single {
+  display: block;
+  min-width: 0;
+}
+
 .ue-workspace-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-width: 0;
+  max-width: 100%;
 }
 
 /* ============================================================================
@@ -2278,7 +2338,10 @@ button.button-danger:hover:not(:disabled),
 
 .ue-page-header {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ue-breadcrumb-back,
@@ -2306,12 +2369,15 @@ button.button-danger:hover:not(:disabled),
   align-items: flex-end;
   justify-content: space-between;
   gap: 1rem 1.5rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ue-page-header-copy {
   display: grid;
   gap: 0.25rem;
   min-width: 0;
+  max-width: 100%;
 }
 
 .ue-eyebrow,
@@ -2327,6 +2393,9 @@ button.button-danger:hover:not(:disabled),
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.2;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 .ue-page-subtitle {
@@ -2340,12 +2409,31 @@ button.button-danger:hover:not(:disabled),
   flex-wrap: wrap;
   align-items: center;
   gap: 0.625rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ue-page-actions > a,
+.ue-page-actions > button,
+.ue-cta-btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  height: auto;
 }
 
 .ue-account-profile-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.875rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ue-account-profile-head > div {
+  min-width: 0;
+  flex: 1 1 8rem;
 }
 
 /* ============================================================================
@@ -3276,6 +3364,17 @@ button.button-danger:hover:not(:disabled),
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   gap: 1.25rem;
   align-items: start;
+  overflow-anchor: none;
+}
+
+.ue-checkout-info-col {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.ue-checkout-qr-col {
+  grid-column: 2;
+  grid-row: 1;
 }
 
 .ue-qr-stage {
@@ -4300,6 +4399,8 @@ button.button-danger:hover:not(:disabled),
 .ue-register-card,
 .ue-dev-login-card {
   width: min(100%, 34rem);
+  min-width: 0;
+  max-width: 100%;
   margin-inline: auto;
   display: grid;
   gap: 1.125rem;
@@ -4316,6 +4417,8 @@ button.button-danger:hover:not(:disabled),
   padding: 0;
   display: grid;
   gap: 0.625rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ue-register-steps li {
@@ -4328,6 +4431,14 @@ button.button-danger:hover:not(:disabled),
   background: var(--ue-bg);
   font-size: 0.875rem;
   color: var(--ue-text-secondary);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.ue-register-steps li > span:not(.ue-step-num) {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow-wrap: anywhere;
 }
 
 /* ============================================================================
@@ -4786,9 +4897,10 @@ dialog .actions {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .ue-checkout-layout > .ue-qr-stage,
-  .ue-checkout-layout > .ue-checkout-qr-aside {
-    order: -1;
+  .ue-checkout-info-col,
+  .ue-checkout-qr-col {
+    grid-column: auto;
+    grid-row: auto;
   }
 
   .ue-detail-poster-frame {
@@ -4851,6 +4963,10 @@ dialog .actions {
 
   .ue-auth-brand-pane {
     display: none;
+  }
+
+  .ue-auth-form-pane {
+    border-radius: calc(var(--radius-2xl) - 1px);
   }
 
   .ue-auth-mobile-banner {
@@ -5069,6 +5185,10 @@ dialog .actions {
   .ue-chip {
     flex-shrink: 0;
     min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    text-align: center;
+    scroll-margin-inline: 0.75rem;
     padding: 0.375rem 0.8125rem;
     font-size: 0.8125rem;
   }
@@ -5204,28 +5324,34 @@ dialog .actions {
 
   .ue-proposal-table tbody {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;
   }
 
   .ue-proposal-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 0.375rem 0.5rem;
     padding: 0.75rem 0.875rem;
     border: 1px solid var(--ue-border);
     border-radius: var(--radius-lg);
     background: var(--ue-surface);
     box-shadow: var(--ue-shadow-xs);
+    min-width: 0;
+    max-width: 100%;
   }
 
   .ue-proposal-row td {
     padding: 0;
     border: none;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .ue-cell-title {
-    grid-column: 1 / -1;
-    grid-row: 1;
+    flex: 1 0 100%;
     min-width: 0;
   }
 
@@ -5247,16 +5373,17 @@ dialog .actions {
   }
 
   .ue-cell-date {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    flex: 1 0 100%;
+    min-width: 0;
   }
 
   .ue-inline-date {
     font-size: 0.8rem;
+    flex-wrap: wrap;
   }
 
   .ue-cell-meta {
-    grid-column: 1 / -1;
+    flex: 1 0 100%;
     font-size: 0.8rem;
   }
 
@@ -5267,15 +5394,19 @@ dialog .actions {
   }
 
   .ue-cell-status {
-    grid-column: 1 / 2;
-    justify-self: start;
-    align-self: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ue-cell-status .ue-status-badge {
+    max-width: 100%;
+    white-space: normal;
   }
 
   .ue-cell-actions {
-    grid-column: 2 / 3;
-    justify-self: end;
-    align-self: center;
+    flex: 0 1 auto;
+    margin-left: auto;
     padding-top: 0 !important;
     margin-top: 0 !important;
     border-top: none !important;

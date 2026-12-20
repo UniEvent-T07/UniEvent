@@ -158,6 +158,13 @@ export function EventCatalogueView({
                 type="button"
                 className={`ue-chip ${priceFilter === "all" ? "is-active" : ""}`}
                 aria-pressed={priceFilter === "all"}
+                onFocus={(event) => {
+                  event.currentTarget.scrollIntoView?.({
+                    inline: "nearest",
+                    block: "nearest",
+                    behavior: "auto",
+                  });
+                }}
                 onClick={() => setPriceFilter("all")}
               >
                 Tất cả ({events.length})
@@ -166,6 +173,13 @@ export function EventCatalogueView({
                 type="button"
                 className={`ue-chip ${priceFilter === "free" ? "is-active" : ""}`}
                 aria-pressed={priceFilter === "free"}
+                onFocus={(event) => {
+                  event.currentTarget.scrollIntoView?.({
+                    inline: "nearest",
+                    block: "nearest",
+                    behavior: "auto",
+                  });
+                }}
                 onClick={() => setPriceFilter("free")}
               >
                 Miễn phí ({freeCount})
@@ -174,6 +188,13 @@ export function EventCatalogueView({
                 type="button"
                 className={`ue-chip ${priceFilter === "paid" ? "is-active" : ""}`}
                 aria-pressed={priceFilter === "paid"}
+                onFocus={(event) => {
+                  event.currentTarget.scrollIntoView?.({
+                    inline: "nearest",
+                    block: "nearest",
+                    behavior: "auto",
+                  });
+                }}
                 onClick={() => setPriceFilter("paid")}
               >
                 Có thu phí ({paidCount})

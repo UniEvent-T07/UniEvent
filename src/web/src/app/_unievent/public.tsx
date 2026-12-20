@@ -208,11 +208,22 @@ export function PublicEvent({
                         </span>
                       )}
                     </div>
-                    <a className="button ue-full-cta" href="#event-tickets">
-                      <Ticket size={16} aria-hidden="true" />
-                      Xem loại vé &amp; giữ chỗ
-                      <ArrowRight size={15} aria-hidden="true" />
-                    </a>
+                    {availability?.hasBookableSeats ? (
+                      <a className="button ue-full-cta" href="#event-tickets">
+                        <Ticket size={16} aria-hidden="true" />
+                        Xem loại vé &amp; giữ chỗ
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <a
+                        className="button secondary ue-full-cta"
+                        href="#event-tickets"
+                      >
+                        <Ticket size={16} aria-hidden="true" />
+                        Xem thông tin loại vé
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </a>
+                    )}
                   </div>
                 )}
 
@@ -277,11 +288,23 @@ export function PublicEvent({
                   {availability && (
                     <p className="muted-meta">{availability.summaryText}</p>
                   )}
-                  <a className="button ue-full-cta" href="#event-tickets">
-                    <Ticket size={16} aria-hidden="true" />
-                    Xem loại vé &amp; giữ chỗ
-                    <ArrowRight size={15} aria-hidden="true" />
-                  </a>
+                  {event.tickets.length > 0 &&
+                    (availability?.hasBookableSeats ? (
+                      <a className="button ue-full-cta" href="#event-tickets">
+                        <Ticket size={16} aria-hidden="true" />
+                        Xem loại vé &amp; giữ chỗ
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <a
+                        className="button secondary ue-full-cta"
+                        href="#event-tickets"
+                      >
+                        <Ticket size={16} aria-hidden="true" />
+                        Xem thông tin loại vé
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </a>
+                    ))}
                 </div>
               </div>
             </aside>

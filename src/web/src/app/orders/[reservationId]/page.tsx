@@ -13,7 +13,7 @@ export default async function OrderCheckoutPage({
   const returnHint = query.return ?? query.status ?? null;
 
   return (
-    <ApiRouteGuard>
+    <ApiRouteGuard requireSession>
       <div className="stack">
         <OrderCheckoutView
           reservationId={reservationId}

@@ -8,7 +8,7 @@ export default async function MyTicketDetailPage({
 }) {
   const { id } = await params;
   return (
-    <ApiRouteGuard>
+    <ApiRouteGuard requireSession>
       <MyTicketDetailView ticketId={id} />
     </ApiRouteGuard>
   );

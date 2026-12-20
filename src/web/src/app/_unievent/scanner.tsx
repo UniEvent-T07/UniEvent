@@ -41,19 +41,36 @@ function validate(data: Fixtures, eventId: string, code: string) {
 export function Scanner({
   fixtures,
   session,
+  initialEventId,
 }: {
   fixtures: Fixtures;
   session: Session;
+  initialEventId?: string;
 }) {
   const events = fixtures.events.filter(
     (event) =>
       hasRole(session, "CHECKER", event.id) &&
       event.checkerIds.includes(session.id),
   );
-  const [chosen, setChosen] = useState("");
+  const initialMatchesAssigned = Boolean(
+    initialEventId && events.some((event) => event.id === initialEventId),
+  );
+  const [chosen, setChosen] = useState(
+    initialMatchesAssigned && initialEventId ? initialEventId : "",
+  );
+  const [dismissedUnassignedFor, setDismissedUnassignedFor] = useState<
+    string | null
+  >(null);
+  const unassignedInitialEvent = Boolean(
+    initialEventId &&
+      !initialMatchesAssigned &&
+      dismissedUnassignedFor !== initialEventId,
+  );
   const eventId = events.some((event) => event.id === chosen)
     ? chosen
-    : events[0]?.id;
+    : initialMatchesAssigned && initialEventId
+      ? initialEventId
+      : events[0]?.id;
   const [mode, setMode] = useState<Mode>("checkIn");
   const [code, setCode] = useState("");
   const [result, setResult] = useState<Result | null>(null);
@@ -112,7 +129,7 @@ export function Scanner({
   }, [camera]);
 
   function scan(value: string) {
-    if (!eventId || !value || unknown) return;
+    if (!eventId || !value || unknown || unassignedInitialEvent) return;
     let outcome: Result = {
       kind: "invalid",
       message: "QR không hợp lệ hoặc vé thuộc sự kiện khác.",
@@ -203,6 +220,35 @@ export function Scanner({
         }
       />
 
+      {unassignedInitialEvent && (
+        <div
+          className="ue-alert ue-alert-error"
+          role="alert"
+          data-testid="fixture-unassigned-event-alert"
+        >
+          <div className="ue-alert-body stack compact">
+            <p>
+              Bạn không có quyền soát vé cho sự kiện được chỉ định (
+              <code>{initialEventId}</code>). Vui lòng xác nhận chuyển sang sự
+              kiện được giao trước khi quét.
+            </p>
+            {events.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    setDismissedUnassignedFor(initialEventId ?? null)
+                  }
+                >
+                  Chuyển sang sự kiện được giao
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {!eventId ? (
         <EmptyState
           title="Chưa có sự kiện được giao"
@@ -219,6 +265,7 @@ export function Scanner({
                 disabled={busy || Boolean(unknown)}
                 onChange={(event) => {
                   setChosen(event.target.value);
+                  setDismissedUnassignedFor(initialEventId ?? null);
                   setResult(null);
                 }}
               >
@@ -268,7 +315,11 @@ export function Scanner({
             <button
               type="button"
               className={camera ? "secondary" : undefined}
-              disabled={camera ? false : busy || Boolean(unknown)}
+              disabled={
+                camera
+                  ? false
+                  : busy || Boolean(unknown) || unassignedInitialEvent
+              }
               onClick={() => {
                 setCameraError("");
                 setCamera(!camera);
@@ -289,7 +340,7 @@ export function Scanner({
             {camera && (
               <button
                 type="button"
-                disabled={busy || Boolean(unknown)}
+                disabled={busy || Boolean(unknown) || unassignedInitialEvent}
                 onClick={() => void scanCamera()}
               >
                 <ScanLine size={16} aria-hidden="true" />
@@ -418,7 +469,12 @@ export function Scanner({
             </div>
             <button
               type="submit"
-              disabled={busy || Boolean(unknown) || !code.trim()}
+              disabled={
+                busy ||
+                Boolean(unknown) ||
+                unassignedInitialEvent ||
+                !code.trim()
+              }
             >
               <QrCode size={16} aria-hidden="true" />
               Quét vé mẫu
