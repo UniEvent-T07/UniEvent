@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   ApiError,
   REVIEW_OUTCOME_LABELS,
   fetchApiJson,
   formatDateTimeGmt7,
   formatVnd,
+  localizeEventApiError,
   type ProposalItem,
   type PublishResult,
 } from "../../lib/events-api";
@@ -32,7 +34,7 @@ function formatApiErrorMessage(error: unknown, fallback: string): string {
   if (fieldDetails.length > 0) {
     return fieldDetails.join(" ");
   }
-  return error.message;
+  return localizeEventApiError(error, fallback);
 }
 
 export default function ProposalDetail({ eventId }: { eventId: string }) {
@@ -163,7 +165,17 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để xem đề xuất.
         </p>
-        <Link href="/me">Mở trang tài khoản</Link>
+        <div>
+          <Link
+            className="button-link"
+            href={authHref(
+              "/login",
+              authReturnTarget(`/proposals/${encodeURIComponent(eventId)}`),
+            )}
+          >
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
@@ -211,7 +223,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
   return (
     <>
       <div className="stack">
-        <Link href="/proposals">← Danh sách đề xuất</Link>
+        <Link className="back-link" href="/proposals">← Danh sách đề xuất</Link>
 
         <div className="panel stack">
           <div className="toolbar">
@@ -278,11 +290,6 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
 
         <div className="button-row">
           {canEdit && (
-            <Link className="button-link" href={`/proposals/${proposal.id}/edit`}>
-              Chỉnh sửa đề xuất
-            </Link>
-          )}
-          {canEdit && (
             <button
               ref={submitTriggerRef}
               type="button"
@@ -291,6 +298,14 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
             >
               {isResubmit ? "Gửi lại duyệt" : "Gửi duyệt"}
             </button>
+          )}
+          {canEdit && (
+            <Link
+              className="button-link button-secondary"
+              href={`/proposals/${proposal.id}/edit`}
+            >
+              Chỉnh sửa đề xuất
+            </Link>
           )}
           {proposal.status === "APPROVED" && (
             <button
@@ -310,19 +325,32 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
       </div>
 
       <section className="panel stack" aria-labelledby="proposal-tickets-heading">
-        <h2 id="proposal-tickets-heading">Cấu hình loại vé</h2>
-        <div className="button-row">
-          <Link className="button-link" href={`/organiser/events/${encodeURIComponent(proposal.id)}/ticket-types`}>
-            Quản lý loại vé
-          </Link>
-          <Link className="button-link" href={`/organiser/events/${encodeURIComponent(proposal.id)}/checkers`}>
-            Phân công soát vé
-          </Link>
+        <div className="toolbar">
+          <h2 id="proposal-tickets-heading">Cấu hình loại vé</h2>
+          <div className="button-row">
+            <Link
+              className="button-link button-secondary"
+              href={`/organiser/events/${encodeURIComponent(proposal.id)}/ticket-types`}
+            >
+              Quản lý loại vé
+            </Link>
+            <Link
+              className="button-link button-secondary"
+              href={`/organiser/events/${encodeURIComponent(proposal.id)}/checkers`}
+            >
+              Phân công soát vé
+            </Link>
+          </div>
         </div>
         {proposal.ticketTypes.length === 0 ? (
           <p>Chưa cấu hình loại vé.</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Danh sách loại vé đã cấu hình"
+          >
             <table className="data-table">
               <thead>
                 <tr>
@@ -357,7 +385,12 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
         {proposal.reviewRounds.length === 0 ? (
           <p>Đề xuất chưa có vòng duyệt nào.</p>
         ) : (
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Lịch sử vòng duyệt đề xuất"
+          >
             <table className="data-table">
               <thead>
                 <tr>

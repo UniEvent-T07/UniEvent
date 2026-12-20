@@ -141,6 +141,48 @@ describe('ApprovalsService', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
+  it('denies Approver and dual-role users deciding unsubmitted Drafts without leaking DRAFT status', async () => {
+    const draft = makeSubmittedEvent({
+      id: 'evt_draft',
+      status: EventStatus.DRAFT,
+      reviewRounds: [],
+    });
+    const prisma = {
+      $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          $queryRaw: vi.fn().mockResolvedValue([{ id: 'evt_draft' }]),
+          event: {
+            findUnique: vi.fn().mockResolvedValue(draft),
+          },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const service = new ApprovalsService(
+      prisma,
+      { record: vi.fn() } as unknown as AuditService,
+      { now: () => new Date() } as ClockService,
+    );
+
+    for (const actor of [approverUnitA, dualRoleUser]) {
+      for (const payload of [
+        { roundId: 'rr_fake', decision: ReviewOutcome.APPROVED },
+        {},
+      ]) {
+        await expect(
+          service.recordDecision(actor, 'evt_draft', payload),
+        ).rejects.toSatisfy((err: unknown) => {
+          expect(err).toBeInstanceOf(ForbiddenException);
+          const body = JSON.stringify((err as ForbiddenException).getResponse());
+          expect(body).not.toContain('DRAFT');
+          expect(body).not.toContain('ROUND_NOT_PENDING');
+          expect(body).not.toContain('SELF_APPROVAL_FORBIDDEN');
+          return true;
+        });
+      }
+    }
+  });
+
   it('allows reading submitted/decided proposals in unit and forbids self-approval (TC-F03-09)', async () => {
     const prisma = {
       event: {

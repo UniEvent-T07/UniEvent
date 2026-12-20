@@ -235,6 +235,95 @@ export function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat("vi-VN").format(amount)} VND`;
 }
 
+export function formatEventPriceRange(prices: readonly number[]): string {
+  if (prices.length === 0) return "Chưa mở vé";
+  const minPrice = Math.min(...prices);
+  const maxPrice = Math.max(...prices);
+  if (maxPrice === 0) return "Miễn phí";
+  if (minPrice === maxPrice) return formatVnd(minPrice);
+  if (minPrice === 0) return `Miễn phí – ${formatVnd(maxPrice)}`;
+  return `Từ ${formatVnd(minPrice)}`;
+}
+
+export function localizeEventApiFieldError(message: string): string {
+  const trimmed = message.trim();
+  if (!trimmed) return trimmed;
+  if (/^Poster must be a readable PNG or JPEG image/i.test(trimmed)) {
+    return "Poster phải là ảnh PNG hoặc JPEG hợp lệ (tệp bị hỏng hoặc không đúng định dạng ảnh).";
+  }
+  if (/^Poster exceeds maximum size/i.test(trimmed)) {
+    return "Poster không được vượt quá 5 MiB (5.242.880 byte).";
+  }
+  if (/^Poster is required/i.test(trimmed)) {
+    return "Poster sự kiện không được để trống.";
+  }
+  if (/^Title must not exceed 200 characters/i.test(trimmed)) {
+    return "Tiêu đề sự kiện không được vượt quá 200 ký tự.";
+  }
+  if (/^Location must not exceed 300 characters/i.test(trimmed)) {
+    return "Địa điểm không được vượt quá 300 ký tự.";
+  }
+  const capacityMatch =
+    /^Capacity \((\d+)\) cannot be less than configured ticket quantity \((\d+)\)/i.exec(
+      trimmed,
+    );
+  if (capacityMatch) {
+    return `Sức chứa (${capacityMatch[1]}) không thể nhỏ hơn tổng số lượng vé đã cấu hình (${capacityMatch[2]}).`;
+  }
+  if (/^Event start time cannot be moved before/i.test(trimmed)) {
+    return "Thời điểm bắt đầu sự kiện không thể đặt trước thời điểm kết thúc bán vé đã cấu hình.";
+  }
+  if (/^Selected Club does not have an active Approval Unit route/i.test(trimmed)) {
+    return "CLB được chọn hiện không có Đơn vị duyệt đang hoạt động.";
+  }
+  if (/^Event start time must be strictly in the future/i.test(trimmed)) {
+    return "Thời điểm bắt đầu sự kiện phải ở tương lai so với giờ máy chủ để gửi duyệt.";
+  }
+  if (/^Original Approval Unit is missing or inactive/i.test(trimmed)) {
+    return "Đơn vị duyệt gốc không còn hoạt động nên không thể gửi duyệt.";
+  }
+  return trimmed;
+}
+
+export function localizeEventApiFieldErrors(
+  errors: Record<string, string>,
+): Record<string, string> {
+  const localized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(errors)) {
+    localized[key] = localizeEventApiFieldError(value);
+  }
+  return localized;
+}
+
+export function localizeEventApiError(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) {
+    return fallback;
+  }
+  switch (error.code) {
+    case "VALIDATION_ERROR":
+      return "Vui lòng kiểm tra lại các trường bị lỗi.";
+    case "INVALID_EVENT_START":
+      return "Thời điểm bắt đầu sự kiện phải ở tương lai so với giờ máy chủ để gửi duyệt.";
+    case "INVALID_APPROVAL_ROUTE":
+      return "Đơn vị duyệt gốc không còn hoạt động nên không thể gửi duyệt.";
+    case "EVENT_NOT_EDITABLE":
+      return "Đề xuất hiện tại không còn ở trạng thái cho phép chỉnh sửa.";
+    case "ALREADY_SUBMITTED":
+      return "Đề xuất đã được gửi duyệt.";
+    case "EVENT_NOT_APPROVED":
+      return "Chỉ có thể công bố sự kiện sau khi đề xuất đã được phê duyệt.";
+    case "SELF_APPROVAL_FORBIDDEN":
+      return "Bạn đồng thời là Người tổ chức của CLB gửi đề xuất nên không thể tự duyệt đề xuất này.";
+    case "TICKET_CONSTRAINT_VIOLATION":
+      return "Thay đổi không hợp lệ vì xung đột với cấu hình loại vé hiện có.";
+    default:
+      if (error.message.trim() === "Validation failed") {
+        return "Vui lòng kiểm tra lại các trường bị lỗi.";
+      }
+      return localizeEventApiFieldError(error.message);
+  }
+}
+
 const GMT7_OFFSET_MS = 7 * 3_600_000;
 const LOCAL_DATETIME_RE =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;

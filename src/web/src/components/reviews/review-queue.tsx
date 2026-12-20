@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   ApiError,
   fetchApiJson,
@@ -82,7 +83,14 @@ export default function ReviewQueue() {
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để truy cập hàng đợi duyệt.
         </p>
-        <Link href="/me">Mở trang tài khoản</Link>
+        <div>
+          <Link
+            className="button-link"
+            href={authHref("/login", authReturnTarget("/reviews"))}
+          >
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
@@ -144,7 +152,12 @@ export default function ReviewQueue() {
           <p>Hiện không có đề xuất nào đang chờ quyết định ở đơn vị này.</p>
         </div>
       ) : (
-        <div className="panel table-wrap">
+        <div
+          className="panel table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="Hàng đợi đề xuất chờ duyệt"
+        >
           <table className="data-table">
             <thead>
               <tr>

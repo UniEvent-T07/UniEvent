@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
+import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
 import {
   ApiError,
   REVIEW_OUTCOME_LABELS,
@@ -75,22 +76,27 @@ export default function ReviewHistory() {
     setReloadCount((n) => n + 1);
   }
 
+  const hideSearchForm =
+    state.status === "unauthenticated" || state.status === "forbidden";
+
   return (
     <div className="stack">
-      <form className="panel toolbar" onSubmit={handleSearch}>
-        <div className="field-inline">
-          <label htmlFor="history-search-title">Tìm theo tên sự kiện</label>
-          <input
-            id="history-search-title"
-            name="q"
-            type="search"
-            value={queryInput}
-            onChange={(event) => setQueryInput(event.target.value)}
-            placeholder="Nhập tiêu đề sự kiện…"
-          />
-        </div>
-        <button type="submit">Tìm kiếm</button>
-      </form>
+      {!hideSearchForm && (
+        <form className="panel toolbar" onSubmit={handleSearch}>
+          <div className="field-inline">
+            <label htmlFor="history-search-title">Tìm theo tên sự kiện</label>
+            <input
+              id="history-search-title"
+              name="q"
+              type="search"
+              value={queryInput}
+              onChange={(event) => setQueryInput(event.target.value)}
+              placeholder="Nhập tiêu đề sự kiện…"
+            />
+          </div>
+          <button type="submit">Tìm kiếm</button>
+        </form>
+      )}
 
       {state.status === "loading" && (
         <div className="panel">
@@ -103,7 +109,14 @@ export default function ReviewHistory() {
           <p className="error-message" role="alert">
             Bạn cần đăng nhập để xem lịch sử duyệt.
           </p>
-          <Link href="/me">Mở trang tài khoản</Link>
+          <div>
+            <Link
+              className="button-link"
+              href={authHref("/login", authReturnTarget("/reviews/history"))}
+            >
+              Đăng nhập
+            </Link>
+          </div>
         </div>
       )}
 
@@ -139,7 +152,12 @@ export default function ReviewHistory() {
       )}
 
       {state.status === "ready" && state.items.length > 0 && (
-        <div className="panel table-wrap">
+        <div
+          className="panel table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label="Lịch sử quyết định duyệt"
+        >
           <table className="data-table">
             <thead>
               <tr>

@@ -9,7 +9,7 @@ export default async function EditProposalPage({
   const { eventId } = await params;
   return (
     <div className="stack">
-      <Link href={`/proposals/${eventId}`}>← Chi tiết đề xuất</Link>
+      <Link className="back-link" href={`/proposals/${eventId}`}>← Chi tiết đề xuất</Link>
       <h1>Chỉnh sửa đề xuất</h1>
       <ProposalForm eventId={eventId} />
     </div>

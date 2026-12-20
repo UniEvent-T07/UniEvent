@@ -1085,4 +1085,60 @@ describe("F02 Proposal components", () => {
     expect(screen.queryByRole("link", { name: "Xem trang công khai" })).toBeNull();
     expect(screen.getByRole("button", { name: "Công bố sự kiện" })).toBeTruthy();
   });
+
+  it("renders single-column ProposalForm (no form-grid collision), localizes server poster errors (DEF-21), uses h2 on locked edit, and preserves /login?next on 401", async () => {
+    // 1. No active clubs notice & no form-grid collision
+    const fetchNoClub = vi.fn().mockResolvedValueOnce(Response.json([]));
+    vi.stubGlobal("fetch", fetchNoClub);
+    const view1 = render(<ProposalForm />);
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "không có Câu lạc bộ đang hoạt động",
+    );
+    const form = view1.container.querySelector("form");
+    expect(form?.className).not.toContain("form-grid");
+
+    // 2. Unauthenticated 401 links straight to /login?next=/proposals/new
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })));
+    render(<ProposalForm />);
+    const loginLink = await screen.findByRole("link", { name: "Đăng nhập" });
+    expect(loginLink.getAttribute("href")).toBe("/login?next=%2Fproposals%2Fnew");
+
+    // 3. Locked edit view uses h2 (no duplicate h1)
+    cleanup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        Response.json({ ...sampleProposal, id: "evt_sub", status: "SUBMITTED" }),
+      ),
+    );
+    render(<ProposalForm eventId="evt_sub" />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Draft Event" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+
+    // 4. Server VALIDATION_ERROR with English poster error renders Vietnamese copy (DEF-21)
+    cleanup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn()
+        .mockResolvedValueOnce(Response.json(sampleProposal))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              message: "Validation failed",
+              code: "VALIDATION_ERROR",
+              errors: { poster: "Poster must be a readable PNG or JPEG image." },
+            }),
+            { status: 400, headers: { "Content-Type": "application/json" } },
+          ),
+        ),
+    );
+    render(<ProposalForm eventId="evt_draft" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => {
+      const alerts = screen.getAllByRole("alert").map((el) => el.textContent ?? "");
+      expect(alerts.some((msg) => msg.includes("Poster phải là ảnh PNG hoặc JPEG hợp lệ"))).toBe(true);
+      expect(alerts.some((msg) => msg.includes("Vui lòng kiểm tra lại các trường bị lỗi."))).toBe(true);
+    });
+  });
 });
