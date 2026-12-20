@@ -7,6 +7,7 @@ export function StatCard({
   icon,
   tone = "teal",
   visual,
+  className = "",
 }: {
   label: string;
   value: ReactNode;
@@ -14,9 +15,10 @@ export function StatCard({
   icon?: ReactNode;
   tone?: "teal" | "emerald" | "blue" | "slate";
   visual?: ReactNode;
+  className?: string;
 }) {
   return (
-    <section className={`ue-kpi-card ue-kpi-${tone}`}>
+    <section className={`ue-kpi-card ue-kpi-${tone} ${className}`.trim()}>
       <div className="ue-kpi-top">
         <div className="ue-kpi-label-group">
           {icon && (
@@ -44,8 +46,8 @@ export function AttendanceRing({ rate }: { rate: number }) {
 
   return (
     <svg
-      width="48"
-      height="48"
+      width="44"
+      height="44"
       viewBox="0 0 48 48"
       className="ue-ring"
       aria-hidden="true"
@@ -79,12 +81,16 @@ export function AttendanceProgressBar({
   rate,
   issued,
   unavailable,
+  dataMode = "live",
 }: {
   rate: number;
   issued: number;
   unavailable?: boolean;
+  dataMode?: "live" | "sample";
 }) {
   const clamped = Math.max(0, Math.min(100, Number.isFinite(rate) ? rate : 0));
+  const isSample = dataMode === "sample";
+
   const summary =
     issued === 0
       ? "Chưa phát sinh dữ liệu tham dự để tính tiến độ check-in."
@@ -92,7 +98,19 @@ export function AttendanceProgressBar({
         ? "Đã phát hành vé, chưa ghi nhận lượt check-in nào."
         : clamped >= 100
           ? "Toàn bộ vé đã phát hành đều đã ghi nhận check-in."
-          : "Đang ghi nhận lượt check-in theo dữ liệu đã commit từ máy chủ.";
+          : isSample
+            ? "Đang hiển thị tỷ lệ check-in từ bộ dữ liệu mẫu mô phỏng."
+            : "Đang cập nhật tỷ lệ check-in từ dữ liệu đã xác nhận trên máy chủ.";
+
+  const pillLabel = unavailable
+    ? isSample
+      ? "Mô phỏng mất kết nối"
+      : "Mất kết nối tạm thời"
+    : isSample
+      ? "Dữ liệu mẫu"
+      : "Dữ liệu máy chủ";
+
+  const pillTone = unavailable ? "is-stale" : isSample ? "is-sample" : "is-live";
 
   return (
     <section className="ue-attendance-panel" aria-label="Tiến độ check-in sự kiện">
@@ -101,9 +119,9 @@ export function AttendanceProgressBar({
           <h3 className="ue-attendance-title">Tiến độ check-in</h3>
           <p className="ue-attendance-sub">{summary}</p>
         </div>
-        <span className={`ue-live-pill ${unavailable ? "is-stale" : "is-live"}`}>
+        <span className={`ue-live-pill ${pillTone}`}>
           <span className="ue-live-dot" aria-hidden="true" />
-          <span>{unavailable ? "Mất kết nối tạm thời" : "Số liệu xác nhận"}</span>
+          <span>{pillLabel}</span>
         </span>
       </div>
       <div
@@ -127,7 +145,7 @@ export function AttendanceProgressBar({
         <span>100%</span>
       </div>
       <p className="ue-attendance-footnote">
-        Công thức BR-22: Tỷ lệ check-in = Số vé đã từng check-in / Tổng vé đã phát hành (làm tròn 1 chữ số thập phân). Doanh thu gộp tính từ các biên nhận xác nhận hợp lệ.
+        Tỷ lệ check-in = Số vé đã từng check-in / Tổng vé đã phát hành (làm tròn 1 chữ số thập phân). Doanh thu gộp tính từ các biên nhận thanh toán hợp lệ, không trừ khoản hoàn tiền ghi nhận ngoài hệ thống.
       </p>
     </section>
   );

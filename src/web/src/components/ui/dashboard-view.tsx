@@ -10,7 +10,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { PageHeader } from "./page-header";
-import { AttendanceProgressBar, AttendanceRing, StatCard } from "./stat-card";
+import { AttendanceProgressBar, StatCard } from "./stat-card";
 import { AlertBanner, SkeletonDashboard } from "./states";
 
 export type DashboardSnapshot = {
@@ -25,11 +25,13 @@ export function DashboardMetricsPanel({
   unavailable,
   formattedTimestamp,
   hideTimestamp = false,
+  dataMode = "live",
 }: {
   current: DashboardSnapshot;
   unavailable: boolean;
   formattedTimestamp: string;
   hideTimestamp?: boolean;
+  dataMode?: "live" | "sample";
 }) {
   const rateText = `${current.rate.toLocaleString("vi-VN", {
     minimumFractionDigits: 1,
@@ -49,6 +51,7 @@ export function DashboardMetricsPanel({
 
       <div className="ue-kpi-grid">
         <StatCard
+          className="ue-kpi-issued"
           label="Vé đã phát"
           value={current.issued.toLocaleString("vi-VN")}
           hint="Tổng vé đã phát hành hợp lệ"
@@ -56,19 +59,20 @@ export function DashboardMetricsPanel({
           tone="teal"
         />
         <StatCard
+          className="ue-kpi-revenue"
           label="Doanh thu gộp"
           value={`${current.revenue.toLocaleString("vi-VN")} VND`}
-          hint="Tổng từ các biên nhận xác nhận (BR-22)"
+          hint="Tổng từ các biên nhận thanh toán hợp lệ"
           icon={<Wallet size={18} />}
           tone="emerald"
         />
         <StatCard
+          className="ue-kpi-rate"
           label="Tỷ lệ check-in"
           value={rateText}
           hint="Vé đã từng check-in / Vé đã phát"
           icon={<UserCheck size={18} />}
           tone="blue"
-          visual={<AttendanceRing rate={current.rate} />}
         />
       </div>
 
@@ -76,6 +80,7 @@ export function DashboardMetricsPanel({
         rate={current.rate}
         issued={current.issued}
         unavailable={unavailable}
+        dataMode={dataMode}
       />
     </div>
   );
@@ -99,6 +104,7 @@ export function OrganizerDashboardView({
   exportError,
   exportSuccess,
   extraFooter,
+  dataMode = "live",
 }: {
   backHref?: string;
   backLabel?: string;
@@ -117,7 +123,13 @@ export function OrganizerDashboardView({
   exportError?: string;
   exportSuccess?: string;
   extraFooter?: ReactNode;
+  dataMode?: "live" | "sample";
 }) {
+  const description =
+    dataMode === "sample"
+      ? "Tổng quan tham dự và doanh thu từ dữ liệu mẫu mô phỏng."
+      : "Tổng quan tham dự và doanh thu được cập nhật định kỳ từ máy chủ.";
+
   return (
     <section className="ue-workspace-section" data-screen="SC-F08-01">
       <PageHeader
@@ -125,7 +137,7 @@ export function OrganizerDashboardView({
         backLabel={backLabel}
         eyebrow={clubName ? `Người tổ chức · ${clubName}` : "Người tổ chức"}
         title={eventTitle}
-        description="Tổng quan tham dự và doanh thu xác nhận theo thời gian thực."
+        description={description}
         actions={
           <div className="ue-header-btn-group">
             <button
@@ -186,6 +198,7 @@ export function OrganizerDashboardView({
             unavailable={unavailable}
             formattedTimestamp={formattedTimestamp}
             hideTimestamp
+            dataMode={dataMode}
           />
         )}
 

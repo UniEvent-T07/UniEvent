@@ -244,6 +244,7 @@ function Dashboard({ eventId }: { eventId: string }) {
 
   return (
     <OrganizerDashboardView
+      dataMode="live"
       clubName={data?.club.name}
       eventTitle={data ? data.title : "Báo cáo chi tiết sự kiện"}
       loading={!data && !failed}

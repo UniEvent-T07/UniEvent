@@ -114,17 +114,30 @@ export function createFixtures(now = Date.now()): Fixtures {
 }
 
 export const eventLabels: Record<EventStatus, string> = {
-  Draft: "Nháp", Submitted: "Chờ duyệt", "Changes Requested": "Yêu cầu sửa",
+  Draft: "Bản nháp", Submitted: "Chờ duyệt", "Changes Requested": "Cần chỉnh sửa",
   Approved: "Đã duyệt", Rejected: "Từ chối", Published: "Đã công bố",
 };
 
 const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
+  timeZone: "Asia/Ho_Chi_Minh",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
 });
 const timestampFormatter = new Intl.DateTimeFormat("vi-VN", {
-  dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Ho_Chi_Minh",
+  timeZone: "Asia/Ho_Chi_Minh",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
 });
-const moneyFormatter = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+const numberFormatter = new Intl.NumberFormat("vi-VN");
 
 export function formatDate(value: string) {
   return dateFormatter.format(new Date(value));
@@ -133,7 +146,7 @@ export function formatTimestamp(value: string) {
   return timestampFormatter.format(new Date(value));
 }
 export function formatMoney(value: number) {
-  return value ? moneyFormatter.format(value) : "Miễn phí";
+  return value ? `${numberFormatter.format(value)} VND` : "Miễn phí";
 }
 export function localDate(value: string) {
   return new Date(Date.parse(value) + 7 * 3600000).toISOString().slice(0, 16);

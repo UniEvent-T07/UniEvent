@@ -200,6 +200,7 @@ export function Report({
 
   return (
     <OrganizerDashboardView
+      dataMode="sample"
       clubName={clubName}
       eventTitle={event.title}
       loading={!current && !unavailable}
@@ -267,15 +268,18 @@ export function Report({
 export function Metrics({
   current,
   unavailable,
+  dataMode = "sample",
 }: {
   current: ReturnType<typeof snapshot>;
   unavailable: boolean;
+  dataMode?: "live" | "sample";
 }) {
   return (
     <DashboardMetricsPanel
       current={current}
       unavailable={unavailable}
       formattedTimestamp={formatTimestamp(current.at)}
+      dataMode={dataMode}
     />
   );
 }

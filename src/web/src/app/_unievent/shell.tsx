@@ -130,7 +130,8 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (sampleId) return;
+    // Avoid firing a redundant /api/auth/me probe while a fixture session is already stored in sessionStorage.
+    if (sampleId || (fixtureMode && readStorage<string>(sessionKey))) return;
     const controller = new AbortController();
     async function loadSession() {
       try {
@@ -742,7 +743,7 @@ export function WorkspaceShell({
         <button
           ref={menu}
           type="button"
-          className="secondary"
+          className="secondary ue-workspace-drawer-trigger"
           aria-expanded={menuOpen}
           aria-controls="workspace-navigation"
           onClick={() => setOpenMenuPath(menuOpen ? "" : pathname)}
@@ -752,7 +753,12 @@ export function WorkspaceShell({
         </button>
         <div className="ue-workspace-mobile-user">
           <strong>{session.displayName}</strong>
-          {uniqueRoleSummary && <span>{uniqueRoleSummary}</span>}
+          {uniqueRoleSummary && (
+            <span>
+              {uniqueRoleSummary}
+              {isSample ? " · Dữ liệu mẫu" : ""}
+            </span>
+          )}
         </div>
       </div>
 

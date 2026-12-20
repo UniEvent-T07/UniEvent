@@ -27,10 +27,12 @@ export function StatusBadge({ status }: { status: EventStatus }) {
   );
 }
 
-function formatCataloguePrice(minPrice: number | null): string {
-  if (minPrice === null) return "Chưa mở vé";
+function formatCataloguePrice(prices: number[]): string {
+  if (prices.length === 0) return "Chưa mở vé";
+  const minPrice = Math.min(...prices);
   if (minPrice === 0) return "Miễn phí";
-  return `Từ ${formatVnd(minPrice)}`;
+  const distinct = new Set(prices).size;
+  return distinct > 1 ? `Từ ${formatVnd(minPrice)}` : formatVnd(minPrice);
 }
 
 export default function PublicCatalogue() {
@@ -78,7 +80,7 @@ export default function PublicCatalogue() {
             location: event.location,
             clubName: event.club.name,
             minPrice,
-            priceLabel: formatCataloguePrice(minPrice),
+            priceLabel: formatCataloguePrice(prices),
             isFree: minPrice === 0,
             ticketStateLabel: getTicketWindowLabel(event.ticketTypes),
           };

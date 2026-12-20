@@ -65,7 +65,7 @@ export function EventCatalogueView({
               Trải nghiệm.
             </h1>
             <p className="ue-hero-subtitle">
-              Tìm kiếm hội thảo, ngày hội công nghệ và hoạt động sinh viên từ các CLB — đặt vé VietQR nhanh chóng, check-in bằng mã QR.
+              Tìm hội thảo và sự kiện CLB trong trường — đặt vé VietQR, check-in nhanh bằng mã QR.
             </p>
 
             <div className="ue-hero-controls">
@@ -75,7 +75,7 @@ export function EventCatalogueView({
                 variant="hero"
                 value={search}
                 onChange={setSearch}
-                placeholder="Tìm tên sự kiện, CLB, địa điểm…"
+                placeholder="Tìm sự kiện, CLB, địa điểm…"
               />
               <a className="ue-hero-cta" href="#event-list">
                 <span>Xem sự kiện</span>

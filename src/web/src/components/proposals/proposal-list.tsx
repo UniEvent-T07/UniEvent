@@ -164,7 +164,7 @@ export default function ProposalList() {
       allowAllClubs
       allClubsLabel="Tất cả CLB được phân công"
       createHref="/proposals/new"
-      createLabel="Tạo đề xuất mới"
+      createLabel="Tạo đề xuất"
       proposals={rows}
       showClubColumn
       showUnitColumn

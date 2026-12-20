@@ -56,18 +56,27 @@ export function Catalogue() {
   const cards: CatalogueEventCardData[] = published.map((event) => {
     const prices = event.tickets.map((ticket) => ticket.price);
     const minPrice = prices.length ? Math.min(...prices) : null;
+    const distinctPrices = new Set(prices).size;
     const clubName = fixtures?.organisations.find(
       (org) => org.id === event.clubId,
     )?.name;
+    const priceLabel =
+      minPrice === null
+        ? "Chưa mở vé"
+        : minPrice === 0
+          ? "Miễn phí"
+          : distinctPrices > 1
+            ? `Từ ${formatMoney(minPrice)}`
+            : formatMoney(minPrice);
     return {
       id: event.id,
       title: event.title,
       poster: event.poster,
-      dateLabel: formatDate(event.start),
+      dateLabel: `${formatDate(event.start)} (GMT+7)`,
       location: event.location,
       clubName,
       minPrice,
-      priceLabel: minPrice !== null ? formatMoney(minPrice) : "Chưa có loại vé",
+      priceLabel,
       isFree: minPrice === 0,
       ticketStateLabel: getTicketWindowLabel(event.tickets),
     };
@@ -383,7 +392,7 @@ function Login() {
               name="email"
               type="email"
               autoComplete="username"
-              placeholder="name@student.hcmus.edu.vn"
+              placeholder="Nhập email tài khoản demo"
               required
             />
           </label>

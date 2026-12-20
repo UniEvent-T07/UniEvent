@@ -40,9 +40,9 @@ const STATUS_MAP: Record<RawEventStatus, NormalizedEventStatus> = {
 };
 
 const DEFAULT_LABELS: Record<NormalizedEventStatus, string> = {
-  DRAFT: "Nháp",
+  DRAFT: "Bản nháp",
   SUBMITTED: "Chờ duyệt",
-  CHANGES_REQUESTED: "Yêu cầu sửa",
+  CHANGES_REQUESTED: "Cần chỉnh sửa",
   APPROVED: "Đã duyệt",
   PUBLISHED: "Đã công bố",
   REJECTED: "Từ chối",

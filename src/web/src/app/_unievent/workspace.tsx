@@ -33,7 +33,7 @@ export function Workspace({ path, club }: { path: string[]; club?: string }) {
               (auth.state === "ready" && auth.sample)) && (
               <div className="ue-fixture-strip" role="status">
                 <FlaskConical size={14} aria-hidden="true" />
-                <span>Dữ liệu mẫu · thao tác chỉ áp dụng trong tab này</span>
+                <span>Dữ liệu mẫu · chỉ lưu trong tab này</span>
               </div>
             )}
           <WorkspaceContent path={path} club={club} session={session} />

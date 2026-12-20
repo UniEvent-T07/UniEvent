@@ -163,14 +163,15 @@ describe("UniEvent 2.0 Stage 1 Design System & Reference Screens", () => {
     expect(screen.getByRole("link", { name: "Ngày hội Công nghệ" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sửa" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Yêu cầu sửa (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cần chỉnh sửa (1)" }));
     expect(screen.queryByRole("link", { name: "Ngày hội Công nghệ" })).toBeNull();
     expect(screen.getByRole("link", { name: "Hội thảo làm việc nhóm" })).toBeTruthy();
   });
 
-  it("renders OrganizerDashboardView with accessible progressbar and accurate KPI metrics", () => {
-    render(
+  it("renders OrganizerDashboardView with accessible progressbar, accurate KPI metrics, and transparent data modes", () => {
+    const { rerender } = render(
       <OrganizerDashboardView
+        dataMode="sample"
         clubName="CLB Công nghệ"
         eventTitle="Ngày hội Công nghệ"
         loading={false}
@@ -181,7 +182,7 @@ describe("UniEvent 2.0 Stage 1 Design System & Reference Screens", () => {
           rate: 50,
           at: "2026-12-20T05:00:00Z",
         }}
-        formattedTimestamp="12:00:00 20 thg 12, 2026"
+        formattedTimestamp="12:00:00 20/12/2026"
         onRefresh={() => {}}
         onExportCsv={() => {}}
       />,
@@ -192,5 +193,32 @@ describe("UniEvent 2.0 Stage 1 Design System & Reference Screens", () => {
     expect(screen.getByText("50,0%")).toBeTruthy();
     const bar = screen.getByRole("progressbar", { name: "Tỷ lệ check-in" });
     expect(bar.getAttribute("aria-valuenow")).toBe("50");
+
+    // Fixture mode must never claim server commit or leak internal BR-22 code
+    expect(screen.getByText("Dữ liệu mẫu")).toBeTruthy();
+    expect(screen.queryByText(/BR-22/)).toBeNull();
+    expect(screen.queryByText(/commit từ máy chủ/i)).toBeNull();
+
+    // Live API mode transparently reflects confirmed server data
+    rerender(
+      <OrganizerDashboardView
+        dataMode="live"
+        clubName="CLB Công nghệ"
+        eventTitle="Ngày hội Công nghệ"
+        loading={false}
+        unavailable={false}
+        snapshot={{
+          issued: 4,
+          revenue: 350000,
+          rate: 50,
+          at: "2026-12-20T05:00:00Z",
+        }}
+        formattedTimestamp="12:00:00 20/12/2026"
+        onRefresh={() => {}}
+        onExportCsv={() => {}}
+      />,
+    );
+    expect(screen.getByText("Dữ liệu máy chủ")).toBeTruthy();
+    expect(screen.queryByText(/BR-22/)).toBeNull();
   });
 });

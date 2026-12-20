@@ -37,9 +37,9 @@ const STATUS_FILTER_OPTIONS: ReadonlyArray<{
   label: string;
 }> = [
   { value: "ALL", label: "Tất cả" },
-  { value: "DRAFT", label: "Nháp" },
+  { value: "DRAFT", label: "Bản nháp" },
   { value: "SUBMITTED", label: "Chờ duyệt" },
-  { value: "CHANGES_REQUESTED", label: "Yêu cầu sửa" },
+  { value: "CHANGES_REQUESTED", label: "Cần chỉnh sửa" },
   { value: "APPROVED", label: "Đã duyệt" },
   { value: "PUBLISHED", label: "Đã công bố" },
   { value: "REJECTED", label: "Từ chối" },
@@ -139,7 +139,7 @@ export function ProposalListView({
             aria-pressed={statusFilter === "CHANGES_REQUESTED"}
             onClick={() => setStatusFilter(statusFilter === "CHANGES_REQUESTED" ? "ALL" : "CHANGES_REQUESTED")}
           >
-            <span className="ue-summary-label">{labelFor("CHANGES_REQUESTED", "Yêu cầu sửa")}</span>
+            <span className="ue-summary-label">{labelFor("CHANGES_REQUESTED", "Cần chỉnh sửa")}</span>
             <strong className="ue-summary-value">{counts.changes}</strong>
           </button>
           <button
@@ -254,7 +254,7 @@ export function ProposalListView({
               <tr>
                 <th scope="col">Sự kiện</th>
                 {(showClubColumn || showUnitColumn) && <th scope="col">Đơn vị</th>}
-                <th scope="col">Bắt đầu</th>
+                <th scope="col">Bắt đầu (GMT+7)</th>
                 <th scope="col">Trạng thái</th>
                 <th scope="col" className="ue-col-action">Thao tác</th>
               </tr>
