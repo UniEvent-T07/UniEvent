@@ -3713,6 +3713,191 @@ button.button-danger:hover:not(:disabled),
 }
 
 /* ============================================================================
+   11D. Stage 2C — Mobile-first QR Scanner (Fast Gate Check-in / Check-out)
+   ============================================================================ */
+
+.ue-scanner-shell {
+  display: grid;
+  gap: 1rem;
+  max-width: 52rem;
+  min-width: 0;
+}
+
+.ue-scanner-panel {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--ue-border);
+  background: var(--ue-surface);
+  box-shadow: var(--ue-shadow-sm);
+  min-width: 0;
+}
+
+.ue-scanner-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.ue-scanner-stat {
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--ue-border);
+  background: var(--ue-bg);
+  text-align: center;
+}
+
+.ue-scanner-stat span {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ue-text-secondary);
+}
+
+.ue-scanner-stat strong {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ue-navy);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ue-scanner-stat.is-teal strong { color: var(--ue-primary); }
+.ue-scanner-stat.is-emerald strong { color: var(--ue-success); }
+
+.ue-scanner-viewport {
+  position: relative;
+  display: grid;
+  aspect-ratio: 4 / 3;
+  max-height: 19rem;
+  width: 100%;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  background: radial-gradient(circle at 50% 40%, #1b3650 0%, var(--ue-navy-deep) 100%);
+  border: 1px solid #1e3a52;
+}
+
+.ue-scanner-viewport video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ue-scanner-reticle {
+  position: relative;
+  width: min(56%, 13rem);
+  aspect-ratio: 1;
+  border-radius: 0.875rem;
+  border: 1.5px dashed rgba(94, 234, 212, 0.35);
+  box-shadow: 0 0 0 9999px rgba(11, 28, 44, 0.34);
+  pointer-events: none;
+  background:
+    linear-gradient(#2dd4bf, #2dd4bf) top left / 24px 3px no-repeat,
+    linear-gradient(#2dd4bf, #2dd4bf) top left / 3px 24px no-repeat,
+    linear-gradient(#2dd4bf, #2dd4bf) top right / 24px 3px no-repeat,
+    linear-gradient(#2dd4bf, #2dd4bf) top right / 3px 24px no-repeat,
+    linear-gradient(#2dd4bf, #2dd4bf) bottom left / 24px 3px no-repeat,
+    linear-gradient(#2dd4bf, #2dd4bf) bottom left / 3px 24px no-repeat,
+    linear-gradient(#2dd4bf, #2dd4bf) bottom right / 24px 3px no-repeat,
+    linear-gradient(#2dd4bf, #2dd4bf) bottom right / 3px 24px no-repeat;
+}
+
+.ue-scanner-idle-pill {
+  position: absolute;
+  bottom: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding: 0.3125rem 0.75rem;
+  border-radius: var(--radius-pill);
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ue-scanner-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.625rem;
+}
+
+.ue-scanner-actions button {
+  min-height: 46px;
+}
+
+.ue-scan-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.875rem;
+  padding: 1rem 1.125rem;
+  border-radius: var(--radius-xl);
+  border: 2px solid var(--ue-border);
+}
+
+.ue-scan-result.is-valid {
+  background: var(--ue-success-bg);
+  border-color: var(--ue-success);
+  color: var(--ue-success);
+}
+
+.ue-scan-result.is-used {
+  background: var(--ue-warning-bg);
+  border-color: var(--ue-warning);
+  color: var(--ue-warning-text);
+}
+
+.ue-scan-result.is-invalid {
+  background: var(--ue-error-bg);
+  border-color: var(--ue-error);
+  color: var(--ue-error);
+}
+
+.ue-scan-result-icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.72);
+  flex-shrink: 0;
+}
+
+.ue-scan-result-body {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.ue-scan-result-body strong {
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+
+.ue-scan-result-body p,
+.ue-scan-result-body small {
+  color: inherit;
+}
+
+.ue-scanner-manual-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.625rem;
+}
+
+.ue-scanner-manual-row > .field-group {
+  flex: 1 1 16rem;
+}
+
+/* ============================================================================
    12. Preserved Shared & Stage 2 Feature Styles (Zero Collisions)
    ============================================================================ */
 
@@ -4007,11 +4192,17 @@ dialog .actions {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-height: 44px;
+  padding-block: 0.25rem;
+  cursor: pointer;
 }
 
 .check-option input {
-  width: 1.25rem;
-  min-height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  min-width: 24px;
+  min-height: 24px;
+  flex-shrink: 0;
   accent-color: var(--ue-primary);
 }
 
@@ -4727,8 +4918,30 @@ dialog .actions {
   .ue-form-section,
   .ue-decision-panel,
   .ue-action-bar,
-  .ue-capacity-panel {
-    padding: 1rem;
+  .ue-capacity-panel,
+  .ue-scanner-panel {
+    padding: 0.9375rem;
+  }
+
+  .ue-scanner-viewport {
+    max-height: 15.5rem;
+  }
+
+  .ue-scanner-stat {
+    padding: 0.5rem 0.25rem;
+  }
+
+  .ue-scanner-stat span {
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+
+  .ue-scanner-stat strong {
+    font-size: 1.125rem;
+  }
+
+  .ue-scanner-manual-row > button {
+    width: 100%;
   }
 
   .ue-detail-body-card,

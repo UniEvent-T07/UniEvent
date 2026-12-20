@@ -1,4 +1,5 @@
 import QrScannerClient from "./qr-scanner-client";
+import { ManagementPageShell } from "../_unievent/shell";
 
 export default async function ScannerPage({
   searchParams,
@@ -14,5 +15,9 @@ export default async function ScannerPage({
       ? rawEventId.trim()
       : undefined;
 
-  return <QrScannerClient initialEventId={initialEventId} />;
+  return (
+    <ManagementPageShell>
+      <QrScannerClient initialEventId={initialEventId} />
+    </ManagementPageShell>
+  );
 }
