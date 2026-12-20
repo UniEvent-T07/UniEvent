@@ -54,6 +54,10 @@ function formatApiErrorMessage(error: unknown, fallback: string): string {
 export default function ProposalDetail({ eventId }: { eventId: string }) {
   const uniEvent = useOptionalUniEvent();
   const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
   const [state, setState] = useState<State>({ status: "loading" });
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [isMutating, setIsMutating] = useState(false);
@@ -88,6 +92,7 @@ export default function ProposalDetail({ eventId }: { eventId: string }) {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {

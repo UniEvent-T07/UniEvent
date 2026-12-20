@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Mail, RotateCcw, Search } from "lucide-react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { ApiError, formatDateTimeGmt7, formatVnd } from "../../lib/events-api";
 import {
   EXCEPTION_KIND_LABELS,
@@ -30,6 +31,13 @@ type State =
     };
 
 export default function PaymentExceptionsList() {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [state, setState] = useState<State>({ status: "loading" });
   const [statusFilter, setStatusFilter] = useState("");
   const [kindFilter, setKindFilter] = useState("");
@@ -71,6 +79,7 @@ export default function PaymentExceptionsList() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -107,7 +116,7 @@ export default function PaymentExceptionsList() {
   }
 
   async function handleDirectResend(ticketId: string) {
-    if (resendingTicketId) return;
+    if (resendingTicketId || !canMutate) return;
     setResendingTicketId(ticketId);
     setResendFeedback(null);
     try {
@@ -120,6 +129,11 @@ export default function PaymentExceptionsList() {
       });
       setReloadCount((n) => n + 1);
     } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        setState({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
+        return;
+      }
       setResendFeedback({
         kind: "error",
         message:
@@ -419,7 +433,7 @@ export default function PaymentExceptionsList() {
                 <button
                   type="button"
                   className="secondary"
-                  disabled={resendingTicketId !== null}
+                  disabled={resendingTicketId !== null || !canMutate}
                   onClick={() => void handleDirectResend(item.ticketId)}
                 >
                   <Mail size={15} aria-hidden="true" />

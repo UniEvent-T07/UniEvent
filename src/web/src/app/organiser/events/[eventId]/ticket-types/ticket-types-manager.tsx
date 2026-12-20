@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ExternalLink, Lock, Pencil, Plus, Unlock } from "lucide-react";
 import { EventStatusBadge, PageHeader, type NormalizedEventStatus } from "../../../../../components/ui";
 import { authHref, authReturnTarget } from "../../../../_unievent/auth-links";
+import { useOptionalUniEvent } from "../../../../_unievent/shell";
 import {
   TicketTypeApiError,
   createOrganiserTicketType,
@@ -84,6 +85,13 @@ async function fetchManagerViewState(
 }
 
 export default function TicketTypesManager({ eventId }: { eventId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<FormState>(() => createEmptyForm());
@@ -95,6 +103,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
   async function loadData(signal?: AbortSignal) {
     const nextView = await fetchManagerViewState(eventId, signal);
     if (nextView) {
+      if (nextView.status === "unauthorized") {
+        reportUnauthorizedRef.current?.();
+      }
       setView(nextView);
     }
   }
@@ -105,6 +116,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
     async function load() {
       const nextView = await fetchManagerViewState(eventId, controller.signal);
       if (nextView) {
+        if (nextView.status === "unauthorized") {
+          reportUnauthorizedRef.current?.();
+        }
         setView(nextView);
       }
     }
@@ -145,7 +159,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !canMutate) return;
 
     const nextFieldErrors: Record<string, string> = {};
     const trimmedName = form.name.trim();
@@ -213,6 +227,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
       await loadData();
     } catch (error) {
       if (error instanceof TicketTypeApiError) {
+        if (error.status === 401) {
+          setShowForm(false);
+          setView({ status: "unauthorized" });
+          reportUnauthorizedRef.current?.();
+          return;
+        }
         setSubmitError(translateTicketTypeError(error));
         if (error.fieldErrors) {
           const translated: Record<string, string> = {};
@@ -552,7 +572,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
             )}
 
             <div className="form-actions">
-              <button type="submit" disabled={isSubmitting}>
+              <button type="submit" disabled={isSubmitting || !canMutate}>
                 {isSubmitting
                   ? "Đang lưu…"
                   : form.editingId
@@ -579,8 +599,11 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
           </h2>
           <button
             type="button"
-            disabled={data.configurationLocked}
-            onClick={() => openCreateForm(data)}
+            disabled={data.configurationLocked || !canMutate}
+            onClick={() => {
+              if (!canMutate) return;
+              openCreateForm(data);
+            }}
           >
             <Plus size={16} aria-hidden="true" />
             Thêm loại vé
@@ -632,8 +655,11 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                       <button
                         type="button"
                         className="button-secondary"
-                        disabled={data.configurationLocked}
-                        onClick={() => openEditForm(item)}
+                        disabled={data.configurationLocked || !canMutate}
+                        onClick={() => {
+                          if (!canMutate) return;
+                          openEditForm(item);
+                        }}
                       >
                         <Pencil size={14} aria-hidden="true" />
                         Sửa

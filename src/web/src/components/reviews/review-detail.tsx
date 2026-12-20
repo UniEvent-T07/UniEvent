@@ -38,6 +38,10 @@ type State =
 export default function ReviewDetail({ eventId }: { eventId: string }) {
   const uniEvent = useOptionalUniEvent();
   const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
   const [state, setState] = useState<State>({ status: "loading" });
   const [pendingAction, setPendingAction] = useState<ReviewOutcome | null>(null);
   const [reason, setReason] = useState("");
@@ -95,6 +99,7 @@ export default function ReviewDetail({ eventId }: { eventId: string }) {
           if (error.status === 401) {
             conflictReloadRef.current = false;
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowLeft, Search, UserCheck, UserMinus, UserPlus } from "lucide-react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { ApiError } from "../../lib/events-api";
 import {
   assignEventChecker,
@@ -27,7 +28,15 @@ type PendingAction =
   | { kind: "remove"; checker: EventCheckerAssignmentItem };
 
 export default function EventCheckersManager({ eventId }: { eventId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
+  const [isSearching, setIsSearching] = useState(false);
   const [code, setCode] = useState("");
   const [lookupCode, setLookupCode] = useState("");
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -38,6 +47,7 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const statusBannerRef = useRef<HTMLParagraphElement | null>(null);
   const assignButtonRef = useRef<HTMLButtonElement | null>(null);
+  const activeTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleCloseModal = useCallback(() => {
     setPending(null);
@@ -55,11 +65,14 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
         );
         if (controller.signal.aborted) return;
         setView({ status: "ready", data });
+        setIsSearching(false);
       } catch (error) {
         if (controller.signal.aborted) return;
+        setIsSearching(false);
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -96,7 +109,7 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
   }
 
   async function handleConfirmAction() {
-    if (!pending || isMutating) return;
+    if (!pending || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -118,6 +131,7 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
       setPending(null);
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (nextMessage || (error instanceof ApiError && error.status === 403)) {
@@ -205,7 +219,8 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
 
   function handleAssignSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedUser || !clubActive) return;
+    if (!selectedUser || !clubActive || !canMutate) return;
+    activeTriggerRef.current = assignButtonRef.current;
     setActionError("");
     setPending({
       kind: "assign",
@@ -297,9 +312,11 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
                   <button
                     type="button"
                     className="secondary"
-                    disabled={isMutating}
+                    disabled={isMutating || !canMutate}
                     aria-label={`Gỡ quyền soát vé của ${checker.user.displayName}`}
-                    onClick={() => {
+                    onClick={(event) => {
+                      if (!canMutate) return;
+                      activeTriggerRef.current = event.currentTarget;
                       setActionError("");
                       setPending({ kind: "remove", checker });
                     }}
@@ -325,11 +342,12 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
               className="ue-filter-row"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!code.trim() || isMutating) return;
+                if (!code.trim() || isMutating || isSearching) return;
                 setActionError("");
                 setActionMessage("");
+                setIsSearching(true);
                 setLookupCode(code.trim());
-                handleRetry();
+                setReloadCount((n) => n + 1);
               }}
             >
               <div className="ue-search-field">
@@ -347,13 +365,13 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
               <button
                 type="submit"
                 className="secondary"
-                disabled={!code.trim() || isMutating}
+                disabled={!code.trim() || isMutating || isSearching}
               >
                 <Search size={15} aria-hidden="true" />
-                Tìm tài khoản
+                {isSearching ? "Đang tìm…" : "Tìm tài khoản"}
               </button>
             </form>
-            {lookupCode && lookupCode === code.trim() && (
+            {!isSearching && lookupCode && lookupCode === code.trim() && (
               <p className="feedback" role="status">
                 {selectedUser
                   ? `${selectedUser.displayName} (${selectedUser.id})`
@@ -365,7 +383,7 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
                 <button
                   ref={assignButtonRef}
                   type="submit"
-                  disabled={!selectedUser || isMutating}
+                  disabled={!selectedUser || isMutating || !canMutate}
                 >
                   <UserPlus size={15} aria-hidden="true" />
                   Gán người soát vé
@@ -407,7 +425,7 @@ export default function EventCheckersManager({ eventId }: { eventId: string }) {
         isBusy={isMutating}
         onConfirm={() => void handleConfirmAction()}
         onCancel={handleCloseModal}
-        returnFocusRef={assignButtonRef}
+        returnFocusRef={activeTriggerRef}
         fallbackFocusRef={statusBannerRef}
         secondaryFallbackFocusRef={headingRef}
       />

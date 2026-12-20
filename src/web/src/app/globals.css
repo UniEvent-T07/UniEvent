@@ -116,6 +116,13 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-height) + 1rem);
+}
+
+#main-content,
+#event-list,
+#event-tickets {
+  scroll-margin-top: calc(var(--header-height) + 1rem);
 }
 
 body {
@@ -510,6 +517,12 @@ a:hover {
   border-top: 1px solid var(--ue-border);
   background: var(--ue-surface);
   box-shadow: var(--ue-shadow-md);
+}
+
+@media (min-width: 769px) {
+  .ue-mobile-nav-panel {
+    display: none;
+  }
 }
 
 .ue-mobile-nav-inner {
@@ -3414,6 +3427,10 @@ button[aria-disabled="true"] {
 
 .ue-qr-frame {
   display: inline-flex;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   padding: 0.75rem;
   border-radius: var(--radius-lg);
   background: #ffffff;
@@ -3626,6 +3643,7 @@ button[aria-disabled="true"] {
   display: grid;
   align-content: center;
   justify-items: center;
+  min-width: 0;
   gap: 0.75rem;
   padding: 1.5rem;
   background: var(--ue-bg);
@@ -4258,7 +4276,9 @@ button[aria-disabled="true"] {
 }
 
 .ue-admin-primary-cell code {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .ue-admin-actions-cell {
@@ -5460,28 +5480,31 @@ dialog .actions {
   }
 
   .ue-admin-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.3125rem 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.375rem 0.5rem;
     padding: 0.6875rem 0.8125rem;
     border: 1px solid var(--ue-border);
     border-radius: var(--radius-lg);
     background: var(--ue-surface);
     box-shadow: var(--ue-shadow-xs);
-    align-items: center;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .ue-admin-row td {
     display: block;
     min-width: 0;
+    max-width: 100%;
     padding: 0;
     border: none;
     background: transparent !important;
   }
 
   .ue-admin-cell-main {
-    grid-column: 1 / 2;
-    grid-row: 1;
+    flex: 1 1 11rem;
     min-width: 0;
   }
 
@@ -5491,10 +5514,23 @@ dialog .actions {
   }
 
   .ue-admin-cell-badge {
-    grid-column: 2 / 3;
-    grid-row: 1;
-    justify-self: end;
-    align-self: start;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ue-admin-cell-badge .badge,
+  .ue-admin-cell-badge .ue-status-badge,
+  .ue-admin-cell-badge .status-badge {
+    white-space: normal;
+    max-width: 100%;
+    text-align: center;
+  }
+
+  .ue-admin-cell-meta,
+  .ue-admin-actions-cell {
+    flex: 1 0 100%;
+    min-width: 0;
   }
 
   .ue-admin-cell-meta {

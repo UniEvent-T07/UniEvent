@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Calendar, Search } from "lucide-react";
 import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { EmptyState, ErrorState, EventStatusBadge } from "../ui";
 import {
   ApiError,
@@ -21,6 +22,11 @@ type State =
   | { status: "ready"; items: ReviewHistorySearchItem[] };
 
 export default function ReviewHistory() {
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
   const [queryInput, setQueryInput] = useState("");
   const [activeQuery, setActiveQuery] = useState("");
   const [reloadCount, setReloadCount] = useState(0);
@@ -48,6 +54,7 @@ export default function ReviewHistory() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {

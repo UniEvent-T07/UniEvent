@@ -11,7 +11,7 @@ import {
   SkeletonTable,
 } from "../../components/ui";
 import { formatTimestamp } from "./fixtures";
-import { Feedback } from "./shell";
+import { Feedback, useOptionalUniEvent } from "./shell";
 import { Forbidden } from "./ui";
 
 type EventItem = { id: string; title: string };
@@ -45,6 +45,12 @@ async function withTimeout<T>(
 }
 
 function useReport<T>(url: string) {
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
   const [denied, setDenied] = useState(0);
@@ -55,6 +61,9 @@ function useReport<T>(url: string) {
     active.current?.abort();
     setData(undefined);
     setDenied(status);
+    if (status === 401) {
+      reportUnauthorizedRef.current?.();
+    }
   }, []);
 
   useEffect(() => {
@@ -63,8 +72,18 @@ function useReport<T>(url: string) {
     active.current = controller;
     const { signal } = controller;
     let timer: number | undefined;
+    let inFlight = false;
     const intervalMs = 2000;
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
     async function refresh() {
+      if (signal.aborted || inFlight) return;
+      clearTimer();
+      inFlight = true;
       const started = performance.now();
       let delay = intervalMs;
       try {
@@ -90,13 +109,37 @@ function useReport<T>(url: string) {
       } catch {
         if (signal.aborted) return;
         setFailed(true);
+      } finally {
+        inFlight = false;
       }
-      if (!signal.aborted) timer = window.setTimeout(refresh, delay);
+      if (
+        !signal.aborted &&
+        (typeof document === "undefined" ||
+          document.visibilityState !== "hidden")
+      ) {
+        timer = window.setTimeout(refresh, delay);
+      }
     }
+    const handleVisibilityOrFocus = () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        clearTimer();
+        return;
+      }
+      if (!inFlight) {
+        void refresh();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
     void refresh();
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      clearTimer();
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
     };
   }, [url, denied, deny, revision]);
 
@@ -183,6 +226,8 @@ export function LiveReport({ eventId }: { eventId: string }) {
 }
 
 function Dashboard({ eventId }: { eventId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
   const url = "/api/reports/" + encodeURIComponent(eventId);
   const { data, failed, denied, deny, retry } = useReport<Snapshot>(url);
   const [download, setDownload] = useState<"idle" | "busy" | "failed" | "done">(
@@ -192,6 +237,7 @@ function Dashboard({ eventId }: { eventId: string }) {
   useEffect(() => () => pending.current?.abort(), [denied]);
 
   async function exportCsv() {
+    if (!canMutate || download === "busy") return;
     const controller = new AbortController();
     pending.current = controller;
     setDownload("busy");
@@ -263,7 +309,7 @@ function Dashboard({ eventId }: { eventId: string }) {
       formattedTimestamp={data ? formatTimestamp(data.at) : undefined}
       onRefresh={retry}
       onExportCsv={() => void exportCsv()}
-      exportDisabled={!data || download === "busy"}
+      exportDisabled={!data || download === "busy" || !canMutate}
       exportLabel={
         download === "failed"
           ? "Thử lại xuất CSV"

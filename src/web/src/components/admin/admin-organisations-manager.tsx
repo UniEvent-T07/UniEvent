@@ -5,6 +5,7 @@ import AdministratorNav from "./administrator-nav";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   createAdministratorOrganisation,
   deactivateAdministratorOrganisation,
@@ -25,6 +26,13 @@ type ViewState =
   | { status: "ready"; data: AdministratorOrganisationsResponse };
 
 export default function AdministratorOrganisationsManager() {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [createCode, setCreateCode] = useState("");
@@ -60,6 +68,7 @@ export default function AdministratorOrganisationsManager() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -95,6 +104,7 @@ export default function AdministratorOrganisationsManager() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       setView({
@@ -106,7 +116,7 @@ export default function AdministratorOrganisationsManager() {
 
   async function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isMutating) return;
+    if (isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -128,6 +138,7 @@ export default function AdministratorOrganisationsManager() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (error instanceof ApiError && error.status === 403) {
@@ -146,7 +157,7 @@ export default function AdministratorOrganisationsManager() {
 
   async function handleRenameSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!renamingOrg || isMutating) return;
+    if (!renamingOrg || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -163,6 +174,7 @@ export default function AdministratorOrganisationsManager() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (error instanceof ApiError && error.status === 403) {
@@ -180,7 +192,7 @@ export default function AdministratorOrganisationsManager() {
   }
 
   async function handleConfirmDeactivate() {
-    if (!pendingDeactivate || isMutating) return;
+    if (!pendingDeactivate || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -195,6 +207,7 @@ export default function AdministratorOrganisationsManager() {
       setPendingDeactivate(null);
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (error instanceof ApiError && error.status === 403) {
@@ -397,6 +410,7 @@ export default function AdministratorOrganisationsManager() {
             <button
               type="submit"
               disabled={
+                !canMutate ||
                 isMutating ||
                 !createCode.trim() ||
                 !createName.trim() ||
@@ -437,7 +451,7 @@ export default function AdministratorOrganisationsManager() {
             <div className="actions">
               <button
                 type="submit"
-                disabled={isMutating || !renameValue.trim()}
+                disabled={!canMutate || isMutating || !renameValue.trim()}
               >
                 Lưu tên mới
               </button>
@@ -548,9 +562,10 @@ export default function AdministratorOrganisationsManager() {
                             <button
                               type="button"
                               className="secondary"
-                              disabled={isMutating}
+                              disabled={isMutating || !canMutate}
                               aria-label={`Đổi tên ${org.name}`}
                               onClick={() => {
+                                if (!canMutate) return;
                                 setActionError("");
                                 setRenamingOrg(org);
                                 setRenameValue(org.name);
@@ -562,9 +577,10 @@ export default function AdministratorOrganisationsManager() {
                               <button
                                 type="button"
                                 className="secondary"
-                                disabled={isMutating || hasBlockers}
+                                disabled={isMutating || hasBlockers || !canMutate}
                                 aria-label={`Vô hiệu hóa ${org.name}`}
                                 onClick={(event) => {
+                                  if (!canMutate) return;
                                   deactivateButtonRef.current =
                                     event.currentTarget;
                                   setActionError("");

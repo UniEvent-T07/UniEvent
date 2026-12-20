@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
+  ArrowRight,
   Calendar,
   CheckCircle2,
   MapPin,
@@ -295,6 +296,21 @@ export default function MyTicketsList() {
                         ? "Đã hoàn tiền ngoài hệ thống"
                         : RESERVATION_STATUS_LABELS[order.effectiveStatus]}
                     </span>
+                    <Link
+                      className={
+                        order.effectiveStatus === "HOLDING" &&
+                        !order.isRefundReleased
+                          ? "button"
+                          : "button secondary"
+                      }
+                      href={`/orders/${encodeURIComponent(order.id)}`}
+                    >
+                      {order.effectiveStatus === "HOLDING" &&
+                      !order.isRefundReleased
+                        ? "Tiếp tục thanh toán"
+                        : "Xem đơn"}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </Link>
                     {order.isRefundReleased ? (
                       <span className="muted-meta">
                         Đã hoàn tiền &amp; giải phóng suất

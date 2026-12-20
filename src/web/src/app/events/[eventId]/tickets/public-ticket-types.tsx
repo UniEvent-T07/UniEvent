@@ -24,6 +24,7 @@ import {
   useSalesWindowNow,
 } from "../../../../components/ui";
 import { authHref, authReturnTarget } from "../../../_unievent/auth-links";
+import { useOptionalUniEvent } from "../../../_unievent/shell";
 import {
   ReservationApiError,
   createReservation,
@@ -101,6 +102,8 @@ function translateBookingError(error: ReservationApiError): string {
 }
 
 export default function PublicTicketTypes({ eventId }: { eventId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const isSessionDegraded = uniEvent?.sessionAuthority === "degraded";
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [selectedType, setSelectedType] = useState<PublicTicketTypeItem | null>(
     null,
@@ -187,6 +190,12 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
 
   async function handleConfirmReservation() {
     if (!selectedType || isSubmitting) return;
+    if (isSessionDegraded) {
+      setBookingError(
+        "Tạm thời chưa xác minh lại được phiên đăng nhập. Vui lòng bấm Thử lại ở thanh thông báo trước khi giữ vé.",
+      );
+      return;
+    }
     const liveTier =
       (view.status === "ready"
         ? view.data.ticketTypes.find((t) => t.id === selectedType.id)
@@ -215,12 +224,15 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
       setCreatedOrder(result.reservation);
       setSelectedType(null);
       const refreshed = await loadPublicTicketView(eventId);
-      if (refreshed) {
+      if (refreshed && refreshed.status === "ready") {
         setView(refreshed);
       }
     } catch (error) {
       if (error instanceof ReservationApiError) {
         if (error.status === 401) {
+          if (uniEvent?.auth.state === "ready") {
+            uniEvent.reportUnauthorized();
+          }
           setNeedsSignIn(true);
           setBookingError(
             "Vui lòng đăng nhập bằng tài khoản Người tham dự đã xác minh để giữ vé.",

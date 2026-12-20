@@ -5,6 +5,7 @@ import AdministratorNav from "./administrator-nav";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, Unlock } from "lucide-react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { roleLabels } from "../../app/role-assignment";
 import {
   fetchAdministratorAccounts,
@@ -30,6 +31,13 @@ type PendingAccountAction = {
 };
 
 export default function AdministratorAccountsManager() {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [pending, setPending] = useState<PendingAccountAction | null>(null);
@@ -57,6 +65,7 @@ export default function AdministratorAccountsManager() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -85,7 +94,7 @@ export default function AdministratorAccountsManager() {
   }
 
   async function handleConfirmAction() {
-    if (!pending || isMutating) return;
+    if (!pending || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -106,6 +115,7 @@ export default function AdministratorAccountsManager() {
       setPending(null);
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (nextMessage) {
@@ -316,9 +326,10 @@ export default function AdministratorAccountsManager() {
                               <button
                                 type="button"
                                 className="secondary"
-                                disabled={isMutating}
+                                disabled={isMutating || !canMutate}
                                 aria-label={`Khóa tài khoản ${account.displayName}`}
                                 onClick={(event) => {
+                                  if (!canMutate) return;
                                   triggerRef.current = event.currentTarget;
                                   setActionError("");
                                   setPending({ kind: "lock", account });
@@ -331,9 +342,10 @@ export default function AdministratorAccountsManager() {
                               <button
                                 type="button"
                                 className="secondary"
-                                disabled={isMutating}
+                                disabled={isMutating || !canMutate}
                                 aria-label={`Mở khóa tài khoản ${account.displayName}`}
                                 onClick={(event) => {
+                                  if (!canMutate) return;
                                   triggerRef.current = event.currentTarget;
                                   setActionError("");
                                   setPending({ kind: "unlock", account });

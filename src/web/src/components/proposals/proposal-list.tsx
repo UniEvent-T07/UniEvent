@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   ErrorState,
   PageHeader,
@@ -27,6 +28,11 @@ type State =
   | { status: "ready"; clubs: OrganiserClub[]; proposals: ProposalItem[] };
 
 export default function ProposalList() {
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
   const [state, setState] = useState<State>({ status: "loading" });
   const [selectedClub, setSelectedClub] = useState<string>("");
   const [reloadCount, setReloadCount] = useState(0);
@@ -50,6 +56,7 @@ export default function ProposalList() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {

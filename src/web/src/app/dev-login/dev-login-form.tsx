@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { useOptionalUniEvent } from "../_unievent/shell";
 import type { RoleAssignment } from "../role-assignment";
 
 type DevUser = {
@@ -19,6 +20,7 @@ type UsersState =
 
 export default function DevLoginForm() {
   const router = useRouter();
+  const uniEvent = useOptionalUniEvent();
   const [state, setState] = useState<UsersState>({ status: "loading" });
   const [userCode, setUserCode] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -70,6 +72,7 @@ export default function DevLoginForm() {
       });
       if (!response.ok) throw new Error();
 
+      uniEvent?.resetServerSessionBoundary();
       router.replace("/me");
     } catch {
       setSubmitError("Không thể đăng nhập. Vui lòng thử lại.");

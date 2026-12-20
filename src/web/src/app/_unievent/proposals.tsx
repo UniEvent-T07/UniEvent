@@ -616,31 +616,47 @@ export function ProposalDetail({
   function commit() {
     if (!intent) return;
     const action = intent === "submit" ? submitLabel : "Công bố sự kiện";
-    const result = update(action, event.title, (current) => {
-      const stored = scopedEvent(current, event.id, session, "ORGANISER");
-      if (intent === "submit") {
-        if (!editable(stored) || stored.rounds.length + 1 !== nextRound)
-          throw new Error(
-            "Đề xuất đã đổi trạng thái. Hãy xem lại vòng hiện tại.",
-          );
-        if (Date.parse(stored.start) <= Date.now())
-          throw new Error("Giờ bắt đầu phải ở tương lai khi gửi duyệt.");
-        stored.status = "Submitted";
-        stored.rounds.push({
-          number: nextRound,
-          submittedAt: new Date().toISOString(),
-        });
-      } else {
-        if (
-          stored.status !== "Approved" ||
-          !stored.tickets.length ||
-          ticketError(stored.tickets, stored.capacity, stored.start)
-        ) {
-          throw new Error("Đề xuất chưa được duyệt hoặc chưa có loại vé hợp lệ.");
+    const result = update(
+      intent === "submit" ? submitLabel : null,
+      event.title,
+      (current) => {
+        const stored = scopedEvent(current, event.id, session, "ORGANISER");
+        const clubOrg = current.organisations.find(
+          (item) => item.id === stored.clubId,
+        );
+        const unitOrg = current.organisations.find(
+          (item) => item.id === stored.unitId,
+        );
+        if (!clubOrg?.active) {
+          throw new Error("CLB tổ chức đã ngừng hoạt động.");
         }
-        stored.status = "Published";
-      }
-    });
+        if (intent === "submit") {
+          if (!unitOrg?.active) {
+            throw new Error("Đơn vị duyệt theo tuyến gốc không còn hoạt động.");
+          }
+          if (!editable(stored) || stored.rounds.length + 1 !== nextRound)
+            throw new Error(
+              "Đề xuất đã đổi trạng thái. Hãy xem lại vòng hiện tại.",
+            );
+          if (Date.parse(stored.start) <= Date.now())
+            throw new Error("Giờ bắt đầu phải ở tương lai khi gửi duyệt.");
+          stored.status = "Submitted";
+          stored.rounds.push({
+            number: nextRound,
+            submittedAt: new Date().toISOString(),
+          });
+        } else {
+          if (
+            stored.status !== "Approved" ||
+            !stored.tickets.length ||
+            ticketError(stored.tickets, stored.capacity, stored.start)
+          ) {
+            throw new Error("Đề xuất chưa được duyệt hoặc chưa có loại vé hợp lệ.");
+          }
+          stored.status = "Published";
+        }
+      },
+    );
     setIntent(null);
     setError(result);
     setMessage(result ? "" : "Đã " + action.toLocaleLowerCase("vi") + ".");
@@ -1034,11 +1050,10 @@ export function ReviewDetail({
               </p>
             </div>
 
-            <div className="ue-decision-options" role="radiogroup" aria-label="Chọn quyết định duyệt">
+            <div className="ue-decision-options" role="group" aria-label="Chọn quyết định duyệt">
               <button
                 type="button"
-                role="radio"
-                aria-checked={decision === "Approved"}
+                aria-pressed={decision === "Approved"}
                 className={`ue-decision-chip is-approve ${decision === "Approved" ? "is-selected" : ""}`}
                 onClick={() => {
                   setDecision("Approved");
@@ -1050,8 +1065,7 @@ export function ReviewDetail({
               </button>
               <button
                 type="button"
-                role="radio"
-                aria-checked={decision === "Changes Requested"}
+                aria-pressed={decision === "Changes Requested"}
                 className={`ue-decision-chip is-changes ${decision === "Changes Requested" ? "is-selected" : ""}`}
                 onClick={() => {
                   setDecision("Changes Requested");
@@ -1063,8 +1077,7 @@ export function ReviewDetail({
               </button>
               <button
                 type="button"
-                role="radio"
-                aria-checked={decision === "Rejected"}
+                aria-pressed={decision === "Rejected"}
                 className={`ue-decision-chip is-reject ${decision === "Rejected" ? "is-selected" : ""}`}
                 onClick={() => {
                   setDecision("Rejected");
@@ -1138,6 +1151,12 @@ export function ReviewDetail({
                   session,
                   "APPROVER",
                 );
+                const unitOrg = current.organisations.find(
+                  (item) => item.id === stored.unitId,
+                );
+                if (!unitOrg?.active) {
+                  throw new Error("Đơn vị duyệt không còn hoạt động.");
+                }
                 const activeRound = stored.rounds.at(-1);
                 if (hasRole(session, "ORGANISER", stored.clubId))
                   throw new Error(
@@ -1499,7 +1518,6 @@ function Staff({
     (user) =>
       user.verified &&
       !user.locked &&
-      !hasRole(user, "ADMINISTRATOR") &&
       !event.checkerIds.includes(user.id),
   );
 
@@ -1611,10 +1629,7 @@ function Staff({
               );
               if (
                 !target ||
-                (!intent.remove &&
-                  (!target.verified ||
-                    target.locked ||
-                    hasRole(target, "ADMINISTRATOR")))
+                (!intent.remove && (!target.verified || target.locked))
               )
                 throw new Error("Tài khoản không đủ điều kiện.");
               if (intent.remove) {

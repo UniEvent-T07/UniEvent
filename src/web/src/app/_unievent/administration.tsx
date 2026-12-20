@@ -136,7 +136,6 @@ function Roles({ fixtures }: { fixtures: Fixtures }) {
           if (
             target.locked ||
             !target.verified ||
-            hasRole(target, "ADMINISTRATOR") ||
             !data.organisations.some(
               (item) =>
                 item.id === grant.scopeId &&
@@ -187,9 +186,7 @@ function Roles({ fixtures }: { fixtures: Fixtures }) {
             required
           >
             <option value="">Chọn tài khoản</option>
-            {fixtures.accounts
-              .filter((item) => !hasRole(item, "ADMINISTRATOR"))
-              .map((item) => (
+            {fixtures.accounts.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.displayName} ({item.email})
                 </option>
@@ -332,15 +329,47 @@ function deactivateReason(org: Organisation, data: Fixtures) {
     )
   )
     return "Còn CLB hoạt động thuộc tuyến duyệt này.";
+  const orgEvents = data.events.filter(
+    (event) => event.clubId === org.id || event.unitId === org.id,
+  );
   if (
-    data.events.some(
+    orgEvents.some(
       (event) =>
-        (event.clubId === org.id || event.unitId === org.id) &&
-        (event.status === "Submitted" ||
-          (event.status === "Published" && Date.parse(event.end) > Date.now())),
+        event.status === "Submitted" ||
+        (event.status === "Published" && Date.parse(event.end) > Date.now()),
     )
   ) {
     return "Còn đề xuất đang chờ hoặc sự kiện đang và sắp diễn ra.";
+  }
+  const orgEventIds = new Set(orgEvents.map((ev) => ev.id));
+  const now = Date.now();
+  const hasUnreleasedAllocation = data.sales?.reservations.some((order) => {
+    if (!orgEventIds.has(order.eventId) || order.released) return false;
+    if (order.status === "ISSUED") {
+      return !data.sales.tickets.some((t) => t.reservationId === order.id);
+    }
+    if (order.status === "CONFIRMED") return true;
+    if (order.status === "HOLDING") {
+      return Date.parse(order.expiresAt) > now;
+    }
+    return false;
+  });
+  if (hasUnreleasedAllocation) {
+    return "Còn suất vé đang giữ chưa giải phóng thuộc phạm vi tổ chức.";
+  }
+  const orgReservationIds = new Set(
+    (data.sales?.reservations ?? [])
+      .filter((r) => orgEventIds.has(r.eventId))
+      .map((r) => r.id),
+  );
+  const hasOpenException = data.sales?.exceptions?.some(
+    (ex) =>
+      !ex.resolution &&
+      ex.reservationId !== undefined &&
+      orgReservationIds.has(ex.reservationId),
+  );
+  if (hasOpenException) {
+    return "Còn ngoại lệ thanh toán chưa giải quyết thuộc phạm vi tổ chức.";
   }
   return "";
 }

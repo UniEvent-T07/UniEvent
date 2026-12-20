@@ -93,7 +93,7 @@ export function useSalesWindowNow(
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", syncNow);
     };
-  }, [nextBoundary, serverOffsetMs]);
+  }, [clockMs, nextBoundary, serverOffsetMs]);
 
   return effectiveNow;
 }

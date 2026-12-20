@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Mail, Receipt, RefreshCw } from "lucide-react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   ApiError,
   formatDateTimeGmt7,
@@ -112,6 +113,26 @@ export default function PaymentExceptionDetailView({
 }: {
   exceptionId: string;
 }) {
+  return (
+    <OwnedPaymentExceptionDetail
+      key={exceptionId}
+      exceptionId={exceptionId}
+    />
+  );
+}
+
+function OwnedPaymentExceptionDetail({
+  exceptionId,
+}: {
+  exceptionId: string;
+}) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -159,6 +180,7 @@ export default function PaymentExceptionDetailView({
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -187,7 +209,7 @@ export default function PaymentExceptionDetailView({
   }
 
   async function executeConfirmAction() {
-    if (!confirmAction || busy) return;
+    if (!confirmAction || busy || !canMutate) return;
     setBusy(true);
     setFeedback(null);
     try {
@@ -212,6 +234,12 @@ export default function PaymentExceptionDetailView({
       setReloadCount((n) => n + 1);
     } catch (error) {
       setConfirmAction(null);
+      if (error instanceof ApiError && error.status === 401) {
+        setShowRefundForm(false);
+        setState({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
+        return;
+      }
       setFeedback({
         kind: "error",
         message:
@@ -226,7 +254,7 @@ export default function PaymentExceptionDetailView({
 
   async function handleRefundSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !canMutate) return;
     setBusy(true);
     setFeedback(null);
     setFieldErrors({});
@@ -269,6 +297,12 @@ export default function PaymentExceptionDetailView({
       setReloadCount((n) => n + 1);
     } catch (error) {
       if (error instanceof ApiError) {
+        if (error.status === 401) {
+          setShowRefundForm(false);
+          setState({ status: "unauthenticated" });
+          reportUnauthorizedRef.current?.();
+          return;
+        }
         setFieldErrors(error.fieldErrors);
         setFeedback({ kind: "error", message: error.message });
         // Reload if policy review evidence was stored on 409
@@ -515,8 +549,11 @@ export default function PaymentExceptionDetailView({
                 <button
                   ref={retryButtonRef}
                   type="button"
-                  disabled={busy}
-                  onClick={() => setConfirmAction("retry-issuance")}
+                  disabled={busy || !canMutate}
+                  onClick={() => {
+                    if (!canMutate) return;
+                    setConfirmAction("retry-issuance");
+                  }}
                 >
                   <RefreshCw size={15} aria-hidden="true" />
                   <span>Thử phát lại vé</span>
@@ -527,8 +564,11 @@ export default function PaymentExceptionDetailView({
                   ref={resendButtonRef}
                   type="button"
                   className="secondary"
-                  disabled={busy}
-                  onClick={() => setConfirmAction("resend-email")}
+                  disabled={busy || !canMutate}
+                  onClick={() => {
+                    if (!canMutate) return;
+                    setConfirmAction("resend-email");
+                  }}
                 >
                   <Mail size={15} aria-hidden="true" />
                   <span>Gửi lại email vé</span>
@@ -538,8 +578,9 @@ export default function PaymentExceptionDetailView({
                 <button
                   type="button"
                   className="secondary"
-                  disabled={busy}
+                  disabled={busy || !canMutate}
                   onClick={() => {
+                    if (!canMutate) return;
                     setRefundMode("refund");
                     setShowRefundForm((open) => !open);
                     setFeedback(null);
@@ -559,8 +600,9 @@ export default function PaymentExceptionDetailView({
                   <button
                     type="button"
                     className="secondary"
-                    disabled={busy}
+                    disabled={busy || !canMutate}
                     onClick={() => {
+                      if (!canMutate) return;
                       setRefundMode("policy-review");
                       setShowRefundForm((open) => !open);
                       setFeedback(null);
@@ -689,7 +731,7 @@ export default function PaymentExceptionDetailView({
                   )}
                 </label>
                 <div className="actions">
-                  <button type="submit" disabled={busy}>
+                  <button type="submit" disabled={busy || !canMutate}>
                     {busy ? "Đang lưu hồ sơ hoàn…" : "Lưu hồ sơ hoàn tiền"}
                   </button>
                   <button
@@ -744,13 +786,13 @@ export default function PaymentExceptionDetailView({
             </section>
           )}
 
-          {state.detail.policyReviews.length > 0 && (
+          {(state.detail.policyReviews ?? []).length > 0 && (
             <section className="ue-form-section">
               <div className="ue-form-section-head">
                 <h2>Chứng từ chờ xem xét chính sách</h2>
               </div>
               <div className="ue-exception-item-list">
-                {state.detail.policyReviews.map((review) => (
+                {(state.detail.policyReviews ?? []).map((review) => (
                   <div key={review.id} className="ue-exception-item">
                     <div className="ue-exception-item-body">
                       <strong>
@@ -770,13 +812,13 @@ export default function PaymentExceptionDetailView({
             </section>
           )}
 
-          {state.detail.auditEntries.length > 0 && (
+          {(state.detail.auditEntries ?? []).length > 0 && (
             <section className="ue-form-section">
               <div className="ue-form-section-head">
                 <h2>Nhật ký thao tác liên quan</h2>
               </div>
               <ul className="ue-audit-log-list">
-                {state.detail.auditEntries.map((entry) => (
+                {(state.detail.auditEntries ?? []).map((entry) => (
                   <li key={entry.id}>
                     <span>
                       <strong>{entry.action}</strong> ({entry.result}) · người

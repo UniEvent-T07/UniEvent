@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { PageHeader } from "../../components/ui";
 import { authHref } from "../_unievent/auth-links";
+import { useOptionalUniEvent } from "../_unievent/shell";
 import {
   AttendanceApiError,
   attendanceStateLabels,
@@ -245,6 +246,13 @@ export default function QrScannerClient({
 }: {
   initialEventId?: string;
 }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [loader, setLoader] = useState<LoaderState>({ status: "loading" });
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [directEventForbidden, setDirectEventForbidden] = useState<string | null>(
@@ -272,8 +280,15 @@ export default function QrScannerClient({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const decodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const submittingRef = useRef<boolean>(false);
+  const cameraActiveRef = useRef<boolean>(false);
+  const cameraEpochRef = useRef<number>(0);
 
   const isBusy = detecting || submitting;
+
+  useEffect(() => {
+    cameraActiveRef.current = cameraActive;
+    cameraEpochRef.current += 1;
+  }, [cameraActive]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -283,6 +298,9 @@ export default function QrScannerClient({
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      if (outcome.loader.status === "unauthenticated") {
+        reportUnauthorizedRef.current?.();
+      }
       setLoader(outcome.loader);
       setDirectEventForbidden(outcome.directEventForbidden);
       setSelectedEventId(outcome.selectedEventId);
@@ -362,7 +380,13 @@ export default function QrScannerClient({
   const performScan = useCallback(
     async (rawQrPayload: string) => {
       const qrPayload = rawQrPayload.trim();
-      if (!selectedEventId || !qrPayload || submittingRef.current || pendingReconcile) {
+      if (
+        !canMutate ||
+        !selectedEventId ||
+        !qrPayload ||
+        submittingRef.current ||
+        pendingReconcile
+      ) {
         return;
       }
 
@@ -371,6 +395,7 @@ export default function QrScannerClient({
       const t0Iso = new Date().toISOString();
       submittingRef.current = true;
       setSubmitting(true);
+      setDirectEventForbidden(null);
       setLatestScan(null);
       setAuthorityError(null);
       setAuthorityRequiresSignIn(false);
@@ -460,6 +485,11 @@ export default function QrScannerClient({
         if (error instanceof AttendanceApiError) {
           if (error.status === 401 || error.status === 403) {
             setLatestScan(null);
+            if (error.status === 401) {
+              setCameraActive(false);
+              setReconcileResult(null);
+              reportUnauthorizedRef.current?.();
+            }
             setAuthorityRequiresSignIn(error.status === 401);
             setAuthorityError(
               error.status === 403
@@ -529,11 +559,25 @@ export default function QrScannerClient({
         setSubmitting(false);
       }
     },
-    [operation, pendingReconcile, refreshSelectedEventSummary, selectedEventId],
+    [
+      canMutate,
+      operation,
+      pendingReconcile,
+      refreshSelectedEventSummary,
+      selectedEventId,
+    ],
   );
 
   async function handleReadCameraFrame() {
-    if (detecting || submittingRef.current || pendingReconcile) return;
+    if (
+      !canMutate ||
+      !cameraActiveRef.current ||
+      detecting ||
+      submittingRef.current ||
+      pendingReconcile
+    ) {
+      return;
+    }
     if (!videoRef.current) {
       setCameraError(
         "Chưa sẵn sàng đọc khung hình từ camera. Vui lòng thử lại hoặc nhập mã QR bên dưới.",
@@ -541,25 +585,35 @@ export default function QrScannerClient({
       return;
     }
 
+    const decodeEpoch = cameraEpochRef.current;
     setDetecting(true);
     setCameraError(null);
     let detectedValue: string | null = null;
     try {
       detectedValue = await decodeQrFromVideo(videoRef.current, decodeCanvasRef);
+      if (!cameraActiveRef.current || cameraEpochRef.current !== decodeEpoch) {
+        return;
+      }
       if (!detectedValue) {
         setCameraError(
           "Chưa nhận diện được mã QR trong khung hình. Đưa mã vào giữa khung và thử lại.",
         );
       }
     } catch {
-      setCameraError(
-        "Không đọc được khung hình từ camera. Thử lại hoặc nhập mã QR bên dưới.",
-      );
+      if (cameraActiveRef.current && cameraEpochRef.current === decodeEpoch) {
+        setCameraError(
+          "Không đọc được khung hình từ camera. Thử lại hoặc nhập mã QR bên dưới.",
+        );
+      }
     } finally {
       setDetecting(false);
     }
 
-    if (detectedValue) {
+    if (
+      detectedValue &&
+      cameraActiveRef.current &&
+      cameraEpochRef.current === decodeEpoch
+    ) {
       await performScan(detectedValue);
     }
   }
@@ -580,6 +634,8 @@ export default function QrScannerClient({
     } catch (error) {
       if (error instanceof AttendanceApiError) {
         if (error.status === 401) {
+          setCameraActive(false);
+          reportUnauthorizedRef.current?.();
           setAuthorityRequiresSignIn(true);
           setAuthorityError(
             "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại bằng tài khoản Người soát vé rồi đối soát lại.",
@@ -811,7 +867,9 @@ export default function QrScannerClient({
               type="button"
               className={cameraActive ? "secondary" : undefined}
               disabled={
-                cameraActive ? false : isBusy || Boolean(pendingReconcile)
+                cameraActive
+                  ? false
+                  : !canMutate || isBusy || Boolean(pendingReconcile)
               }
               onClick={() => {
                 setCameraError(null);
@@ -833,7 +891,7 @@ export default function QrScannerClient({
             {cameraActive && (
               <button
                 type="button"
-                disabled={isBusy || Boolean(pendingReconcile)}
+                disabled={!canMutate || isBusy || Boolean(pendingReconcile)}
                 onClick={() => void handleReadCameraFrame()}
               >
                 <ScanLine size={16} aria-hidden="true" />
@@ -1076,7 +1134,7 @@ export default function QrScannerClient({
                 id="f07-manual-qr"
                 type="text"
                 value={manualQr}
-                disabled={isBusy || Boolean(pendingReconcile)}
+                disabled={!canMutate || isBusy || Boolean(pendingReconcile)}
                 onChange={(e) => setManualQr(e.target.value)}
                 placeholder="UE1.<ticketId>.<eventId>.<signature>"
                 autoComplete="off"
@@ -1086,7 +1144,10 @@ export default function QrScannerClient({
             <button
               type="submit"
               disabled={
-                isBusy || Boolean(pendingReconcile) || !manualQr.trim()
+                !canMutate ||
+                isBusy ||
+                Boolean(pendingReconcile) ||
+                !manualQr.trim()
               }
             >
               <QrCode size={16} aria-hidden="true" />

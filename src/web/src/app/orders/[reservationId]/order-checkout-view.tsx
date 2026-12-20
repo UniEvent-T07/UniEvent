@@ -372,6 +372,9 @@ function OwnedOrderCheckout({
     expiresAt: string | null;
     deadlineClientMs: number;
   } | null>(null);
+  const permanentlyRevokedByServerRef = useRef<
+    "conflict" | "forbidden" | "unauthorized" | null
+  >(null);
   const pendingScrollToQrRef = useRef(false);
 
   const deadlineClientMs =
@@ -390,6 +393,7 @@ function OwnedOrderCheckout({
     latestAuthoritativeSeqRef.current = 0;
     latestCommittedRef.current = null;
     lockedDeadlineRef.current = null;
+    permanentlyRevokedByServerRef.current = null;
     autoRefreshedDeadlineRef.current = null;
     pendingScrollToQrRef.current = false;
   }, [reservationId]);
@@ -433,6 +437,12 @@ function OwnedOrderCheckout({
 
       const data = next.data;
       if (data.id !== activeReservationIdRef.current) {
+        return { accepted: false, holdingEligible: false };
+      }
+      if (
+        permanentlyRevokedByServerRef.current === "unauthorized" ||
+        permanentlyRevokedByServerRef.current === "forbidden"
+      ) {
         return { accepted: false, holdingEligible: false };
       }
       if (seq < latestAuthoritativeSeqRef.current) {
@@ -529,6 +539,7 @@ function OwnedOrderCheckout({
         setDeadlineState({ reservationId: data.id, ms: effectiveDeadline });
         autoRefreshedDeadlineRef.current = null;
         const eligible =
+          permanentlyRevokedByServerRef.current === null &&
           data.canCheckout &&
           !data.isRefundReleased &&
           !data.isPendingCommitEvidence;
@@ -536,7 +547,10 @@ function OwnedOrderCheckout({
           setCheckoutAuthority({
             status: "revoked",
             reservationId: data.id,
-            reason: "superseded",
+            reason:
+              permanentlyRevokedByServerRef.current === "conflict"
+                ? "conflict"
+                : "superseded",
           });
         }
         return { accepted: true, holdingEligible: eligible };
@@ -657,7 +671,10 @@ function OwnedOrderCheckout({
         setReconciliationState("idle");
         if (next.status === "ready") {
           setActionNotice("Đã cập nhật trạng thái chính thức từ máy chủ.");
-          if (outcome.holdingEligible) {
+          if (
+            outcome.holdingEligible &&
+            permanentlyRevokedByServerRef.current === null
+          ) {
             setCheckoutAuthority((prev) =>
               prev.status === "revoked" ? { status: "idle" } : prev,
             );
@@ -665,7 +682,10 @@ function OwnedOrderCheckout({
             setCheckoutAuthority({
               status: "revoked",
               reservationId: targetId,
-              reason: "superseded",
+              reason:
+                permanentlyRevokedByServerRef.current === "conflict"
+                  ? "conflict"
+                  : "superseded",
             });
           }
         }
@@ -805,6 +825,11 @@ function OwnedOrderCheckout({
       }
       if (error instanceof ReservationApiError) {
         if (error.status === 401) {
+          permanentlyRevokedByServerRef.current = "unauthorized";
+          latestAuthoritativeSeqRef.current = Math.max(
+            latestAuthoritativeSeqRef.current,
+            ++requestSeqRef.current,
+          );
           setCheckoutAuthority({
             status: "revoked",
             reservationId: targetId,
@@ -818,6 +843,11 @@ function OwnedOrderCheckout({
           return;
         }
         if (error.status === 403) {
+          permanentlyRevokedByServerRef.current = "forbidden";
+          latestAuthoritativeSeqRef.current = Math.max(
+            latestAuthoritativeSeqRef.current,
+            ++requestSeqRef.current,
+          );
           const msg =
             error.message.trim().toLowerCase() === "forbidden"
               ? "Bạn không có quyền mở thanh toán cho đơn đặt vé này."
@@ -834,7 +864,13 @@ function OwnedOrderCheckout({
           return;
         }
         if (error.status === 409) {
-          // Immediately revoke old gateway, QR, copy fields, and instructions BEFORE waiting for GET reconciliation.
+          // Immediately revoke old gateway, QR, copy fields, and instructions BEFORE waiting for GET reconciliation,
+          // and advance authoritative sequence so any pre-refusal overlapping GET cannot un-revoke checkout.
+          permanentlyRevokedByServerRef.current = "conflict";
+          latestAuthoritativeSeqRef.current = Math.max(
+            latestAuthoritativeSeqRef.current,
+            ++requestSeqRef.current,
+          );
           setCheckoutAuthority({
             status: "revoked",
             reservationId: targetId,
@@ -863,9 +899,6 @@ function OwnedOrderCheckout({
               );
               if (outcome.accepted) {
                 setReconciliationState("idle");
-                if (refreshed.status === "ready" && outcome.holdingEligible) {
-                  setCheckoutAuthority({ status: "idle" });
-                }
               } else {
                 setReconciliationState("failed");
               }

@@ -31,6 +31,10 @@ export function PaymentExceptions({
   const hasTicket = fixtures.sales.tickets.some(
     (ticket) => ticket.reservationId === order?.id,
   );
+  // Under BR-19 & PA3 §5.3, EXTRA_TRANSFER is a separate receipt from the confirming receipt
+  // and remains eligible for full external refund without releasing the ticket's allocation.
+  const blocksRefundForIssuedTicket =
+    hasTicket && item?.kind !== "EXTRA_TRANSFER";
   const retryIssue =
     item?.kind === "ISSUANCE_FAILURE" &&
     order?.status === "CONFIRMED" &&
@@ -71,9 +75,16 @@ export function PaymentExceptions({
   function recordRefund(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    let parsedAt = "";
+    try {
+      parsedAt = readDate(String(form.get("at")));
+    } catch {
+      setError("Thời điểm hoàn tiền không hợp lệ.");
+      return;
+    }
     const refund = {
       reference: String(form.get("reference")).trim(),
-      at: readDate(String(form.get("at"))),
+      at: parsedAt,
       proof: String(form.get("proof")).trim(),
       reason: String(form.get("reason")).trim(),
       notified: String(form.get("notified")).trim(),
@@ -89,12 +100,12 @@ export function PaymentExceptions({
         const associated = data.sales.reservations.find(
           (entry) => entry.id === current.reservationId,
         );
-        if (
+        const ticketBlocksRefund =
+          current.kind !== "EXTRA_TRANSFER" &&
           data.sales.tickets.some(
             (ticket) => ticket.reservationId === associated?.id,
-          ) ||
-          refund.amount !== current.amount
-        ) {
+          );
+        if (ticketBlocksRefund || refund.amount !== current.amount) {
           throw new Error(
             "Hồ sơ hoàn một phần hoặc liên quan đến vé đã phát cần xem xét riêng.",
           );
@@ -115,10 +126,13 @@ export function PaymentExceptions({
             (entry) =>
               entry.refund &&
               (entry.refund.reference === refund.reference ||
+                entry.refund.proof === refund.proof ||
                 entry.receipt === current.receipt),
           )
         ) {
-          throw new Error("Biên nhận hoặc mã chuyển khoản đã được ghi hoàn.");
+          throw new Error(
+            "Biên nhận, chứng từ hoặc mã chuyển khoản đã được ghi hoàn.",
+          );
         }
         current.refund = refund;
         current.resolution = "Đã ghi nhận hoàn toàn phần ngoài hệ thống.";
@@ -297,7 +311,7 @@ export function PaymentExceptions({
                   </button>
                 )}
                 {item.kind !== "EMAIL_FAILURE" &&
-                  (hasTicket ? (
+                  (blocksRefundForIssuedTicket ? (
                     <AlertBanner kind="info">
                       Khoản liên quan đến vé đã phát cần xem xét riêng.
                     </AlertBanner>
@@ -337,7 +351,7 @@ export function PaymentExceptions({
             )}
           </section>
 
-          {showRefund && !item.resolution && !hasTicket && (
+          {showRefund && !item.resolution && !blocksRefundForIssuedTicket && (
             <form className="ue-form-section" onSubmit={recordRefund}>
               <div className="ue-form-section-head">
                 <h2>Ghi nhận hoàn tiền ngoài hệ thống</h2>

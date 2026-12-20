@@ -3,8 +3,9 @@
 import AdministratorNav from "./administrator-nav";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { scopeLabels } from "../../app/role-assignment";
 import {
   fetchAdministratorAuditLogs,
@@ -23,6 +24,12 @@ type ViewState =
 const DEFAULT_PAGE_SIZE = 20;
 
 export default function AdministratorAuditLogsViewer() {
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [page, setPage] = useState(1);
   const [reloadCount, setReloadCount] = useState(0);
   const [view, setView] = useState<ViewState>({ status: "loading" });
@@ -43,6 +50,7 @@ export default function AdministratorAuditLogsViewer() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FlaskConical } from "lucide-react";
+import { FlaskConical, RefreshCw } from "lucide-react";
 import { Administration } from "./administration";
 import { Checkout, MyTickets } from "./booking";
 import { fixtureMode, hasRole } from "./fixtures";
@@ -17,7 +17,13 @@ import { PaymentExceptions } from "./payment-exceptions";
 import { LiveReport, LiveReportIndex } from "./live-report";
 import { Report, ReportIndex } from "./reporting";
 import { Scanner } from "./scanner";
-import { AccessRequired, Feedback, WorkspaceShell, useUniEvent } from "./shell";
+import {
+  AccessRequired,
+  Feedback,
+  WorkspaceShell,
+  toServerEquivalentPath,
+  useUniEvent,
+} from "./shell";
 import { Forbidden } from "./ui";
 
 const administration = ["roles", "organisations", "accounts", "audit"];
@@ -31,10 +37,12 @@ export function Workspace({
   club?: string;
   eventId?: string;
 }) {
-  const { auth, sessionBoundaryKey } = useUniEvent();
+  const { auth, sessionBoundaryKey, sessionProbeDegraded, retrySession } =
+    useUniEvent();
   const usesFixtureData =
     fixtureMode &&
-    (path[0] !== "reports" || (auth.state === "ready" && auth.sample));
+    auth.state === "ready" &&
+    auth.sample;
   return (
     <AccessRequired>
       {(session) => (
@@ -43,6 +51,24 @@ export function Workspace({
             <div className="ue-fixture-strip" role="status">
               <FlaskConical size={14} aria-hidden="true" />
               <span>Dữ liệu mẫu · chỉ lưu trong tab này</span>
+            </div>
+          )}
+          {sessionProbeDegraded && (
+            <div className="ue-alert ue-alert-warning" role="status">
+              <div className="ue-alert-body ue-alert-inline-row">
+                <span>
+                  Tạm thời không xác minh lại được phiên máy chủ. Thao tác xuất
+                  hoặc thay đổi dữ liệu đang tạm khóa.
+                </span>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={retrySession}
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  <span>Thử lại</span>
+                </button>
+              </div>
             </div>
           )}
           <WorkspaceContent
@@ -100,6 +126,37 @@ function WorkspaceContent({
       <LiveReport key={session.id} eventId={id} />
     ) : (
       <LiveReportIndex key={session.id} />
+    );
+  }
+  if (auth.state === "ready" && !auth.sample) {
+    const query = eventId
+      ? `?eventId=${encodeURIComponent(eventId)}`
+      : club
+        ? `?club=${encodeURIComponent(club)}`
+        : "";
+    const workspaceRaw = `/workspace/${path.join("/")}${query}`;
+    const serverHref = toServerEquivalentPath(workspaceRaw) ?? "/me";
+    return (
+      <section
+        className="ue-form-section"
+        role="alert"
+        data-testid="server-mode-fixture-block"
+      >
+        <h1>Đang đăng nhập bằng phiên máy chủ thật</h1>
+        <p>
+          Đường dẫn <code>/workspace/{path.join("/")}</code> chỉ dành cho chế độ
+          dữ liệu mẫu cục bộ. Hệ thống đã chặn hiển thị dữ liệu mẫu để không
+          trộn lẫn với phiên máy chủ hiện tại của bạn.
+        </p>
+        <div className="actions">
+          <Link className="button" href={serverHref}>
+            Mở màn hình chính thức tương ứng
+          </Link>
+          <Link className="button secondary" href="/me">
+            Về trang Tài khoản
+          </Link>
+        </div>
+      </section>
     );
   }
   if (!fixtureMode)

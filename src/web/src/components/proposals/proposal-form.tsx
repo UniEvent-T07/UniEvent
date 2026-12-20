@@ -217,6 +217,46 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     setReloadCount((n) => n + 1);
   }
 
+  // CM-11 (Cold 500 -> B on /proposals/new): if clubs were preloaded while initial /api/auth/me
+  // failed with 500, and verification subsequently resolves to a different user whose active
+  // ORGANISER scopes do not cover the preloaded clubs, clear the previous owner's draft & reload.
+  const verifiedAuthSession =
+    uniEvent?.auth.state === "ready" && !uniEvent.auth.sample
+      ? uniEvent.auth.session
+      : null;
+  useEffect(() => {
+    if (isEdit || !verifiedAuthSession || loadState.status !== "ready") return;
+    const ownedClubIds = new Set(
+      verifiedAuthSession.roles
+        .filter((r) => r.role === "ORGANISER" && r.scopeType === "CLUB" && r.scopeId)
+        .map((r) => String(r.scopeId)),
+    );
+    const hasUnownedPreloadedClub =
+      clubs.length > 0 && clubs.some((c) => !ownedClubIds.has(c.id));
+    if (hasUnownedPreloadedClub || (clubs.length > 0 && ownedClubIds.size === 0)) {
+      queueMicrotask(() => {
+        setClubs([]);
+        setClubId("");
+        setTitle("");
+        setDescription("");
+        setEventStart("");
+        setEventEnd("");
+        setLocation("");
+        setCapacity("");
+        setSavedPoster("");
+        setSelectedPoster({ status: "idle" });
+        setPosterRemoved(false);
+        setFieldErrors({});
+        setFormError("");
+        if (posterInputRef.current) {
+          posterInputRef.current.value = "";
+        }
+        setLoadState({ status: "loading" });
+        setReloadCount((n) => n + 1);
+      });
+    }
+  }, [clubs, isEdit, loadState.status, verifiedAuthSession]);
+
   function clearSelectedPosterFile() {
     if (isSaving || isSubmittingRef.current) return;
     posterReadSeqRef.current += 1;

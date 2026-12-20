@@ -39,6 +39,7 @@ import {
   Feedback,
   signInDestination,
   toFixtureEquivalentPath,
+  toServerEquivalentPath,
   useUniEvent,
 } from "./shell";
 
@@ -364,12 +365,39 @@ function MicrosoftIcon() {
   );
 }
 
+function safeReadOAuthNext(): string | null {
+  try {
+    const raw = sessionStorage.getItem("unievent-next");
+    sessionStorage.removeItem("unievent-next");
+    return authReturnTarget(raw);
+  } catch {
+    return null;
+  }
+}
+
+function safeWriteOAuthNext(target: string | null) {
+  try {
+    sessionStorage.setItem("unievent-next", target ?? "");
+  } catch {
+    // Allow Microsoft OAuth initiation even when browser blocks sessionStorage.
+  }
+}
+
 function Login() {
-  const { fixtures, signInSample, clearSampleSession, sampleInvalid, auth } =
-    useUniEvent();
+  const {
+    fixtures,
+    signInSample,
+    clearSampleSession,
+    confirmServerMode,
+    dataModeBlocked,
+    tabHadFixtureIntent,
+    sampleInvalid,
+    auth,
+  } = useUniEvent();
   const router = useRouter();
   const params = useSearchParams();
   const next = authReturnTarget(params.get("next"));
+  const serverNext = toServerEquivalentPath(next) ?? next;
   const [sampleId, setSampleId] = useState("");
   const [error, setError] = useState("");
   const [sampleError, setSampleError] = useState("");
@@ -385,22 +413,33 @@ function Login() {
   useEffect(() => {
     if (
       result !== "ok" ||
+      dataModeBlocked ||
       auth.state !== "ready" ||
       auth.sample ||
       auth.session.demo
     )
       return;
-    const target = authReturnTarget(sessionStorage.getItem("unievent-next"));
-    sessionStorage.removeItem("unievent-next");
+    const storedNext = safeReadOAuthNext();
+    const target = toServerEquivalentPath(storedNext) ?? storedNext;
     window.location.replace(target ?? signInDestination(auth.session, false));
-  }, [result, auth]);
+  }, [result, auth, dataModeBlocked]);
 
   async function microsoft() {
+    if (auth.state === "ready" && auth.sample) {
+      setError("Hãy đăng xuất khỏi phiên mẫu trước khi đăng nhập.");
+      return;
+    }
+    if (dataModeBlocked) {
+      setError(
+        "Vui lòng bấm 'Tiếp tục với phiên máy chủ thật' ở thông báo phía trên trước khi đăng nhập.",
+      );
+      return;
+    }
     if (sampleInvalid) clearSampleSession();
     setBusy(true);
     setError("");
     try {
-      sessionStorage.setItem("unievent-next", next ?? "");
+      safeWriteOAuthNext(serverNext);
       const response = await authPost("microsoft", {});
       if (!response.ok) throw new Error();
       const { url } = await response.json();
@@ -415,6 +454,12 @@ function Login() {
     event.preventDefault();
     if (auth.state === "ready" && auth.sample) {
       setError("Hãy đăng xuất khỏi phiên mẫu trước khi đăng nhập.");
+      return;
+    }
+    if (dataModeBlocked) {
+      setError(
+        "Vui lòng bấm 'Tiếp tục với phiên máy chủ thật' ở thông báo phía trên trước khi đăng nhập.",
+      );
       return;
     }
     if (sampleInvalid) clearSampleSession();
@@ -439,7 +484,9 @@ function Login() {
       if (!me.ok) throw new Error();
       const session: Session = await me.json();
       window.location.replace(
-        session.demo ? "/me" : next ?? signInDestination(session, false),
+        session.demo
+          ? "/me"
+          : serverNext ?? signInDestination(session, false),
       );
     } catch {
       setError("Không thể mở phiên. Vui lòng thử lại.");
@@ -450,6 +497,10 @@ function Login() {
 
   function sampleLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (auth.state === "loading") {
+      setSampleError("Đang kiểm tra trạng thái phiên. Vui lòng thử lại sau giây lát.");
+      return;
+    }
     if (auth.state === "ready" && !auth.sample) {
       setSampleError(
         "Hãy đăng xuất khỏi phiên hiện tại trước khi dùng phiên mẫu.",
@@ -534,6 +585,27 @@ function Login() {
           </p>
         </div>
 
+        {dataModeBlocked && (
+          <AlertBanner kind="warning">
+            <div className="stack compact">
+              <span>
+                {tabHadFixtureIntent
+                  ? "Tab này đang giữ ý định dùng dữ liệu mẫu nhưng không đọc được sessionStorage. Chọn tiếp tục với phiên máy chủ thật trước khi đăng nhập tài khoản thật."
+                  : "Trình duyệt đang chặn đọc sessionStorage nên chưa xác minh được chế độ dữ liệu. Chọn tiếp tục với phiên máy chủ thật trước khi đăng nhập."}
+              </span>
+              <div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={confirmServerMode}
+                >
+                  Tiếp tục với phiên máy chủ thật
+                </button>
+              </div>
+            </div>
+          </AlertBanner>
+        )}
+
         {(params.get("expired") === "1" || sampleInvalid) && (
           <AlertBanner kind="warning">
             <div className="stack compact">
@@ -561,7 +633,11 @@ function Login() {
           <button
             type="button"
             className="ue-microsoft-btn"
-            disabled={busy || (auth.state === "ready" && auth.sample)}
+            disabled={
+              busy ||
+              dataModeBlocked ||
+              (auth.state === "ready" && auth.sample)
+            }
             onClick={microsoft}
           >
             <MicrosoftIcon />
@@ -572,7 +648,7 @@ function Login() {
             <Link href={authHref("/register", next)}>Thông tin tài khoản</Link>
           </p>
           {(result === "failed" ||
-            (result === "ok" && auth.state === "guest")) && (
+            (!dataModeBlocked && result === "ok" && auth.state === "guest")) && (
             <AlertBanner kind="error">
               Đăng nhập Microsoft chưa thành công. Kiểm tra tài khoản trường hoặc thử lại.
             </AlertBanner>
@@ -612,7 +688,15 @@ function Login() {
               required
             />
           </label>
-          <button type="submit" className="secondary" disabled={busy}>
+          <button
+            type="submit"
+            className="secondary"
+            disabled={
+              busy ||
+              dataModeBlocked ||
+              (auth.state === "ready" && auth.sample)
+            }
+          >
             {busy ? "Đang đăng nhập…" : "Đăng nhập tài khoản demo"}
           </button>
         </form>

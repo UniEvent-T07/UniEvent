@@ -37,6 +37,7 @@ import { DemoControls } from "./demo-controls";
 const fixturesKey = "unievent.pa51.fixtures.v1";
 const sessionKey = "unievent.pa51.session.v1";
 const tabFixtureIntentToken = "unievent.pa51.fixture-intent=1";
+const tabServerModeToken = "unievent.pa51.server-mode=1";
 const VALID_ROLES = new Set([
   "ATTENDEE",
   "ORGANISER",
@@ -76,6 +77,7 @@ type Context = {
   clearSampleSession: () => void;
   resetCorruptedFixtures: () => void;
   confirmServerMode: () => void;
+  resetServerSessionBoundary: () => void;
   reportUnauthorized: () => void;
   signOut: () => Promise<void>;
   retrySession: () => void;
@@ -115,31 +117,47 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function readTabFixtureIntent(): boolean {
+function hasWindowNameToken(token: string): boolean {
   if (!fixtureMode || typeof window === "undefined") return false;
   try {
-    return (
-      typeof window.name === "string" &&
-      window.name.includes(tabFixtureIntentToken)
-    );
+    if (typeof window.name !== "string" || !window.name) return false;
+    return window.name
+      .split(";")
+      .some((part) => part.trim() === token);
   } catch {
     return false;
   }
 }
 
-function setTabFixtureIntent(active: boolean) {
+function setWindowNameToken(token: string, active: boolean) {
   if (!fixtureMode || typeof window === "undefined") return;
   try {
     const current = typeof window.name === "string" ? window.name : "";
-    const parts = current
-      .split(";")
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0 && part !== tabFixtureIntentToken);
-    if (active) parts.push(tabFixtureIntentToken);
-    window.name = parts.join(";");
+    const rawParts = current.length > 0 ? current.split(";") : [];
+    const filtered = rawParts.filter(
+      (part) => part.length > 0 && part.trim() !== token,
+    );
+    if (active) filtered.push(token);
+    window.name = filtered.join(";");
   } catch {
     // Ignore when browser restricts window.name writes.
   }
+}
+
+function readTabFixtureIntent(): boolean {
+  return hasWindowNameToken(tabFixtureIntentToken);
+}
+
+function setTabFixtureIntent(active: boolean) {
+  setWindowNameToken(tabFixtureIntentToken, active);
+}
+
+function readTabServerMode(): boolean {
+  return hasWindowNameToken(tabServerModeToken);
+}
+
+function setTabServerMode(active: boolean) {
+  setWindowNameToken(tabServerModeToken, active);
 }
 
 function inspectSessionStorage(): StoredSessionInspection {
@@ -235,6 +253,18 @@ function isValidReviewRound(value: unknown): boolean {
     (value.reason === undefined || typeof value.reason === "string");
 }
 
+function isValidFixturePoster(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !/\s/.test(trimmed)) {
+    return true;
+  }
+  return /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=\s]+$/i.test(
+    trimmed,
+  );
+}
+
 function isValidFixtureEvent(value: unknown, legacy: boolean): boolean {
   if (!isPlainRecord(value)) return false;
   return (
@@ -242,7 +272,7 @@ function isValidFixtureEvent(value: unknown, legacy: boolean): boolean {
     typeof value.title === "string" &&
     typeof value.description === "string" &&
     typeof value.location === "string" &&
-    typeof value.poster === "string" &&
+    isValidFixturePoster(value.poster) &&
     typeof value.clubId === "string" &&
     typeof value.unitId === "string" &&
     typeof value.capacity === "number" && Number.isFinite(value.capacity) &&
@@ -399,6 +429,7 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
   const prevAuthKindRef = useRef<Auth["state"]>("loading");
   const sessionProbeRef = useRef<AbortController | null>(null);
   const boundaryEpochRef = useRef(0);
+  const signingOutRef = useRef(false);
 
   function advanceBoundary() {
     boundaryEpochRef.current += 1;
@@ -468,16 +499,25 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
 
       const inspected = inspectSessionStorage();
       const hadTabIntent = readTabFixtureIntent();
+      const hadExplicitServer = readTabServerMode();
       if (inspected.kind === "id") {
+        setTabServerMode(false);
         setTabFixtureIntent(true);
         setTabHadFixtureIntent(true);
       } else if (inspected.kind === "denied") {
+        if (hadExplicitServer && !hadTabIntent) {
+          setExplicitServerMode(true);
+        }
         setTabHadFixtureIntent(hadTabIntent);
       } else if (inspected.kind === "absent") {
         // A missing persisted ID cannot erase explicit fixture intent. Writes
         // may have failed while reads still work, or storage may be evicted.
+        if (hadExplicitServer && !hadTabIntent) {
+          setExplicitServerMode(true);
+        }
         setTabHadFixtureIntent(hadTabIntent);
       } else {
+        setTabServerMode(false);
         setTabHadFixtureIntent(true);
       }
       setSampleStorageStatus(inspected.kind);
@@ -629,6 +669,7 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     if (!fixtureMode || !account) return;
     revokeSessionProbe();
     setExplicitServerMode(false);
+    setTabServerMode(false);
     setTabFixtureIntent(true);
     setTabHadFixtureIntent(true);
     setSampleStorageStatus("id");
@@ -652,6 +693,7 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     revokeSessionProbe();
     removeStorage(sessionKey);
     setTabFixtureIntent(false);
+    setTabServerMode(inspectSessionStorage().kind === "denied");
     setTabHadFixtureIntent(false);
     if (fixturesStorageStatus === "corrupted") {
       const fresh = createFixtures();
@@ -673,9 +715,10 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
 
   function confirmServerMode() {
     revokeSessionProbe();
-    setTabFixtureIntent(false);
-    setTabHadFixtureIntent(false);
     removeStorage(sessionKey);
+    setTabFixtureIntent(false);
+    setTabServerMode(inspectSessionStorage().kind === "denied");
+    setTabHadFixtureIntent(false);
     setSampleId(null);
     setExplicitServerMode(true);
     setSessionProbeDegraded(false);
@@ -686,7 +729,18 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
     setAttempt((value) => value + 1);
   }
 
+  function resetServerSessionBoundary() {
+    revokeSessionProbe();
+    setSessionProbeDegraded(false);
+    lastVerifiedOwnerKeyRef.current = null;
+    prevAuthKindRef.current = "loading";
+    advanceBoundary();
+    setApiAuth({ state: "loading" });
+    setAttempt((value) => value + 1);
+  }
+
   function reportUnauthorized() {
+    if (signingOutRef.current) return;
     if (sampleId || sampleCorrupted || dataModeBlocked) return;
     // A response owned by an unmounted boundary must not expire its successor.
     if (boundaryEpoch !== boundaryEpochRef.current) return;
@@ -703,19 +757,25 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
       clearSampleSession();
       return;
     }
-    const response = await fetch("/api/auth/logout", { method: "POST" });
-    if (!response.ok && response.status !== 401) throw new Error();
+    signingOutRef.current = true;
     revokeSessionProbe();
-    signedIn.current = false;
-    lastVerifiedOwnerKeyRef.current = null;
-    prevAuthKindRef.current = "guest";
-    setSessionProbeDegraded(false);
-    advanceBoundary();
-    setApiAuth({ state: "guest" });
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok && response.status !== 401) throw new Error();
+      revokeSessionProbe();
+      signedIn.current = false;
+      lastVerifiedOwnerKeyRef.current = null;
+      prevAuthKindRef.current = "guest";
+      setSessionProbeDegraded(false);
+      advanceBoundary();
+      setApiAuth({ state: "guest" });
+    } finally {
+      signingOutRef.current = false;
+    }
   }
 
   function update(action: string | null, target: string, apply: Update) {
-    if (!latest.current || auth.state !== "ready")
+    if (!latest.current || auth.state !== "ready" || !auth.sample)
       return "Phiên hoặc dữ liệu mẫu không còn khả dụng.";
     try {
       const next = structuredClone(latest.current);
@@ -756,6 +816,7 @@ export function UniEventProvider({ children }: { children: ReactNode }) {
         clearSampleSession,
         resetCorruptedFixtures,
         confirmServerMode,
+        resetServerSessionBoundary,
         reportUnauthorized,
         signOut,
         update,
@@ -934,6 +995,80 @@ export function toFixtureEquivalentPath(path: string | null): string | null {
   return null;
 }
 
+export function toServerEquivalentPath(path: string | null): string | null {
+  if (!path) return null;
+  const queryIndex = path.indexOf("?");
+  const cleanPath = queryIndex === -1 ? path : path.slice(0, queryIndex);
+  const rawQuery = queryIndex === -1 ? "" : path.slice(queryIndex + 1);
+
+  if (cleanPath === "/workspace") return "/me";
+  if (cleanPath === "/workspace/reports" || cleanPath.startsWith("/workspace/reports/")) {
+    return path;
+  }
+  if (cleanPath === "/workspace/roles") return "/admin/roles";
+  if (cleanPath === "/workspace/organisations") return "/admin/organisations";
+  if (cleanPath === "/workspace/accounts") return "/admin/accounts";
+  if (cleanPath === "/workspace/audit") return "/admin/audit";
+  if (
+    cleanPath === "/workspace/payment-exceptions" ||
+    cleanPath.startsWith("/workspace/payment-exceptions/")
+  ) {
+    return cleanPath.slice("/workspace".length);
+  }
+  if (
+    cleanPath === "/workspace/my-tickets" ||
+    cleanPath.startsWith("/workspace/my-tickets/")
+  ) {
+    return cleanPath.slice("/workspace".length);
+  }
+  if (cleanPath.startsWith("/workspace/orders/")) {
+    return cleanPath.slice("/workspace".length);
+  }
+  const proposalTicketsMatch = /^\/workspace\/proposals\/([A-Za-z0-9_-]+)\/tickets$/.exec(
+    cleanPath,
+  );
+  if (proposalTicketsMatch) {
+    return `/organiser/events/${proposalTicketsMatch[1]}/ticket-types`;
+  }
+  const proposalStaffMatch = /^\/workspace\/proposals\/([A-Za-z0-9_-]+)\/staff$/.exec(
+    cleanPath,
+  );
+  if (proposalStaffMatch) {
+    return `/organiser/events/${proposalStaffMatch[1]}/checkers`;
+  }
+  if (
+    cleanPath === "/workspace/proposals" ||
+    cleanPath === "/workspace/proposals/new" ||
+    /^\/workspace\/proposals\/[A-Za-z0-9_-]+(?:\/edit)?$/.test(cleanPath)
+  ) {
+    return cleanPath.slice("/workspace".length);
+  }
+  const reviewItemHistoryMatch = /^\/workspace\/reviews\/([A-Za-z0-9_-]+)\/history$/.exec(
+    cleanPath,
+  );
+  if (reviewItemHistoryMatch) {
+    return `/reviews/${reviewItemHistoryMatch[1]}`;
+  }
+  if (
+    cleanPath === "/workspace/reviews" ||
+    cleanPath === "/workspace/reviews/history" ||
+    /^\/workspace\/reviews\/[A-Za-z0-9_-]+$/.test(cleanPath)
+  ) {
+    return cleanPath.slice("/workspace".length);
+  }
+  if (cleanPath === "/workspace/checker") {
+    if (rawQuery) {
+      const search = new URLSearchParams(rawQuery);
+      const eventId = search.get("eventId");
+      if (eventId && /^[A-Za-z0-9_-]{1,80}$/.test(eventId)) {
+        return `/scanner?eventId=${encodeURIComponent(eventId)}`;
+      }
+    }
+    return "/scanner";
+  }
+  return null;
+}
+
 // A Setup v0 session must see the same published events as the proposal API.
 export function PublicEventSource({
   sample,
@@ -1058,6 +1193,31 @@ export function PublicHeader() {
     links[0]?.href;
   const collapseDesktopApiLinks = !isWorkspaceRoute && apiLinks.length > 3;
   const myTicketsApiLink = apiLinks.find((l) => l.href === "/my-tickets");
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpenNavPath("");
+        mobileBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    let cleanupMq: (() => void) | undefined;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      const mq = window.matchMedia("(max-width: 768px)");
+      const onMqChange = () => {
+        if (!mq.matches) setOpenNavPath("");
+      };
+      mq.addEventListener("change", onMqChange);
+      cleanupMq = () => mq.removeEventListener("change", onMqChange);
+    }
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      cleanupMq?.();
+    };
+  }, [mobileOpen]);
 
   return (
     <header
@@ -1306,7 +1466,10 @@ export function SiteFooter() {
 export function PublicDemoControls() {
   const { auth } = useUniEvent();
   return auth.state === "ready" && !auth.sample ? (
-    <DemoControls session={auth.session} />
+    <DemoControls
+      key={sessionOwnerKey(auth.session, false)}
+      session={auth.session}
+    />
   ) : null;
 }
 
@@ -1496,7 +1659,7 @@ function WorkspaceChrome({
 
     const backgroundNodes = Array.from(
       document.querySelectorAll<HTMLElement>(
-        ".skip-link, header.site-header, footer.site-footer, .ue-workspace-mobile-bar, .workspace-content",
+        '.skip-link, header.site-header, section[aria-label="Phiên demo"], footer.site-footer, .ue-workspace-mobile-bar, .workspace-content',
       ),
     );
     const prevInert = backgroundNodes.map((node) => node.inert);
@@ -1948,6 +2111,24 @@ export function ApiRouteGuard({
   }
   return (
     <div key={ctx.sessionBoundaryKey} className="ue-session-boundary">
+      {ctx.sessionProbeDegraded ? (
+        <div className="ue-alert ue-alert-warning" role="status">
+          <div className="ue-alert-body ue-alert-inline-row">
+            <span>
+              Tạm thời không xác minh lại được phiên máy chủ. Thao tác thay đổi
+              dữ liệu đang tạm khóa cho đến khi xác minh lại phiên.
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={ctx.retrySession}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>Thử lại</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
       {children}
     </div>
   );
@@ -2120,7 +2301,7 @@ function AccountDetails({ session }: { session: Session }) {
                 {session.roles.length} quyền đang hiệu lực
               </span>
             </div>
-            {auth.state === "ready" && !auth.sample && !session.demo && (
+            {auth.state === "ready" && !auth.sample && (
               <p className="muted-meta">
                 Mã tài khoản · <code>{session.id}</code>
               </p>
@@ -2153,12 +2334,13 @@ function AccountDetails({ session }: { session: Session }) {
                     {scopeType && scopeId ? (
                       <span>
                         {scopeLabels[scopeType]} ·{" "}
-                        {fixtures?.organisations.find(
-                          (item) => item.id === scopeId,
-                        )?.name ??
-                          fixtures?.events.find((item) => item.id === scopeId)
-                            ?.title ??
-                          scopeId}
+                        {(isSample
+                          ? (fixtures?.organisations.find(
+                              (item) => item.id === scopeId,
+                            )?.name ??
+                            fixtures?.events.find((item) => item.id === scopeId)
+                              ?.title)
+                          : undefined) ?? scopeId}
                       </span>
                     ) : (
                       <span>Phạm vi toàn hệ thống</span>

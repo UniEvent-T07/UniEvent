@@ -37,6 +37,10 @@ type State =
   | { status: "ready"; ticket: MyTicketDetail };
 
 export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
+  return <OwnedMyTicketDetail key={ticketId} ticketId={ticketId} />;
+}
+
+function OwnedMyTicketDetail({ ticketId }: { ticketId: string }) {
   const uniEvent = useOptionalUniEvent();
   const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
   useEffect(() => {

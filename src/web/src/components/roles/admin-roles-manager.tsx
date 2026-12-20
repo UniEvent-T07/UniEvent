@@ -5,6 +5,7 @@ import AdministratorNav from "../admin/administrator-nav";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { roleLabels } from "../../app/role-assignment";
 import { ApiError } from "../../lib/events-api";
 import {
@@ -39,6 +40,13 @@ type PendingAction =
     };
 
 export default function AdministratorRolesManager() {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [selectedUserId, setSelectedUserId] = useState("");
   const [selectedRole, setSelectedRole] =
@@ -53,6 +61,7 @@ export default function AdministratorRolesManager() {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const statusBannerRef = useRef<HTMLParagraphElement | null>(null);
   const grantButtonRef = useRef<HTMLButtonElement | null>(null);
+  const activeTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleCloseModal = useCallback(() => {
     setPending(null);
@@ -70,6 +79,7 @@ export default function AdministratorRolesManager() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -98,7 +108,7 @@ export default function AdministratorRolesManager() {
   }
 
   async function handleConfirmAction() {
-    if (!pending || isMutating) return;
+    if (!pending || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -124,6 +134,7 @@ export default function AdministratorRolesManager() {
       setPending(null);
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (nextMessage || (error instanceof ApiError && error.status === 403)) {
@@ -227,9 +238,16 @@ export default function AdministratorRolesManager() {
 
   function handleGrantSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedUser || !selectedScope || userIneligible || isDuplicate) {
+    if (
+      !canMutate ||
+      !selectedUser ||
+      !selectedScope ||
+      userIneligible ||
+      isDuplicate
+    ) {
       return;
     }
+    activeTriggerRef.current = grantButtonRef.current;
     setActionError("");
     setPending({
       kind: "grant",
@@ -353,6 +371,7 @@ export default function AdministratorRolesManager() {
               ref={grantButtonRef}
               type="submit"
               disabled={
+                !canMutate ||
                 !selectedUser ||
                 !selectedScope ||
                 userIneligible ||
@@ -455,9 +474,11 @@ export default function AdministratorRolesManager() {
                           <button
                             type="button"
                             className="secondary"
-                            disabled={isMutating}
+                            disabled={isMutating || !canMutate}
                             aria-label={`Thu hồi ${roleLabels[item.role]} ${item.scopeName} của ${item.user.displayName}`}
-                            onClick={() => {
+                            onClick={(event) => {
+                              if (!canMutate) return;
+                              activeTriggerRef.current = event.currentTarget;
                               setActionError("");
                               setPending({ kind: "revoke", assignment: item });
                             }}
@@ -508,7 +529,7 @@ export default function AdministratorRolesManager() {
         isBusy={isMutating}
         onConfirm={() => void handleConfirmAction()}
         onCancel={handleCloseModal}
-        returnFocusRef={grantButtonRef}
+        returnFocusRef={activeTriggerRef}
         fallbackFocusRef={statusBannerRef}
         secondaryFallbackFocusRef={headingRef}
       />
