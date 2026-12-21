@@ -1,4 +1,5 @@
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { databaseContext } from './demo/database-context.js';
@@ -28,7 +29,36 @@ function jsonParser(req: Request, res: Response, next: NextFunction) {
   parser(req, res, next);
 }
 
+const demoIpnLogger = new Logger('DemoIpn');
+
 export function configureApp(app: INestApplication) {
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'POST' || !/^\/api\/payments\/sepay\/demo\/ipn\/?$/i.test(req.path)) {
+      next();
+      return;
+    }
+    const requestId = randomUUID();
+    const start = performance.now();
+    let lastStage = 'received';
+    const log = (event: string, fields: Record<string, string | number> = {}) => {
+      demoIpnLogger.log(JSON.stringify({
+        requestId,
+        event,
+        elapsedMs: Math.round(performance.now() - start),
+        ...fields,
+      }));
+    };
+    res.locals.demoIpnProgress = (stage: string, outcome?: string) => {
+      lastStage = stage;
+      log(stage, outcome ? { outcome } : {});
+    };
+    log(lastStage);
+    res.once('finish', () => log('response_finished', { status: res.statusCode, lastStage }));
+    res.once('close', () => {
+      if (!res.writableFinished) log('connection_closed', { lastStage });
+    });
+    next();
+  });
   app.use((_req: Request, res: Response, next: NextFunction) => {
     databaseContext.run({}, () => {
       const store = databaseContext.getStore()!;
