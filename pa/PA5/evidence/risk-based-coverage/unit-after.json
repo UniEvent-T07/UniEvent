@@ -1,0 +1,750 @@
+{
+  "recordedAt": "2026-12-21T15:44:10+07:00",
+  "applicationCommit": "5733f4614390847e12ec95b28b67976137ad22ae",
+  "applicationRuntimeFingerprint": "5c51a193be4f987fe8fb14956e60efade7a3a56facf6be3de039113c3ec9b640",
+  "runtimeChanged": false,
+  "nodeVersion": "24.22.1",
+  "provider": "Vitest 4.1.12 / V8",
+  "maxWorkers": 2,
+  "include": [
+    "src/**/*.service.ts",
+    "src/**/*.policy.ts",
+    "src/**/*.rules.ts"
+  ],
+  "businessSubsetExcludes": [
+    "src/prisma.service.ts"
+  ],
+  "limits": "API unit suite only; PostgreSQL E2E and Web coverage are not merged. Zero-hit selected files retained. Unit mock transactions do not prove database atomicity.",
+  "phase": "after",
+  "tests": {
+    "passed": 464,
+    "failed": 0,
+    "files": 28
+  },
+  "serviceRulePolicyTotal": {
+    "statements": {
+      "total": 2356,
+      "covered": 1851,
+      "skipped": 0,
+      "pct": 78.56
+    },
+    "branches": {
+      "total": 2136,
+      "covered": 1626,
+      "skipped": 0,
+      "pct": 76.12
+    },
+    "functions": {
+      "total": 330,
+      "covered": 251,
+      "skipped": 0,
+      "pct": 76.06
+    },
+    "lines": {
+      "total": 2295,
+      "covered": 1809,
+      "skipped": 0,
+      "pct": 78.82
+    }
+  },
+  "businessSubsetTotal": {
+    "statements": {
+      "covered": 1850,
+      "total": 2347,
+      "pct": 78.82
+    },
+    "branches": {
+      "covered": 1626,
+      "total": 2127,
+      "pct": 76.44
+    },
+    "functions": {
+      "covered": 251,
+      "total": 326,
+      "pct": 76.99
+    },
+    "lines": {
+      "covered": 1808,
+      "total": 2286,
+      "pct": 79.09
+    }
+  },
+  "files": {
+    "src/app.service.ts": {
+      "statements": {
+        "total": 3,
+        "covered": 3,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 1,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 3,
+        "covered": 3,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/approvals/approvals.service.ts": {
+      "statements": {
+        "total": 116,
+        "covered": 84,
+        "skipped": 0,
+        "pct": 72.41
+      },
+      "branches": {
+        "total": 112,
+        "covered": 80,
+        "skipped": 0,
+        "pct": 71.42
+      },
+      "functions": {
+        "total": 19,
+        "covered": 15,
+        "skipped": 0,
+        "pct": 78.94
+      },
+      "lines": {
+        "total": 111,
+        "covered": 81,
+        "skipped": 0,
+        "pct": 72.97
+      }
+    },
+    "src/attendance/attendance.rules.ts": {
+      "statements": {
+        "total": 53,
+        "covered": 50,
+        "skipped": 0,
+        "pct": 94.33
+      },
+      "branches": {
+        "total": 64,
+        "covered": 59,
+        "skipped": 0,
+        "pct": 92.18
+      },
+      "functions": {
+        "total": 5,
+        "covered": 5,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 53,
+        "covered": 50,
+        "skipped": 0,
+        "pct": 94.33
+      }
+    },
+    "src/attendance/attendance.service.ts": {
+      "statements": {
+        "total": 94,
+        "covered": 94,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 65,
+        "covered": 64,
+        "skipped": 0,
+        "pct": 98.46
+      },
+      "functions": {
+        "total": 17,
+        "covered": 17,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 92,
+        "covered": 92,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/audit.service.ts": {
+      "statements": {
+        "total": 3,
+        "covered": 3,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 1,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 3,
+        "covered": 3,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/auth/account.service.ts": {
+      "statements": {
+        "total": 38,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "branches": {
+        "total": 35,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "functions": {
+        "total": 4,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "lines": {
+        "total": 38,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      }
+    },
+    "src/auth/admin-management.service.ts": {
+      "statements": {
+        "total": 215,
+        "covered": 184,
+        "skipped": 0,
+        "pct": 85.58
+      },
+      "branches": {
+        "total": 164,
+        "covered": 133,
+        "skipped": 0,
+        "pct": 81.09
+      },
+      "functions": {
+        "total": 32,
+        "covered": 27,
+        "skipped": 0,
+        "pct": 84.37
+      },
+      "lines": {
+        "total": 213,
+        "covered": 182,
+        "skipped": 0,
+        "pct": 85.44
+      }
+    },
+    "src/auth/role-assignments.service.ts": {
+      "statements": {
+        "total": 157,
+        "covered": 105,
+        "skipped": 0,
+        "pct": 66.87
+      },
+      "branches": {
+        "total": 127,
+        "covered": 66,
+        "skipped": 0,
+        "pct": 51.96
+      },
+      "functions": {
+        "total": 23,
+        "covered": 15,
+        "skipped": 0,
+        "pct": 65.21
+      },
+      "lines": {
+        "total": 154,
+        "covered": 104,
+        "skipped": 0,
+        "pct": 67.53
+      }
+    },
+    "src/auth/session.service.ts": {
+      "statements": {
+        "total": 52,
+        "covered": 6,
+        "skipped": 0,
+        "pct": 11.53
+      },
+      "branches": {
+        "total": 36,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "functions": {
+        "total": 14,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "lines": {
+        "total": 46,
+        "covered": 6,
+        "skipped": 0,
+        "pct": 13.04
+      }
+    },
+    "src/auth/supabase.service.ts": {
+      "statements": {
+        "total": 52,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "branches": {
+        "total": 71,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "functions": {
+        "total": 8,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "lines": {
+        "total": 50,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      }
+    },
+    "src/demo/demo.service.ts": {
+      "statements": {
+        "total": 112,
+        "covered": 80,
+        "skipped": 0,
+        "pct": 71.42
+      },
+      "branches": {
+        "total": 64,
+        "covered": 48,
+        "skipped": 0,
+        "pct": 75
+      },
+      "functions": {
+        "total": 15,
+        "covered": 13,
+        "skipped": 0,
+        "pct": 86.66
+      },
+      "lines": {
+        "total": 103,
+        "covered": 71,
+        "skipped": 0,
+        "pct": 68.93
+      }
+    },
+    "src/events/clock.service.ts": {
+      "statements": {
+        "total": 3,
+        "covered": 3,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 0,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 1,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 3,
+        "covered": 3,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/payments/br20-commit-evidence.policy.ts": {
+      "statements": {
+        "total": 48,
+        "covered": 45,
+        "skipped": 0,
+        "pct": 93.75
+      },
+      "branches": {
+        "total": 74,
+        "covered": 68,
+        "skipped": 0,
+        "pct": 91.89
+      },
+      "functions": {
+        "total": 8,
+        "covered": 8,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 46,
+        "covered": 43,
+        "skipped": 0,
+        "pct": 93.47
+      }
+    },
+    "src/payments/payment-exceptions.service.ts": {
+      "statements": {
+        "total": 189,
+        "covered": 189,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 231,
+        "covered": 218,
+        "skipped": 0,
+        "pct": 94.37
+      },
+      "functions": {
+        "total": 22,
+        "covered": 22,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 189,
+        "covered": 189,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/payments/payment-ipn.service.ts": {
+      "statements": {
+        "total": 194,
+        "covered": 194,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 178,
+        "covered": 161,
+        "skipped": 0,
+        "pct": 90.44
+      },
+      "functions": {
+        "total": 19,
+        "covered": 19,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 193,
+        "covered": 193,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/payments/sepay-ipn.rules.ts": {
+      "statements": {
+        "total": 200,
+        "covered": 164,
+        "skipped": 0,
+        "pct": 82
+      },
+      "branches": {
+        "total": 273,
+        "covered": 225,
+        "skipped": 0,
+        "pct": 82.41
+      },
+      "functions": {
+        "total": 13,
+        "covered": 12,
+        "skipped": 0,
+        "pct": 92.3
+      },
+      "lines": {
+        "total": 196,
+        "covered": 161,
+        "skipped": 0,
+        "pct": 82.14
+      }
+    },
+    "src/prisma.service.ts": {
+      "statements": {
+        "total": 9,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 11.11
+      },
+      "branches": {
+        "total": 9,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "functions": {
+        "total": 4,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "lines": {
+        "total": 9,
+        "covered": 1,
+        "skipped": 0,
+        "pct": 11.11
+      }
+    },
+    "src/proposals/proposals.service.ts": {
+      "statements": {
+        "total": 176,
+        "covered": 132,
+        "skipped": 0,
+        "pct": 75
+      },
+      "branches": {
+        "total": 124,
+        "covered": 83,
+        "skipped": 0,
+        "pct": 66.93
+      },
+      "functions": {
+        "total": 28,
+        "covered": 22,
+        "skipped": 0,
+        "pct": 78.57
+      },
+      "lines": {
+        "total": 173,
+        "covered": 130,
+        "skipped": 0,
+        "pct": 75.14
+      }
+    },
+    "src/reports/reports.service.ts": {
+      "statements": {
+        "total": 36,
+        "covered": 25,
+        "skipped": 0,
+        "pct": 69.44
+      },
+      "branches": {
+        "total": 12,
+        "covered": 6,
+        "skipped": 0,
+        "pct": 50
+      },
+      "functions": {
+        "total": 11,
+        "covered": 9,
+        "skipped": 0,
+        "pct": 81.81
+      },
+      "lines": {
+        "total": 33,
+        "covered": 23,
+        "skipped": 0,
+        "pct": 69.69
+      }
+    },
+    "src/reservations/reservation.rules.ts": {
+      "statements": {
+        "total": 58,
+        "covered": 55,
+        "skipped": 0,
+        "pct": 94.82
+      },
+      "branches": {
+        "total": 62,
+        "covered": 57,
+        "skipped": 0,
+        "pct": 91.93
+      },
+      "functions": {
+        "total": 10,
+        "covered": 10,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 56,
+        "covered": 53,
+        "skipped": 0,
+        "pct": 94.64
+      }
+    },
+    "src/reservations/reservations.service.ts": {
+      "statements": {
+        "total": 168,
+        "covered": 168,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 118,
+        "covered": 117,
+        "skipped": 0,
+        "pct": 99.15
+      },
+      "functions": {
+        "total": 21,
+        "covered": 21,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 162,
+        "covered": 162,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/ticket-types/ticket-type.rules.ts": {
+      "statements": {
+        "total": 102,
+        "covered": 92,
+        "skipped": 0,
+        "pct": 90.19
+      },
+      "branches": {
+        "total": 119,
+        "covered": 93,
+        "skipped": 0,
+        "pct": 78.15
+      },
+      "functions": {
+        "total": 11,
+        "covered": 11,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 100,
+        "covered": 90,
+        "skipped": 0,
+        "pct": 90
+      }
+    },
+    "src/ticket-types/ticket-types.service.ts": {
+      "statements": {
+        "total": 100,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "branches": {
+        "total": 47,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "functions": {
+        "total": 21,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      },
+      "lines": {
+        "total": 96,
+        "covered": 0,
+        "skipped": 0,
+        "pct": 0
+      }
+    },
+    "src/tickets/my-tickets.service.ts": {
+      "statements": {
+        "total": 56,
+        "covered": 56,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 73,
+        "covered": 73,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 6,
+        "covered": 6,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 54,
+        "covered": 54,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/tickets/ticket-issuance.service.ts": {
+      "statements": {
+        "total": 94,
+        "covered": 94,
+        "skipped": 0,
+        "pct": 100
+      },
+      "branches": {
+        "total": 59,
+        "covered": 59,
+        "skipped": 0,
+        "pct": 100
+      },
+      "functions": {
+        "total": 10,
+        "covered": 10,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 91,
+        "covered": 91,
+        "skipped": 0,
+        "pct": 100
+      }
+    },
+    "src/tickets/ticket-qr.service.ts": {
+      "statements": {
+        "total": 28,
+        "covered": 24,
+        "skipped": 0,
+        "pct": 85.71
+      },
+      "branches": {
+        "total": 19,
+        "covered": 16,
+        "skipped": 0,
+        "pct": 84.21
+      },
+      "functions": {
+        "total": 6,
+        "covered": 6,
+        "skipped": 0,
+        "pct": 100
+      },
+      "lines": {
+        "total": 28,
+        "covered": 24,
+        "skipped": 0,
+        "pct": 85.71
+      }
+    }
+  }
+}
