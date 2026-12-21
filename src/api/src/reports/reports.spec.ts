@@ -88,24 +88,17 @@ it('rejects list when no active in-scope club assignment exists', async () => {
 });
 
 it('throws instead of inventing zero when a confirming receipt has no amount', async () => {
-  const tx = {
-    roleAssignment: {
-      findMany: vi.fn().mockResolvedValue([{ scopeId: 'org_club_a' }]),
-    },
-    event: {
-      findFirst: vi.fn().mockResolvedValue({
+  const db = {
+    $queryRaw: vi.fn().mockResolvedValue([
+      {
         id: 'evt_1',
         title: 'Event',
-        club: { name: 'Club A' },
-      }),
-    },
-    ticket: { count: vi.fn().mockResolvedValue(1) },
-    paymentReceipt: {
-      findMany: vi.fn().mockResolvedValue([{ amountVnd: null, evidence: null }]),
-    },
-  };
-  const db = {
-    $transaction: vi.fn((fn: (client: typeof tx) => unknown) => fn(tx)),
+        clubName: 'Club A',
+        issued: 1n,
+        checked: 0n,
+        receipts: [{ amountVnd: null, evidence: null }],
+      },
+    ]),
   } as unknown as PrismaService;
   const service = new ReportsService(db, {} as AuditService);
   await expect(service.dashboard('usr_organiser_club_a', 'evt_1')).rejects.toThrow(

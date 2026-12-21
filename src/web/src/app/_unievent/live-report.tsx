@@ -58,7 +58,6 @@ function useReport<T>(url: string) {
     const intervalMs = 2000;
     async function refresh() {
       const started = performance.now();
-      let delay = intervalMs;
       try {
         const result = await withTimeout(signal, 4000, async (attemptSignal) => {
           const response = await fetch(url, {
@@ -77,13 +76,14 @@ function useReport<T>(url: string) {
         if (result.deniedStatus !== undefined) return deny(result.deniedStatus);
         setData(result.next);
         setFailed(false);
-        // Count response time toward the interval, but never overlap reads.
-        delay = Math.max(0, intervalMs - (performance.now() - started));
       } catch {
         if (signal.aborted) return;
         setFailed(true);
       }
-      if (!signal.aborted) timer = window.setTimeout(refresh, delay);
+      // Count unsuccessful attempts toward the same interval. A timed-out
+      // request has already consumed it, so the next read starts immediately.
+      const remaining = Math.max(0, intervalMs - (performance.now() - started));
+      if (!signal.aborted) timer = window.setTimeout(refresh, remaining);
     }
     void refresh();
     return () => {
