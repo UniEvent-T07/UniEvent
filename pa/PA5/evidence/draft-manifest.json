@@ -1,0 +1,108 @@
+{
+  "generatedAt": "2026-12-21T13:16:32+07:00",
+  "sourceDocsBase": "7599f38301e0fe15dc33e0256e09ad0aa53ee02a",
+  "applicationCommit": "5f1959513ac414c06eb119a057ef6b0550115f54",
+  "releaseCommit": "5733f4614390847e12ec95b28b67976137ad22ae",
+  "sections": [
+    "1 Member Contribution Assessment",
+    "2 Implementation",
+    "3 Testing",
+    "4 Deployment",
+    "5 Project Retrospective",
+    "6 Project Presentation",
+    "7 AI Usage Log"
+  ],
+  "counts": {
+    "useCases": 24,
+    "logicalCases": 149,
+    "defects": 29,
+    "aiEntries": 6,
+    "designDeviations": 12,
+    "fixedDefects": 27,
+    "openDefects": 2
+  },
+  "coverage": {
+    "statements": {
+      "total": 2347,
+      "covered": 1011,
+      "pct": 43.07
+    },
+    "branches": {
+      "total": 2127,
+      "covered": 857,
+      "pct": 40.29
+    },
+    "functions": {
+      "total": 326,
+      "covered": 150,
+      "pct": 46.01
+    },
+    "lines": {
+      "total": 2286,
+      "covered": 994,
+      "pct": 43.48
+    }
+  },
+  "pendingItems": [
+    [
+      "1",
+      "Contribution percentages total 100%, approved by all four members",
+      "All / Học"
+    ],
+    [
+      "2.1 / 4.2",
+      "Approved release tag and release notes; no tag created by this draft",
+      "Học"
+    ],
+    [
+      "3.1 / 3.2",
+      "Complete ordinary-account acceptance and all required variants/NFR; reconcile dated runs",
+      "Feature owners / Minh"
+    ],
+    [
+      "3.3",
+      "Defect priority triage; #156 ordinary-account retest; #160 infrastructure release blocker",
+      "Học / Huy / Minh"
+    ],
+    [
+      "3.5",
+      "Four browser system-test scenarios, two use cases; scripts and observed results",
+      "Kiệt / Minh"
+    ],
+    [
+      "4.1",
+      "Teaching-staff credential handoff via restricted channel and login confirmation",
+      "Học"
+    ],
+    [
+      "4.3",
+      "Accessible <=10-minute submission video covering every Must-have",
+      "Học / all"
+    ],
+    [
+      "5",
+      "Measured actual effort; member-confirmed retrospective",
+      "All / Học"
+    ],
+    [
+      "6",
+      "15-20-slide deck, 15-minute rehearsal, each member speaks >=2 minutes",
+      "All / Học"
+    ],
+    [
+      "7",
+      "Each member confirms the final AI disclosure and output changes",
+      "All"
+    ]
+  ],
+  "wordRender": {
+    "renderer": "Microsoft Word COM",
+    "version": "16.0",
+    "pages": 41,
+    "tocCount": 1,
+    "nativeTables": 18,
+    "embeddedImages": 3,
+    "visualReview": "All pages reviewed, including changed layouts after final render",
+    "geometryIssues": 0
+  }
+}

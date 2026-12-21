@@ -1,0 +1,25 @@
+{
+  "templateHeadings": 7,
+  "templateSubsections": 14,
+  "logicalCases": 149,
+  "uniqueCaseIDs": 149,
+  "relativeLinksChecked": 14,
+  "coverageCounters": "consistent",
+  "errors": [],
+  "checkedAt": "2026-12-21T13:19:21+07:00",
+  "render": {
+    "renderer": "Microsoft Word COM",
+    "version": "16.0",
+    "pages": 41,
+    "tocCount": 1,
+    "nativeTables": 18,
+    "embeddedImages": 3,
+    "visualReview": "All pages reviewed, including changed layouts after final render",
+    "geometryIssues": 0
+  },
+  "files": {
+    "T07-PA5.docx": "509f33ebcc13e072232425f66f223ceba7e998ac05f0600c9845485e308420ce",
+    "T07-PA5.md": "d62aa188f6588343f039d05fb9b2bfb282fccbef7ef4e56841923395e9b9e8ae"
+  },
+  "applicationChanges": false
+}

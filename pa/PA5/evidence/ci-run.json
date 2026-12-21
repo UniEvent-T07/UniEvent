@@ -1,0 +1,181 @@
+{
+  "conclusion": "success",
+  "createdAt": "2026-12-20T13:20:02Z",
+  "event": "pull_request",
+  "headSha": "5f1959513ac414c06eb119a057ef6b0550115f54",
+  "jobs": [
+    {
+      "completedAt": "2026-12-20T13:22:41Z",
+      "conclusion": "success",
+      "databaseId": 156227745698,
+      "name": "checks",
+      "startedAt": "2026-12-20T13:20:10Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-12-20T13:20:12Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-12-20T13:20:11Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:24Z",
+          "conclusion": "success",
+          "name": "Initialize containers",
+          "number": 2,
+          "startedAt": "2026-12-20T13:20:12Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:26Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@v4",
+          "number": 3,
+          "startedAt": "2026-12-20T13:20:24Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:33Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-node@v4",
+          "number": 4,
+          "startedAt": "2026-12-20T13:20:26Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:51Z",
+          "conclusion": "success",
+          "name": "Run npm ci",
+          "number": 5,
+          "startedAt": "2026-12-20T13:20:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:53Z",
+          "conclusion": "success",
+          "name": "Run npx -w @unievent/api prisma validate",
+          "number": 6,
+          "startedAt": "2026-12-20T13:20:51Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:55Z",
+          "conclusion": "success",
+          "name": "Run npx -w @unievent/api prisma migrate deploy",
+          "number": 7,
+          "startedAt": "2026-12-20T13:20:53Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:56Z",
+          "conclusion": "success",
+          "name": "Run npx -w @unievent/api prisma generate",
+          "number": 8,
+          "startedAt": "2026-12-20T13:20:55Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:20:59Z",
+          "conclusion": "success",
+          "name": "Run npm run db:seed",
+          "number": 9,
+          "startedAt": "2026-12-20T13:20:56Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:21:01Z",
+          "conclusion": "success",
+          "name": "Reseed to verify fixture updates",
+          "number": 10,
+          "startedAt": "2026-12-20T13:20:59Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:21:12Z",
+          "conclusion": "success",
+          "name": "Run npm run lint",
+          "number": 11,
+          "startedAt": "2026-12-20T13:21:01Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:21:26Z",
+          "conclusion": "success",
+          "name": "Run npm run typecheck",
+          "number": 12,
+          "startedAt": "2026-12-20T13:21:12Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:21:44Z",
+          "conclusion": "success",
+          "name": "Run npm run build --workspaces",
+          "number": 13,
+          "startedAt": "2026-12-20T13:21:26Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:22:05Z",
+          "conclusion": "success",
+          "name": "Run npm test",
+          "number": 14,
+          "startedAt": "2026-12-20T13:21:44Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:22:37Z",
+          "conclusion": "success",
+          "name": "Run npm run test:e2e -w @unievent/api",
+          "number": 15,
+          "startedAt": "2026-12-20T13:22:05Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:22:37Z",
+          "conclusion": "success",
+          "name": "Run npm run test:cases",
+          "number": 16,
+          "startedAt": "2026-12-20T13:22:37Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:22:37Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-node@v4",
+          "number": 30,
+          "startedAt": "2026-12-20T13:22:37Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:22:38Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@v4",
+          "number": 31,
+          "startedAt": "2026-12-20T13:22:37Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:22:38Z",
+          "conclusion": "success",
+          "name": "Stop containers",
+          "number": 32,
+          "startedAt": "2026-12-20T13:22:38Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-20T13:22:38Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 33,
+          "startedAt": "2026-12-20T13:22:38Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/UniEvent-T07/UniEvent/actions/runs/50630425851/job/156227745698"
+    }
+  ],
+  "updatedAt": "2026-12-20T13:22:41Z",
+  "url": "https://github.com/UniEvent-T07/UniEvent/actions/runs/50630425851"
+}
