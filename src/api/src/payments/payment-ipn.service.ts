@@ -224,7 +224,9 @@ export class PaymentIpnService {
   async processSePayIpn(
     headers: Record<string, string | string[] | undefined>,
     rawBody: unknown,
+    progress?: (stage: string) => void,
   ): Promise<SePayIpnProcessResult> {
+    progress?.('authenticating');
     const traceId = randomUUID();
     const ipnReceivedAt = this.clock.now();
     const authConfig = this.getAuthConfig();
@@ -244,6 +246,7 @@ export class PaymentIpnService {
       });
     }
 
+    progress?.('authenticated');
     const normalized = normalizeSePayIpnPayload(
       rawBody,
       authConfig.authorisedChannel,
@@ -300,6 +303,7 @@ export class PaymentIpnService {
     const providerReference = normalized.providerReference;
 
     // Fast-path check for already-recorded providerReference (R2 / R3).
+    progress?.('looking_up_receipt');
     const preExisting = await this.prisma.paymentReceipt.findUnique({
       where: { providerReference },
       include: {
@@ -331,6 +335,7 @@ export class PaymentIpnService {
       normalized.immutable.orderInvoiceNumber.state === 'VALID'
         ? normalized.immutable.orderInvoiceNumber.value
         : null;
+    progress?.('looking_up_reservation');
     const candidateReservation = invoiceCode
       ? await this.prisma.reservation.findUnique({
           where: { invoiceCode },
@@ -430,6 +435,7 @@ export class PaymentIpnService {
     // Known Reservation -> run TX-A serialized on `reservations FOR UPDATE` (shared lock order with F05/TX-B/BR-19).
     const txAStartAt = this.clock.now();
     try {
+      progress?.('payment_transaction_started');
       const txA = await this.prisma.$transaction(async (tx) => {
         await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM reservations WHERE id = ${candidateReservation.id} FOR UPDATE
@@ -833,6 +839,7 @@ export class PaymentIpnService {
         };
       });
 
+      progress?.('payment_transaction_committed');
       if (txA.branch === 'RECORDED_IDENTITY') {
         return this.handleRecordedIdentity(
           traceId,
@@ -1005,6 +1012,7 @@ export class PaymentIpnService {
       await this.txHook?.onAfterLock?.('txAAfterCommit', txA.reservationId);
 
       // TX-A strictly proven before expiry -> invoke TX-B for Ticket issuance & post-commit email.
+      progress?.('ticket_issuance_started');
       const issuance = await this.ticketIssuance.issuePaidTicket(
         txA.reservationId,
       );
