@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { Client } from 'pg';
+import { requireSystemTestDatabaseUrl } from './test-database';
 
 const SEEDED_RESERVATION_IDS = [
   'res_holding_fresh',
@@ -20,11 +21,8 @@ const SEEDED_TICKET_IDS = [
   'tkt_checked_out',
 ];
 
-const databaseUrl =
-  process.env.DATABASE_URL ??
-  'postgresql://unievent:unievent@127.0.0.1:5432/unievent_test';
-
 export default async function globalSetup(): Promise<void> {
+  const databaseUrl = requireSystemTestDatabaseUrl(process.env.DATABASE_URL);
   const client = new Client({ connectionString: databaseUrl });
   await client.connect();
   try {

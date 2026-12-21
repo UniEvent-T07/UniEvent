@@ -1,8 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
+import { requireSystemTestDatabaseUrl } from './e2e/test-database';
 
-const databaseUrl =
-  process.env.DATABASE_URL ??
-  'postgresql://unievent:unievent@127.0.0.1:5432/unievent_test';
+const databaseUrl = requireSystemTestDatabaseUrl(process.env.DATABASE_URL);
 const apiPort = process.env.E2E_API_PORT ?? '4000';
 const webPort = process.env.E2E_WEB_PORT ?? '3000';
 const apiOrigin = `http://127.0.0.1:${apiPort}`;
@@ -10,6 +9,7 @@ const webOrigin = `http://localhost:${webPort}`;
 
 export default defineConfig({
   testDir: './e2e',
+  testMatch: '**/*.spec.ts',
   fullyParallel: false,
   workers: 1,
   retries: 0,
