@@ -788,6 +788,17 @@ describe("Cross-Model Final Audit Regression Suite (CM-01 .. CM-14)", () => {
     expect(orderLink.getAttribute("href")).toBe("/orders/res_hold_99");
     unmount();
 
+    // Defensive normalization when /api/my-tickets returns partial JSON omitting pendingReservations
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(jsonResponse({ tickets: [] }))),
+    );
+    const { unmount: unmountPartial } = render(<MyTicketsList />);
+    expect(
+      await screen.findByText(/Đơn chưa phát vé \(0\)/i),
+    ).toBeInTheDocument();
+    unmountPartial();
+
     // PublicTicketTypes keeps createdOrder link even if post-booking ticket-types refresh returns 500
     let publicGets = 0;
     const now = Date.now();

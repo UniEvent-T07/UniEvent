@@ -66,8 +66,10 @@ export default function MyTicketsList() {
         if (controller.signal.aborted) return;
         setState({
           status: "ready",
-          tickets: data.tickets,
-          pendingReservations: data.pendingReservations,
+          tickets: Array.isArray(data?.tickets) ? data.tickets : [],
+          pendingReservations: Array.isArray(data?.pendingReservations)
+            ? data.pendingReservations
+            : [],
         });
       } catch (error) {
         if (controller.signal.aborted) return;

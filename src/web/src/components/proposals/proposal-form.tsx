@@ -64,12 +64,16 @@ function focusFirstInvalidField(errors: Record<string, string>) {
 export default function ProposalForm({ eventId }: ProposalFormProps) {
   const router = useRouter();
   const uniEvent = useOptionalUniEvent();
+  const sessionAuthority = uniEvent?.sessionAuthority;
   const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  const sessionAuthorityRef = useRef(sessionAuthority);
+  const preloadedWhileUnverifiedRef = useRef(false);
   useEffect(() => {
     reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
-  }, [uniEvent]);
+    sessionAuthorityRef.current = sessionAuthority;
+  }, [sessionAuthority, uniEvent]);
   const sessionVerifiedForWrite =
-    !uniEvent || uniEvent.sessionAuthority === "verified";
+    !uniEvent || sessionAuthority === "verified";
   const isEdit = Boolean(eventId);
 
   const [prevEventId, setPrevEventId] = useState(eventId);
@@ -164,6 +168,9 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             return;
           }
           const activeClubs = loadedClubs.filter((c) => c.status === "ACTIVE");
+          preloadedWhileUnverifiedRef.current =
+            sessionAuthorityRef.current !== undefined &&
+            sessionAuthorityRef.current !== "verified";
           setClubs(activeClubs);
           setClubId((prev) => prev || activeClubs[0]?.id || "");
           setSavedPoster("");
@@ -225,7 +232,16 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
       ? uniEvent.auth.session
       : null;
   useEffect(() => {
-    if (isEdit || !verifiedAuthSession || loadState.status !== "ready") return;
+    if (
+      isEdit ||
+      !preloadedWhileUnverifiedRef.current ||
+      sessionAuthority !== "verified" ||
+      !verifiedAuthSession ||
+      loadState.status !== "ready"
+    ) {
+      return;
+    }
+    preloadedWhileUnverifiedRef.current = false;
     const ownedClubIds = new Set(
       verifiedAuthSession.roles
         .filter((r) => r.role === "ORGANISER" && r.scopeType === "CLUB" && r.scopeId)
@@ -255,7 +271,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
         setReloadCount((n) => n + 1);
       });
     }
-  }, [clubs, isEdit, loadState.status, verifiedAuthSession]);
+  }, [clubs, isEdit, loadState.status, sessionAuthority, verifiedAuthSession]);
 
   function clearSelectedPosterFile() {
     if (isSaving || isSubmittingRef.current) return;
