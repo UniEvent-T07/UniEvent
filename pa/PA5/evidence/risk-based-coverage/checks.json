@@ -1,0 +1,135 @@
+{
+  "finalChecks": [
+    {
+      "command": "API unit coverage · Vitest/V8 --maxWorkers=2",
+      "exitCode": 0,
+      "result": "464/464 tests · 28 files · 0 skipped; 26 selected source files",
+      "log": "logs/coverage-worker/unit-after-output.txt"
+    },
+    {
+      "command": "npm run test:e2e -w @unievent/api",
+      "exitCode": 0,
+      "result": "135/135 tests · 12 files · PostgreSQL 17.12 disposable",
+      "log": "logs/coverage-worker/e2e-output.txt"
+    },
+    {
+      "command": "npm run lint -w @unievent/api",
+      "exitCode": 0,
+      "result": "oxlint type-aware đạt",
+      "log": "logs/coverage-worker/api-lint-final-output.txt"
+    },
+    {
+      "command": "npm run lint -w @unievent/web",
+      "exitCode": 0,
+      "result": "ESLint đạt",
+      "log": "logs/coverage-worker/web-lint-output.txt"
+    },
+    {
+      "command": "npm run typecheck -w @unievent/api",
+      "exitCode": 0,
+      "result": "TypeScript đạt sau sửa narrowing trong test",
+      "log": "logs/coverage-worker/api-typecheck-final-output.txt"
+    },
+    {
+      "command": "npm run typecheck -w @unievent/web",
+      "exitCode": 0,
+      "result": "TypeScript đạt",
+      "log": "logs/coverage-worker/web-typecheck-output.txt"
+    },
+    {
+      "command": "npm run build --workspaces",
+      "exitCode": 0,
+      "result": "Next.js và NestJS đạt; helper test không nằm trong dist",
+      "log": "logs/coverage-worker/workspace-build-final-output.txt"
+    },
+    {
+      "command": "node scripts/test-cases.mjs --strict",
+      "exitCode": 0,
+      "result": "47/47 FR · 149 ca · 20/20 đặc tả · 0 errors/warnings",
+      "log": "logs/coverage-worker/test-cases-output.txt"
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0,
+      "result": "Không có thay đổi tracked; kiểm tra UTF-8/whitespace riêng cho file mới"
+    }
+  ],
+  "setup": {
+    "npmCiExitCode": 0,
+    "prismaGenerateExitCode": 0,
+    "prismaValidateExitCode": 0,
+    "migrationsApplied": 10,
+    "seedRunsPassed": 2,
+    "postgresVersion": "17.12",
+    "databaseScope": "Disposable container, loopback only; no E1 data used",
+    "disposableDatabaseStoppedAndRemoved": true
+  },
+  "initialFailures": [
+    {
+      "phase": "unit baseline initial",
+      "result": "160/161; poster validation exceeded default 5000ms while running default parallelism",
+      "log": "logs/coverage-worker/unit-before-output.txt",
+      "resolution": "No assertion/test-timeout change; retry with maxWorkers=2 passed, then comparable baseline/after both used Node 24.22.1 and maxWorkers=2"
+    },
+    {
+      "phase": "API typecheck initial",
+      "result": "Optional mock payload / unknown exception types in new tests",
+      "log": "logs/coverage-worker/api-typecheck-initial-output.txt",
+      "resolution": "Worker fixed test typing/narrowing; final API typecheck passed"
+    },
+    {
+      "phase": "API typecheck review",
+      "result": "3 unknown exception errors in attendance/demo specs",
+      "log": "logs/coverage-worker/api-typecheck-review-output.txt",
+      "resolution": "Meaningful instanceof guards preserve required exception assertions; final pass"
+    }
+  ],
+  "pendingExternal": [
+    "ordinary Microsoft account retest #156",
+    "authorised SePay sandbox/IPN and live email",
+    "Android/iPhone camera and NFR",
+    "observed live E1 expiry",
+    "infrastructure #160 status",
+    "dependency audit triage",
+    "human review"
+  ],
+  "dependencyAuditWarning": {
+    "source": "npm ci output",
+    "reported": 6,
+    "low": 2,
+    "high": 3,
+    "critical": 1,
+    "triaged": false,
+    "productionImpactAssessed": false
+  },
+  "worker": {
+    "skill": "claude-worker",
+    "tier": "standard",
+    "model": "sonnet",
+    "effort": "medium",
+    "implementationOutput": "logs/coverage-worker/worker-implementation-output.md",
+    "reviewOutput": "logs/coverage-worker/worker-review-fix-output.md"
+  },
+  "recordedAt": "2026-12-21T15:44:10+07:00",
+  "base": "5733f4614390847e12ec95b28b67976137ad22ae",
+  "applicationRuntimeFingerprint": "5c51a193be4f987fe8fb14956e60efade7a3a56facf6be3de039113c3ec9b640",
+  "runtimeChanged": false,
+  "newUnitTestFiles": [
+    "src/api/src/attendance/attendance.service.spec.ts",
+    "src/api/src/demo/demo.service.client.spec.ts",
+    "src/api/src/demo/demo.service.spec.ts",
+    "src/api/src/payments/payment-exceptions.service.spec.ts",
+    "src/api/src/payments/payment-ipn.service.spec.ts",
+    "src/api/src/reservations/reservations.service.spec.ts",
+    "src/api/src/tickets/my-tickets.service.spec.ts",
+    "src/api/src/tickets/ticket-issuance.service.spec.ts"
+  ],
+  "testHelperExcludedFromProductionBuild": true,
+  "localOnly": true,
+  "publicationAtValidation": {
+    "committed": false,
+    "pushed": false,
+    "deployed": false,
+    "meaning": "State when checks were recorded, not the current PR publication status."
+  }
+}

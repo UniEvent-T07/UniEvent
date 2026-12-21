@@ -1,0 +1,603 @@
+{
+  "recordedAt": "2026-12-21T15:44:10+07:00",
+  "applicationCommit": "5733f4614390847e12ec95b28b67976137ad22ae",
+  "runtimeChanged": false,
+  "selectedFileCount": 26,
+  "businessSubsetFileCount": 25,
+  "denominatorsUnchanged": true,
+  "tests": {
+    "before": 161,
+    "after": 464,
+    "added": 303,
+    "beforeFiles": 20,
+    "afterFiles": 28
+  },
+  "selectedScope": {
+    "statements": {
+      "beforeCovered": 1012,
+      "afterCovered": 1851,
+      "total": 2356,
+      "beforePct": 42.95,
+      "afterPct": 78.56,
+      "deltaPercentagePoints": 35.61
+    },
+    "branches": {
+      "beforeCovered": 857,
+      "afterCovered": 1626,
+      "total": 2136,
+      "beforePct": 40.12,
+      "afterPct": 76.12,
+      "deltaPercentagePoints": 36.0
+    },
+    "functions": {
+      "beforeCovered": 150,
+      "afterCovered": 251,
+      "total": 330,
+      "beforePct": 45.45,
+      "afterPct": 76.06,
+      "deltaPercentagePoints": 30.61
+    },
+    "lines": {
+      "beforeCovered": 995,
+      "afterCovered": 1809,
+      "total": 2295,
+      "beforePct": 43.35,
+      "afterPct": 78.82,
+      "deltaPercentagePoints": 35.47
+    }
+  },
+  "modules": {
+    "src": {
+      "before": {
+        "statements": {
+          "covered": 7,
+          "total": 15,
+          "pct": 46.66
+        },
+        "branches": {
+          "covered": 0,
+          "total": 9,
+          "pct": 0.0
+        },
+        "functions": {
+          "covered": 2,
+          "total": 6,
+          "pct": 33.33
+        },
+        "lines": {
+          "covered": 7,
+          "total": 15,
+          "pct": 46.66
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 7,
+          "total": 15,
+          "pct": 46.66
+        },
+        "branches": {
+          "covered": 0,
+          "total": 9,
+          "pct": 0.0
+        },
+        "functions": {
+          "covered": 2,
+          "total": 6,
+          "pct": 33.33
+        },
+        "lines": {
+          "covered": 7,
+          "total": 15,
+          "pct": 46.66
+        }
+      }
+    },
+    "src/approvals": {
+      "before": {
+        "statements": {
+          "covered": 84,
+          "total": 116,
+          "pct": 72.41
+        },
+        "branches": {
+          "covered": 80,
+          "total": 112,
+          "pct": 71.42
+        },
+        "functions": {
+          "covered": 15,
+          "total": 19,
+          "pct": 78.94
+        },
+        "lines": {
+          "covered": 81,
+          "total": 111,
+          "pct": 72.97
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 84,
+          "total": 116,
+          "pct": 72.41
+        },
+        "branches": {
+          "covered": 80,
+          "total": 112,
+          "pct": 71.42
+        },
+        "functions": {
+          "covered": 15,
+          "total": 19,
+          "pct": 78.94
+        },
+        "lines": {
+          "covered": 81,
+          "total": 111,
+          "pct": 72.97
+        }
+      }
+    },
+    "src/attendance": {
+      "before": {
+        "statements": {
+          "covered": 50,
+          "total": 147,
+          "pct": 34.01
+        },
+        "branches": {
+          "covered": 58,
+          "total": 129,
+          "pct": 44.96
+        },
+        "functions": {
+          "covered": 5,
+          "total": 22,
+          "pct": 22.72
+        },
+        "lines": {
+          "covered": 50,
+          "total": 145,
+          "pct": 34.48
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 144,
+          "total": 147,
+          "pct": 97.95
+        },
+        "branches": {
+          "covered": 123,
+          "total": 129,
+          "pct": 95.34
+        },
+        "functions": {
+          "covered": 22,
+          "total": 22,
+          "pct": 100.0
+        },
+        "lines": {
+          "covered": 142,
+          "total": 145,
+          "pct": 97.93
+        }
+      }
+    },
+    "src/auth": {
+      "before": {
+        "statements": {
+          "covered": 295,
+          "total": 514,
+          "pct": 57.39
+        },
+        "branches": {
+          "covered": 199,
+          "total": 433,
+          "pct": 45.95
+        },
+        "functions": {
+          "covered": 42,
+          "total": 81,
+          "pct": 51.85
+        },
+        "lines": {
+          "covered": 292,
+          "total": 501,
+          "pct": 58.28
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 295,
+          "total": 514,
+          "pct": 57.39
+        },
+        "branches": {
+          "covered": 199,
+          "total": 433,
+          "pct": 45.95
+        },
+        "functions": {
+          "covered": 42,
+          "total": 81,
+          "pct": 51.85
+        },
+        "lines": {
+          "covered": 292,
+          "total": 501,
+          "pct": 58.28
+        }
+      }
+    },
+    "src/demo": {
+      "before": {
+        "statements": {
+          "covered": 1,
+          "total": 112,
+          "pct": 0.89
+        },
+        "branches": {
+          "covered": 0,
+          "total": 64,
+          "pct": 0.0
+        },
+        "functions": {
+          "covered": 0,
+          "total": 15,
+          "pct": 0.0
+        },
+        "lines": {
+          "covered": 1,
+          "total": 103,
+          "pct": 0.97
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 80,
+          "total": 112,
+          "pct": 71.42
+        },
+        "branches": {
+          "covered": 48,
+          "total": 64,
+          "pct": 75.0
+        },
+        "functions": {
+          "covered": 13,
+          "total": 15,
+          "pct": 86.66
+        },
+        "lines": {
+          "covered": 71,
+          "total": 103,
+          "pct": 68.93
+        }
+      }
+    },
+    "src/events": {
+      "before": {
+        "statements": {
+          "covered": 3,
+          "total": 3,
+          "pct": 100.0
+        },
+        "branches": {
+          "covered": 0,
+          "total": 0,
+          "pct": 100
+        },
+        "functions": {
+          "covered": 1,
+          "total": 1,
+          "pct": 100.0
+        },
+        "lines": {
+          "covered": 3,
+          "total": 3,
+          "pct": 100.0
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 3,
+          "total": 3,
+          "pct": 100.0
+        },
+        "branches": {
+          "covered": 0,
+          "total": 0,
+          "pct": 100
+        },
+        "functions": {
+          "covered": 1,
+          "total": 1,
+          "pct": 100.0
+        },
+        "lines": {
+          "covered": 3,
+          "total": 3,
+          "pct": 100.0
+        }
+      }
+    },
+    "src/payments": {
+      "before": {
+        "statements": {
+          "covered": 209,
+          "total": 631,
+          "pct": 33.12
+        },
+        "branches": {
+          "covered": 247,
+          "total": 756,
+          "pct": 32.67
+        },
+        "functions": {
+          "covered": 22,
+          "total": 62,
+          "pct": 35.48
+        },
+        "lines": {
+          "covered": 206,
+          "total": 624,
+          "pct": 33.01
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 592,
+          "total": 631,
+          "pct": 93.81
+        },
+        "branches": {
+          "covered": 672,
+          "total": 756,
+          "pct": 88.88
+        },
+        "functions": {
+          "covered": 61,
+          "total": 62,
+          "pct": 98.38
+        },
+        "lines": {
+          "covered": 586,
+          "total": 624,
+          "pct": 93.91
+        }
+      }
+    },
+    "src/proposals": {
+      "before": {
+        "statements": {
+          "covered": 132,
+          "total": 176,
+          "pct": 75.0
+        },
+        "branches": {
+          "covered": 83,
+          "total": 124,
+          "pct": 66.93
+        },
+        "functions": {
+          "covered": 22,
+          "total": 28,
+          "pct": 78.57
+        },
+        "lines": {
+          "covered": 130,
+          "total": 173,
+          "pct": 75.14
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 132,
+          "total": 176,
+          "pct": 75.0
+        },
+        "branches": {
+          "covered": 83,
+          "total": 124,
+          "pct": 66.93
+        },
+        "functions": {
+          "covered": 22,
+          "total": 28,
+          "pct": 78.57
+        },
+        "lines": {
+          "covered": 130,
+          "total": 173,
+          "pct": 75.14
+        }
+      }
+    },
+    "src/reports": {
+      "before": {
+        "statements": {
+          "covered": 25,
+          "total": 36,
+          "pct": 69.44
+        },
+        "branches": {
+          "covered": 6,
+          "total": 12,
+          "pct": 50.0
+        },
+        "functions": {
+          "covered": 9,
+          "total": 11,
+          "pct": 81.81
+        },
+        "lines": {
+          "covered": 23,
+          "total": 33,
+          "pct": 69.69
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 25,
+          "total": 36,
+          "pct": 69.44
+        },
+        "branches": {
+          "covered": 6,
+          "total": 12,
+          "pct": 50.0
+        },
+        "functions": {
+          "covered": 9,
+          "total": 11,
+          "pct": 81.81
+        },
+        "lines": {
+          "covered": 23,
+          "total": 33,
+          "pct": 69.69
+        }
+      }
+    },
+    "src/reservations": {
+      "before": {
+        "statements": {
+          "covered": 91,
+          "total": 226,
+          "pct": 40.26
+        },
+        "branches": {
+          "covered": 76,
+          "total": 180,
+          "pct": 42.22
+        },
+        "functions": {
+          "covered": 16,
+          "total": 31,
+          "pct": 51.61
+        },
+        "lines": {
+          "covered": 89,
+          "total": 218,
+          "pct": 40.82
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 223,
+          "total": 226,
+          "pct": 98.67
+        },
+        "branches": {
+          "covered": 174,
+          "total": 180,
+          "pct": 96.66
+        },
+        "functions": {
+          "covered": 31,
+          "total": 31,
+          "pct": 100.0
+        },
+        "lines": {
+          "covered": 215,
+          "total": 218,
+          "pct": 98.62
+        }
+      }
+    },
+    "src/ticket-types": {
+      "before": {
+        "statements": {
+          "covered": 92,
+          "total": 202,
+          "pct": 45.54
+        },
+        "branches": {
+          "covered": 93,
+          "total": 166,
+          "pct": 56.02
+        },
+        "functions": {
+          "covered": 11,
+          "total": 32,
+          "pct": 34.37
+        },
+        "lines": {
+          "covered": 90,
+          "total": 196,
+          "pct": 45.91
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 92,
+          "total": 202,
+          "pct": 45.54
+        },
+        "branches": {
+          "covered": 93,
+          "total": 166,
+          "pct": 56.02
+        },
+        "functions": {
+          "covered": 11,
+          "total": 32,
+          "pct": 34.37
+        },
+        "lines": {
+          "covered": 90,
+          "total": 196,
+          "pct": 45.91
+        }
+      }
+    },
+    "src/tickets": {
+      "before": {
+        "statements": {
+          "covered": 23,
+          "total": 178,
+          "pct": 12.92
+        },
+        "branches": {
+          "covered": 15,
+          "total": 151,
+          "pct": 9.93
+        },
+        "functions": {
+          "covered": 5,
+          "total": 22,
+          "pct": 22.72
+        },
+        "lines": {
+          "covered": 23,
+          "total": 173,
+          "pct": 13.29
+        }
+      },
+      "after": {
+        "statements": {
+          "covered": 174,
+          "total": 178,
+          "pct": 97.75
+        },
+        "branches": {
+          "covered": 148,
+          "total": 151,
+          "pct": 98.01
+        },
+        "functions": {
+          "covered": 22,
+          "total": 22,
+          "pct": 100.0
+        },
+        "lines": {
+          "covered": 169,
+          "total": 173,
+          "pct": 97.68
+        }
+      }
+    }
+  }
+}
