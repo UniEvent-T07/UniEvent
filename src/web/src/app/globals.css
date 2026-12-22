@@ -1385,6 +1385,10 @@ dialog .actions {
     display: block;
   }
 
+  .table-region .ticket-table {
+    min-width: 0;
+  }
+
   .table-region:not(.audit-table *) tr {
     display: grid;
     gap: var(--space-2);

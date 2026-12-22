@@ -174,3 +174,25 @@ it("refreshes on a start-to-start interval without overlapping slow reads", asyn
   await act(() => vi.advanceTimersByTimeAsync(3001));
   screen.getByText("300.000 VND");
 });
+
+it("starts the next poll immediately after a timeout and replaces the last-known snapshot", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"] });
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json(report))
+    .mockImplementationOnce((_url: string, { signal }: RequestInit) => new Promise((_, reject) => {
+      signal!.addEventListener("abort", () => reject(signal!.reason), { once: true });
+    }))
+    .mockResolvedValueOnce(Response.json({ ...report, revenue: 300000 }));
+  vi.stubGlobal("fetch", fetch);
+  render(<LiveReport eventId="a" />);
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await act(() => vi.advanceTimersByTimeAsync(3999));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  screen.getByText(/Bản xem gần nhất/);
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(fetch).toHaveBeenCalledTimes(3);
+  screen.getByText("300.000 VND");
+  expect(screen.queryByText(/Bản xem gần nhất/)).toBeNull();
+});

@@ -16,6 +16,8 @@
     "lint": "npm run lint --workspaces",
     "typecheck": "npm run typecheck --workspaces",
     "test": "npm run test --workspaces",
+    "test:system": "playwright test",
+    "test:system:safety": "vitest run --config e2e/vitest.config.mts",
     "test:cases": "node scripts/test-cases.mjs",
     "db:up": "docker compose up -d --wait db",
     "db:down": "docker compose down",
@@ -24,6 +26,7 @@
     "db:reset": "npm run db:reset --workspace @unievent/api"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "concurrently": "^10.0.7"
   },
   "allowScripts": {

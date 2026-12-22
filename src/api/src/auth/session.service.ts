@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
 import {
+  Prisma,
   UserStatus,
   type RoleAssignment,
 } from '../../generated/prisma/client.js';
@@ -115,13 +116,27 @@ export class SessionService {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       // Serialize session issuance with account locks, including during upstream verification.
-      const [account] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM users
+      const [account] = await tx.$queryRaw<{ id: string; demo_slot: number | null }[]>`
+        SELECT id, demo_slot FROM users
         WHERE id = ${userId} AND status = 'ACTIVE' AND email_verified_at IS NOT NULL
         AND supabase_id IS NOT DISTINCT FROM ${subject ?? null}::uuid
         FOR SHARE
       `;
       if (!account) throw new UnauthorizedException();
+      if (account.demo_slot && this.config.get('DEMO_ENABLED') === 'true') {
+        const [run] = await tx.$queryRaw<{ schema_name: string }[]>`
+          SELECT schema_name FROM public.demo_runs WHERE active FOR SHARE
+        `;
+        if (!run || !/^unievent_demo_[a-f0-9]{32}$/.test(run.schema_name)) {
+          throw new UnauthorizedException();
+        }
+        const [local] = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+          SELECT id FROM ${Prisma.raw(`"${run.schema_name}".users`)}
+          WHERE id = ${userId} AND status = 'ACTIVE' AND email_verified_at IS NOT NULL
+          FOR SHARE
+        `);
+        if (!local) throw new UnauthorizedException();
+      }
       if (previousToken) {
         await tx.session.updateMany({
           where: { tokenHash: this.hash(previousToken), revokedAt: null },
