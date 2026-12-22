@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ForbiddenException } from '@nestjs/common';
+import { UnauthorizedException } from '@nestjs/common';
 import type { SessionRequest } from '../auth/session.service.js';
 import type { PrismaService } from '../prisma.service.js';
 import { databaseContext } from './database-context.js';
@@ -164,15 +164,15 @@ describe('DemoService — cấu hình client theo schema của run', () => {
 describe('DemoService.activate — định danh demo và ngữ cảnh request', () => {
   it.each([
     ['tài khoản không có trong schema demo', null],
-    ['tài khoản không ACTIVE', localUser({ status: 'DISABLED' })],
+    ['tài khoản không ACTIVE', localUser({ status: 'LOCKED' })],
     ['tài khoản chưa xác minh email', localUser({ emailVerifiedAt: null })],
-  ])('403 khi %s và client được ngắt kết nối', async (_label, local) => {
+  ])('401 khi %s và client được ngắt kết nối', async (_label, local) => {
     const { service } = setup();
     h.client.user.findUnique.mockResolvedValue(local);
     const user = makeUser();
 
     await expect(service.activate(user, false)).rejects.toBeInstanceOf(
-      ForbiddenException,
+      UnauthorizedException,
     );
 
     expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
