@@ -9,7 +9,7 @@ import { makeConfig } from '../testing/service-test-kit-spec.js';
 /**
  * Unit test cho các đường DemoService tạo PrismaClient cho schema demo (ADR-005),
  * với PrismaClient và adapter pg được mock (không kết nối DB, không có secret thật).
- * Chứng minh: client bị ngắt kết nối trong mọi nhánh, ngữ cảnh DB theo run được cài đặt
+ * Chứng minh: các request cùng run dùng chung một client, client của run cũ được đóng khi hết lượt dùng, ngữ cảnh DB theo run được cài đặt
  * đúng và cô lập, adapter được cấu hình theo schema của run.
  * KHÔNG chứng minh reset nguyên tử/cô lập dữ liệu; phần đó do `test/demo.e2e-spec.ts` đảm nhiệm.
  */
@@ -62,6 +62,24 @@ function setup(rows: unknown[] = [runRow]) {
   return { service, queryRaw };
 }
 
+const nextRunRow = {
+  ...runRow,
+  id: 'c'.repeat(32),
+  schema_name: `unievent_demo_${'c'.repeat(32)}`,
+};
+
+/** Khi run bị thay, client cũ chỉ đóng ngay nếu không còn lượt dùng nào bị rò. */
+async function expectNoLeaseLeft(service: DemoService) {
+  expect(h.client.$disconnect).not.toHaveBeenCalled();
+  vi.spyOn(
+    (service as unknown as { prisma: { primary: { $queryRaw: () => unknown } } })
+      .prisma.primary,
+    '$queryRaw',
+  ).mockResolvedValue([nextRunRow]);
+  await service.withActiveRun(async () => undefined);
+  expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
+}
+
 function makeUser(): User {
   return { id: 'usr_demo_1', demo: true, roles: [] } as unknown as User;
 }
@@ -80,7 +98,7 @@ beforeEach(() => {
 });
 
 describe('DemoService — cấu hình client theo schema của run', () => {
-  it('withActiveRun: dựng adapter với search_path của run, bỏ tham số schema/options của URL, tối đa 2 kết nối', async () => {
+  it('withActiveRun: dựng adapter với search_path của run, bỏ tham số schema/options của URL, tối đa 5 kết nối', async () => {
     const { service } = setup();
 
     await service.withActiveRun(async () => 'ok');
@@ -91,14 +109,14 @@ describe('DemoService — cấu hình client theo schema của run', () => {
       { schema: string },
     ];
     expect(config.options).toBe(`-c search_path=${SCHEMA},pg_catalog`);
-    expect(config.max).toBe(2);
+    expect(config.max).toBe(5);
     const url = new URL(config.connectionString);
     expect(url.searchParams.has('schema')).toBe(false);
     expect(url.searchParams.has('options')).toBe(false);
     expect(options).toEqual({ schema: SCHEMA });
   });
 
-  it('withActiveRun: chạy action trong ngữ cảnh DB của run, trả kết quả và ngắt kết nối client', async () => {
+  it('withActiveRun: chạy action trong ngữ cảnh DB của run, trả kết quả và giữ client của run active', async () => {
     const { service } = setup();
     let seen: { client?: unknown; runId?: string } | undefined;
 
@@ -109,12 +127,12 @@ describe('DemoService — cấu hình client theo schema của run', () => {
 
     expect(result).toBe('done');
     expect(seen).toMatchObject({ client: h.client, runId: RUN_ID });
-    expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
+    expect(h.client.$disconnect).not.toHaveBeenCalled();
     // Ngữ cảnh không rò ra ngoài action.
     expect(databaseContext.getStore()).toBeUndefined();
   });
 
-  it('withActiveRun: action lỗi vẫn ngắt kết nối và ném lại lỗi', async () => {
+  it('withActiveRun: action lỗi vẫn trả lượt dùng client và ném lại lỗi', async () => {
     const { service } = setup();
 
     await expect(
@@ -122,7 +140,7 @@ describe('DemoService — cấu hình client theo schema của run', () => {
         throw new Error('sweep failed');
       }),
     ).rejects.toThrow('sweep failed');
-    expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
+    await expectNoLeaseLeft(service);
   });
 
   it('withInvoice: hóa đơn DEMO- định tuyến tới đúng run (kể cả run đã lưu trữ) và ngắt kết nối', async () => {
@@ -157,6 +175,47 @@ describe('DemoService — cấu hình client theo schema của run', () => {
     );
 
     expect(seenRun).toBe(RUN_ID);
+    expect(h.client.$disconnect).not.toHaveBeenCalled();
+  });
+});
+
+describe('DemoService — dùng chung client theo run', () => {
+  it('nhiều request đồng thời và nối tiếp của một run chỉ tạo một client', async () => {
+    const { service } = setup();
+
+    await Promise.all(
+      Array.from({ length: 20 }, () => service.withActiveRun(async () => 'ok')),
+    );
+    await service.withActiveRun(async () => 'ok');
+
+    expect(h.PrismaClientCtor).toHaveBeenCalledTimes(1);
+    expect(h.client.$disconnect).not.toHaveBeenCalled();
+  });
+
+  it('sau reset, client của run cũ chỉ đóng khi request cuối cùng kết thúc', async () => {
+    const { service, queryRaw } = setup();
+    let finish!: () => void;
+    const running = service.withActiveRun(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    await vi.waitFor(() => expect(finish).toBeDefined());
+
+    queryRaw.mockResolvedValue([nextRunRow]);
+    await service.withActiveRun(async () => 'new run');
+    expect(h.PrismaClientCtor).toHaveBeenCalledTimes(2);
+    expect(h.client.$disconnect).not.toHaveBeenCalled();
+
+    finish();
+    await running;
+    expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('đóng ứng dụng thì ngắt kết nối client đang giữ', async () => {
+    const { service } = setup();
+    await service.withActiveRun(async () => 'ok');
+
+    await service.onModuleDestroy();
+
     expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
   });
 });
@@ -175,11 +234,11 @@ describe('DemoService.activate — định danh demo và ngữ cảnh request', 
       UnauthorizedException,
     );
 
-    expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
+    await expectNoLeaseLeft(service);
     expect(user.demoRun).toBeUndefined();
   });
 
-  it('request không dùng tài nguyên: gán roles + demoRun từ schema demo rồi ngắt kết nối', async () => {
+  it('request không dùng tài nguyên: gán roles + demoRun từ schema demo rồi trả lượt dùng client', async () => {
     const { service } = setup();
     h.client.user.findUnique.mockResolvedValue(localUser());
     const user = makeUser();
@@ -199,11 +258,11 @@ describe('DemoService.activate — định danh demo và ngữ cảnh request', 
       { role: 'ATTENDEE', scopeType: 'GLOBAL', scopeId: null },
     ]);
     expect(user.demoRun).toBe(RUN_ID);
-    expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
+    await expectNoLeaseLeft(service);
   });
 
-  it('request tài nguyên: cài client/runId/release vào store của request và CHƯA ngắt kết nối', async () => {
-    const { service } = setup();
+  it('request tài nguyên: cài client/runId/release vào store của request và giữ lượt dùng tới khi release', async () => {
+    const { service, queryRaw } = setup();
     h.client.user.findUnique.mockResolvedValue(localUser());
     const user = makeUser();
 
@@ -213,21 +272,24 @@ describe('DemoService.activate — định danh demo và ngữ cảnh request', 
       const store = databaseContext.getStore()!;
       expect(store.client).toBe(h.client);
       expect(store.runId).toBe(RUN_ID);
+      queryRaw.mockResolvedValue([nextRunRow]);
+      await service.withActiveRun(async () => 'new run');
       expect(h.client.$disconnect).not.toHaveBeenCalled();
 
+      await store.release!();
       await store.release!();
       expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
     });
     expect(user.demoRun).toBe(RUN_ID);
   });
 
-  it('request tài nguyên thiếu store thì 503 và client vẫn được ngắt kết nối', async () => {
+  it('request tài nguyên thiếu store thì 503 và lượt dùng client được trả lại', async () => {
     const { service } = setup();
     h.client.user.findUnique.mockResolvedValue(localUser());
 
     await expect(service.activate(makeUser(), true)).rejects.toThrow(
       'Demo request context is missing.',
     );
-    expect(h.client.$disconnect).toHaveBeenCalledTimes(1);
+    await expectNoLeaseLeft(service);
   });
 });

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  type OnModuleDestroy,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -25,9 +26,20 @@ type Run = {
   active: boolean;
 };
 type User = NonNullable<SessionRequest['sessionUser']>;
+type Lease = { client: PrismaClient; release: () => Promise<void> };
+
+// Every demo request of one run shares this many connections. Together with the
+// ten of the primary client it stays inside a 15-connection session pooler.
+const demoPoolSize = 5;
 
 @Injectable()
-export class DemoService {
+export class DemoService implements OnModuleDestroy {
+  private readonly clients = new Map<
+    string,
+    { client: PrismaClient; leases: number }
+  >();
+  private activeRunId?: string;
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ConfigService) private readonly config: ConfigService,
@@ -63,7 +75,45 @@ export class DemoService {
     return rows[0];
   }
 
-  private client(run: Run) {
+  // Leases the shared client of a run. The active run keeps its connections open
+  // between requests; a retired run is disconnected after its last lease ends.
+  private lease(run: Run): Lease {
+    if (run.active) this.activeRunId = run.id;
+    const entry = this.clients.get(run.id) ?? {
+      client: this.createClient(run),
+      leases: 0,
+    };
+    entry.leases++;
+    this.clients.set(run.id, entry);
+    // A retired run may already be idle, so nothing else would close it.
+    void this.closeRetired().catch(() => undefined);
+    let released = false;
+    return {
+      client: entry.client,
+      release: async () => {
+        if (released) return;
+        released = true;
+        entry.leases--;
+        await this.closeRetired();
+      },
+    };
+  }
+
+  private async closeRetired() {
+    const retired = [...this.clients].filter(
+      ([id, entry]) => entry.leases === 0 && id !== this.activeRunId,
+    );
+    for (const [id] of retired) this.clients.delete(id);
+    await Promise.all(retired.map(([, entry]) => entry.client.$disconnect()));
+  }
+
+  async onModuleDestroy() {
+    const entries = [...this.clients.values()];
+    this.clients.clear();
+    await Promise.all(entries.map((entry) => entry.client.$disconnect()));
+  }
+
+  private createClient(run: Run) {
     if (
       !/^[a-f0-9]{32}$/.test(run.id) ||
       run.schema_name !== `unievent_demo_${run.id}`
@@ -74,16 +124,18 @@ export class DemoService {
         {
           connectionString: this.connectionString(),
           options: `-c search_path=${run.schema_name},pg_catalog`,
-          max: 2,
+          max: demoPoolSize,
         },
         { schema: run.schema_name },
       ),
+      // Transactions now queue for a shared connection; the 2 s default is too short.
+      transactionOptions: { maxWait: 10_000 },
     });
   }
 
   async activate(user: User, resourceRequest: boolean) {
     const run = await this.current();
-    const client = this.client(run);
+    const { client, release } = this.lease(run);
     try {
       const local = await client.user.findUnique({
         where: { id: user.id },
@@ -106,13 +158,13 @@ export class DemoService {
           );
         store.client = client;
         store.runId = run.id;
-        store.release = () => client.$disconnect();
+        store.release = release;
       }
     } catch (error) {
-      await client.$disconnect();
+      await release();
       throw error;
     }
-    if (!resourceRequest) await client.$disconnect();
+    if (!resourceRequest) await release();
   }
 
   async status(user: User) {
@@ -228,11 +280,11 @@ export class DemoService {
     >`SELECT * FROM public.demo_runs WHERE active`;
     if (!rows[0]) return undefined;
     const run = rows[0];
-    const client = this.client(run);
+    const { client, release } = this.lease(run);
     try {
       return await databaseContext.run({ client, runId: run.id }, action);
     } finally {
-      await client.$disconnect();
+      await release();
     }
   }
 
@@ -257,11 +309,11 @@ export class DemoService {
       if (!rows[0]) throw new BadRequestException('Unknown demo invoice.');
       run = rows[0];
     }
-    const client = this.client(run);
+    const { client, release } = this.lease(run);
     try {
       return await databaseContext.run({ client, runId: run.id }, action);
     } finally {
-      await client.$disconnect();
+      await release();
     }
   }
 }
