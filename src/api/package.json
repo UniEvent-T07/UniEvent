@@ -25,7 +25,8 @@
     "db:reset": "tsx prisma/reset.ts",
     "db:generate": "prisma generate",
     "demo:provision": "tsx prisma/provision-demo.ts",
-    "demo:local": "tsx prisma/provision-demo-local.ts"
+    "demo:local": "tsx prisma/provision-demo-local.ts",
+    "prestart:prod": "prisma migrate deploy"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

@@ -1,5 +1,7 @@
 # Giả định schema Setup v0
 
+DEF-23/24 có bản cấu hình triển khai tại [pa5-defects-23-24.md](../../../docs/guides/pa5-defects-23-24.md). Script [configure-api-role.sql](configure-api-role.sql) phiên bản hóa quyền API và giới hạn audit theo BR-11. Việc áp dụng và kiểm chứng bằng đúng tài khoản runtime trên E1 vẫn cần bằng chứng triển khai.
+
 Những lựa chọn dưới đây hỗ trợ dữ liệu mẫu và các điểm nối đang xây dựng. Xem các câu hỏi nghiệp vụ ở [hợp đồng mục D](../../../docs/design/contracts.md#d-câu-hỏi-mở).
 
 ## Khác biệt so với PA3 để ghi vào PA4
