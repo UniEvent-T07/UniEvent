@@ -59,14 +59,14 @@ The first three rows follow up the W10 risks. The last column gives the position
 
 ### 2.4. Meeting Minutes
 
-The team met on 22 December at 20:00. The goal was to complete the remaining parts of the PA5 submission. Attendance was not recorded. The table uses pull requests and issues as evidence of work through 20 December.
+The team met on 22 December at 20:00. The goal was to complete the remaining parts of the PA5 submission. All four members attended. The table uses pull requests and issues as evidence of work through 20 December.
 
 | Member | Present | Done since last meeting | Next | Blockers |
 | --- | --- | --- | --- | --- |
-| Lê Nguyễn Quốc Học | Not recorded | Merged F01, F08, E1 demo accounts and data reset. | Fix the remaining E1 defects and consolidate PA5. | Row-level security and E1 test access. |
-| Thái Quang Huy | Not recorded | Fixed F02/F03 defects, recorded E1 results and drafted PA5 sections. | Finish the remaining F02/F03 cases. | Needed an Approver session on E1. |
-| Trần Vũ Anh Kiệt | Not recorded | Merged F05 and the F07 scanner, and fixed the audit findings. | Finish the F04, F05 and F07 results. | Phone results. |
-| Nguyễn Văn Minh | Not recorded | Merged F06 and the F07 measurement tools. | Test sandbox payment and iPhone scanning. | E1 build for phone tests. |
+| Lê Nguyễn Quốc Học | Yes | Merged F01, F08, E1 demo accounts and data reset. | Fix the remaining E1 defects and consolidate PA5. | Row-level security and E1 test access. |
+| Thái Quang Huy | Yes | Fixed F02/F03 defects, recorded E1 results and drafted PA5 sections. | Finish the remaining F02/F03 cases. | Needed an Approver session on E1. |
+| Trần Vũ Anh Kiệt | Yes | Merged F05 and the F07 scanner, and fixed the audit findings. | Finish the F04, F05 and F07 results. | Phone results. |
+| Nguyễn Văn Minh | Yes | Merged F06 and the F07 measurement tools. | Test sandbox payment and iPhone scanning. | E1 build for phone tests. |
 
 ### 2.5. Metrics
 
