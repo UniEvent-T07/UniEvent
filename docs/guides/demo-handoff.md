@@ -33,7 +33,7 @@ Chưa đăng comment lên #112. **Các mục dưới là lịch sử chuẩn b�
 ## Lịch sử trước deploy · E1 đã thực hiện
 
 - Đã đối chiếu và giữ nguyên Supabase ID/email của sáu tài khoản `e1.admin`, `e1.organiser`, `e1.approver`, `e1.attendee1`, `e1.attendee2`, `e1.checker` tại miền `demo.example`.
-- Đã đặt mật khẩu mới theo yêu cầu và lưu riêng tại `C:\Users\CYBORG\Desktop\UniEvent-demo-credentials.private.json`. Không chép nội dung file vào Git, issue hoặc video.
+- Đã đặt mật khẩu mới theo yêu cầu và lưu riêng ngoài repo, chỉ người vận hành giữ. Không chép nội dung file vào Git, issue hoặc video.
 - Đã áp dụng 4 migration còn thiếu: `20261214183000_f05_reservation_constraints`, `20261217103000_f06_payment_fulfilment`, `20261217123000_f07_attendance_constraints`, `20261220090000_f01_demo_runs`. E1 có 10 migration tại thời điểm kiểm tra.
 - Đã tạo dữ liệu diễn tập trong schema riêng, sau đó tạo lượt mới có poster PNG hợp lệ. Lượt hiện tại sau kiểm tra: `eb246f8ce3b841b6817665ca5bed661b`; lượt trước được giữ lại.
 - Sau lần khôi phục, đã đăng nhập mật khẩu qua Supabase cho cả 6 tài khoản, xác nhận ID và tải quyền nghiệp vụ của lượt mới. Kết quả: admin, organiser, approver, hai attendee và checker đúng phạm vi. Ai cũng có Attendee.

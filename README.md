@@ -1,55 +1,75 @@
 # UniEvent
 
-UniEvent is a web platform that lets university student clubs get event approval, sell tickets with automatic VietQR payment confirmation and check attendees in by QR code, with optional attendance-based conduct score management.
+UniEvent is a web platform for university student clubs. Clubs submit event proposals for approval, issue free or paid tickets with VietQR payment through SePay, and check attendees in by QR code. Organisers follow sales and attendance on a dashboard and export the attendee list.
 
-Course project of **Team T07** – Introduction to Software Engineering, Software Engineering Department, Faculty of Information Technology, University of Science (VNU-HCM).
+Course project of **Team T07**, Introduction to Software Engineering, Faculty of Information Technology, University of Science (VNU-HCM).
 
-## Team
+| | |
+| --- | --- |
+| Live demo (E1) | <https://unievent-t07.vercel.app> |
+| API health check | <https://unievent-api-pt2m.onrender.com/api/health> |
+| Demo video | [Working software video, 6:50](https://drive.google.com/file/d/1t5z4bKqFJAzpjeKF8v5oVvgL1AqLELEn/view) |
+| Releases | [GitHub Releases](https://github.com/UniEvent-T07/UniEvent/releases) |
+| User guide | [Using the live demo](#using-the-live-demo) |
+| Run it yourself | [Run locally](#run-locally) |
 
-| Member | Main role | Backup role |
-| --- | --- | --- |
-| Lê Nguyễn Quốc Học | Team lead / Project manager; Developer | Business analyst |
-| Thái Quang Huy | Business analyst; Developer | Tester |
-| Trần Vũ Anh Kiệt | Designer / Architect; Developer | Team lead / Project manager |
-| Nguyễn Văn Minh | Tester / DevOps; Developer | Designer / Architect |
+The API runs on a free Render instance that sleeps when idle, so the first request can take about a minute.
 
-## Main features
+## Features
 
-| ID | Feature | Priority |
-| --- | --- | --- |
-| F01 | Accounts and role-based access | Must |
-| F02 | Event creation and submission | Must |
-| F03 | Event approval workflow | Must |
-| F04 | Ticket type configuration | Must |
-| F05 | Ticket reservation and VietQR payment (SePay) | Must |
-| F06 | Payment confirmation and ticket issuing | Must |
-| F07 | QR check-in | Must |
-| F08 | Real-time organiser dashboard | Must |
-| F09 | Conduct score records | Should |
-| F10 | Cancellation and refund policy | Should |
+| ID | Feature | Priority | Status |
+| --- | --- | --- | --- |
+| F01 | Accounts and role-based access | Must | Implemented |
+| F02 | Event creation and submission | Must | Implemented |
+| F03 | Event approval workflow | Must | Implemented |
+| F04 | Ticket type configuration | Must | Implemented |
+| F05 | Ticket reservation and VietQR payment (SePay) | Must | Implemented |
+| F06 | Payment confirmation and ticket issuing | Must | Implemented |
+| F07 | QR check-in and check-out | Must | Implemented |
+| F08 | Organiser dashboard and CSV export | Must | Implemented |
+| F09 | Conduct score records | Should | Deferred |
+| F10 | Cancellation and refund policy | Should | Deferred |
 
-## Công nghệ và hosting
+"Implemented" describes the code. Test results, known deviations from the design and open limitations are in the PA5 report and in [docs/test](docs/test/README.md).
 
-- Web dùng Next.js và Tailwind CSS. API dùng NestJS và xử lý luật nghiệp vụ.
-- PostgreSQL chạy bằng Docker Compose cho dev và kiểm thử. Prisma dùng `DATABASE_URL` cho ứng dụng và `DIRECT_URL` cho migration. Staging dùng Supabase PostgreSQL.
-- Staging đặt web trên Vercel và API trên Render. Vercel chuyển tiếp yêu cầu REST ở `/api/*` đến Render để trình duyệt gửi cookie phiên cùng site. Kết nối Socket.IO và IPN SePay đi thẳng tới Render. [ADR-004](docs/design/adr/004-same-site-hosting-and-session-cookies.md)
+## Architecture
+
+```mermaid
+flowchart LR
+  B[Browser] -->|pages| W[Next.js web on Vercel]
+  B -->|/api/*| W
+  W -->|rewrite /api/*| A[NestJS API on Render]
+  S[SePay] -->|payment notification| A
+  A --> D[(PostgreSQL on Supabase)]
+  A --> U[Supabase Auth and Microsoft Entra ID]
+```
+
+- **Web:** Next.js, React and Tailwind CSS. The browser calls `/api/*` on the web origin, and Next.js rewrites those requests to the API so the session cookie stays first-party ([ADR-004](docs/design/adr/004-same-site-hosting-and-session-cookies.md)).
+- **API:** a NestJS modular monolith with one module per business area ([ADR-001](docs/design/adr/001-modular-monolith.md)).
+- **Data:** PostgreSQL 17 through Prisma.
+- **Dashboard updates:** the web app polls the API every 2 seconds. This replaces the Socket.IO design in PA3 (deviation DEV-03 in the PA5 report).
 
 ## Repository structure
 
 | Folder | Content |
 | --- | --- |
-| `/src` | Source code |
-| `/docs/management` | Project plan; weekly status reports in `/docs/management/weekly` |
-| `/docs/requirements` | Vision, SRS, use cases, mockups |
-| `/docs/design` | Architecture (C4), ADRs, UML models, UI design |
-| `/docs/test` | Test plan, test cases, test reports |
-| `/docs/ai-usage` | AI usage logs (`PAx.md`) |
-| `/docs/devops` | Tooling and automation notes |
-| `/pa/PA0` … `/pa/PA5` | One sub-folder per PA submission (PDF + source files) |
+| [`src/web`](src/web/README.md) | Next.js web app |
+| [`src/api`](src/api/README.md) | NestJS API, Prisma schema, migrations and seed data |
+| `e2e` | Playwright system tests |
+| `scripts` | Test case checker and F07 measurement tools |
+| `docs/requirements` | Requirements summary |
+| `docs/design` | ADRs and cross-feature contracts |
+| `docs/test` | Test cases, traceability matrix and test results |
+| `docs/management` | Plans and weekly status reports |
+| `docs/guides` | Demo, deployment and team guides |
+| `docs/ai-usage` | AI usage logs, one file per PA |
+| `pa` | Submitted files for each PA |
 
-## Chạy local
+## Run locally
 
-Cần Git, Node.js 22.22.3 trở lên trong dòng 22.x, npm và Docker có Compose.
+You need Git, Node.js 22 (22.22.3 or later), npm, and Docker with Compose. Ports 3000, 4000 and 5432 must be free.
+
+### 1. Install
 
 ```bash
 git clone https://github.com/UniEvent-T07/UniEvent.git
@@ -57,73 +77,151 @@ cd UniEvent
 npm ci
 ```
 
-Tạo tệp môi trường cho hai ứng dụng bằng PowerShell.
+### 2. Configure
+
+PowerShell:
 
 ```powershell
 Copy-Item src/api/.env.example src/api/.env
 Copy-Item src/web/.env.example src/web/.env.local
 ```
 
-Trên Bash, dùng `cp`.
+Bash:
 
 ```bash
 cp src/api/.env.example src/api/.env
 cp src/web/.env.example src/web/.env.local
 ```
 
+The defaults work for local development. No Supabase, Microsoft or SePay account is needed: sign-in uses the development login, and payments use a mock provider. Every variable is described in the [API guide](src/api/README.md#configuration).
+
+### 3. Prepare the database
+
 ```bash
 npm run db:up
 npm run db:migrate
 npm run db:seed
+```
+
+`db:seed` and `db:reset` refuse to run unless the target is `unievent_dev` or `unievent_test` on the local machine.
+
+### 4. Start
+
+```bash
 npm run dev
 ```
 
-`npm run db:seed` và `npm run db:reset` chỉ dùng cho `unievent_dev` hoặc `unievent_test` trên địa chỉ loopback, với URL PostgreSQL không có tham số truy vấn.
+Open <http://localhost:3000/dev-login> and pick a seeded user:
 
-Mở trang đăng nhập dev, chọn `usr_organiser_club_a`, rồi kiểm tra thông tin phiên ở `/me`. Web dùng cổng `3000`. API dùng cổng `4000` và có `GET /api/health`. [Đăng nhập dev](http://localhost:3000/dev-login)
+| User | Role | Try |
+| --- | --- | --- |
+| `usr_organiser_club_a` | Organiser of Club A | `/proposals` |
+| `usr_approver_unit_a` | Approver of Unit A | `/reviews` |
+| `usr_attendee` | Attendee | `/`, then `/my-tickets` |
+| `usr_checker_other_evt` | Checker of the free event | `/scanner` |
+| `usr_admin` | Administrator | `/admin/organisations` |
 
-Đăng nhập dev chỉ bật khi `DEV_LOGIN_ENABLED=true` và `NODE_ENV` khác `production`. Giữ `SESSION_SECRET` riêng cho từng môi trường triển khai.
+The development login works only when `DEV_LOGIN_ENABLED=true` and `NODE_ENV` is not `production`. It is disabled on the live site.
 
-### F01 PA5 · Supabase Auth và phiên UniEvent
-
-1. Trong Entra, giữ ứng dụng Web single tenant VNU-HCMUS. Sao chép Callback URL của provider Azure trên Supabase vào Redirect URI của Entra. Thêm optional claim `xms_edov` cho ID token. Đặt Client ID và **giá trị** Client Secret trong provider Azure trên Supabase. Dùng Azure Tenant URL theo Directory ID của trường. Xem [hướng dẫn Azure](https://supabase.com/docs/guides/auth/social-sign-in/auth-azure).
-2. Trên Supabase E1, đặt Site URL là `https://unievent-t07.vercel.app`. Thêm chính xác `https://unievent-t07.vercel.app/api/auth/callback` vào Redirect URLs. Môi trường local riêng dùng `http://localhost:3000/api/auth/callback`. Tránh wildcard và tắt liên kết danh tính thủ công.
-3. Trên API, đặt `SUPABASE_URL` là URL dự án HTTPS không có dấu / cuối, `SUPABASE_PUBLISHABLE_KEY` và `AZURE_TENANT_ID` là Directory ID dạng UUID chữ thường cho biến cuối. Giữ `SESSION_SECRET` riêng, `WEB_ORIGIN` là origin web và `DEV_LOGIN_ENABLED=false` trên E1. Web chỉ cần `API_ORIGIN` trỏ Render. Không dùng service role, SMTP hoặc khóa Microsoft ở web/API.
-4. Khi được phép, chạy `npx prisma migrate deploy` từ src/api. Trong khi tắt đăng ký công khai, dùng Auth Users tạo trước sáu tài khoản demo email/password đã xác nhận, email ngoài miền trường. Ánh xạ mỗi UUID vào một User riêng trong bảng users bằng supabase_id, email chữ thường khớp, demo_slot duy nhất từ 1 đến 6, ACTIVE và email_verified_at. Không gắn tài khoản thường vào demo. Bàn giao mật khẩu qua kênh riêng.
-5. Cài [hàm SQL](src/api/prisma/f01-before-user-created.sql) và chọn hàm trong [Before User Created](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook). Chỉ mở đăng ký cho lần đầu Microsoft khi hook đã hoạt động. Giữ provider Email cho demo. Hook dựa vào app_metadata do Auth đặt, từ chối mọi nguồn ngoài Azure đúng miền, kể cả tạo thêm demo qua signup. Nếu hook không khả dụng, giữ đăng ký đóng và báo chặn lần đầu Microsoft. Kiểm tra bằng yêu cầu signup mật khẩu trực tiếp trên dự án thử, xác nhận bị từ chối và không có User mới. Kiểm tra RLS và quyền Data API trên các bảng nghiệp vụ trước khi mở Auth.
-6. Mở /login, thử sinh viên thứ hai. POST /api/auth/microsoft yêu cầu scope email, PKCE S256. Callback GET đổi mã ở NestJS và kiểm tra getUser, tenant, miền, danh tính duy nhất và ID. Không tự ghép email. Phiên Supabase chỉ dùng trong request. Demo gọi POST /api/auth/login, mặc định tối đa 5 lần sai trong 900 giây. Mọi POST cần Origin khớp. Tải lại, kiểm tra /api/auth/me và cookie Secure, HttpOnly, SameSite=Lax qua rewrite. Kiểm tra sau logout, 30 phút không hoạt động và 8 giờ tuyệt đối. Không ghi mã callback hoặc thông tin xác thực vào log.
-7. Bộ demo đã triển khai trên E1 qua #161 và kiểm tra lại sau #162 (`5733f46`): sáu tài khoản có quyền theo vùng dữ liệu demo, đặt vé miễn phí/soát vé và reset hai lượt đạt trong phạm vi smoke. Dùng [hướng dẫn tài khoản](docs/guides/demo-accounts.md), [bàn giao/video E1](docs/guides/demo-handoff.md) và [kết quả cùng phần Pending](docs/test/PA5-E1-release-check.md). Chưa coi smoke demo là nghiệm thu SePay thật, camera điện thoại hoặc toàn bộ PA5.3.
-
-### Chạy kiểm tra
-
-Chạy các lệnh sau khi đã khởi động, migrate và seed cơ sở dữ liệu. E2E của API dùng PostgreSQL và dữ liệu từ seed.
+## Build and test
 
 ```bash
+npm run build --workspaces
 npm run lint
 npm run typecheck
 npm test
-npm run test:e2e -w @unievent/api
 npm run test:cases
 ```
 
-### Docker Desktop trên Windows
+`npm test` runs the API unit tests and the web component tests. `test:cases` checks that every functional requirement is covered by a test case.
 
-Nếu Docker dùng WSL 2 và chiếm nhiều tài nguyên, có thể đặt giới hạn phù hợp với máy trong `%UserProfile%\.wslconfig`.
+### API integration and system tests
 
-```ini
-[wsl2]
-memory=4GB
-processors=2
+These suites need a separate database named `unievent_test`. Create it once:
+
+```bash
+docker compose exec db createdb -U unievent unievent_test
 ```
 
-Lưu công việc đang mở trong WSL rồi dùng `wsl --shutdown` từ PowerShell. Mở lại Docker Desktop để áp dụng.
+Point the current terminal at it, then migrate and seed. PowerShell:
+
+```powershell
+$env:DATABASE_URL = "postgresql://unievent:unievent@localhost:5432/unievent_test"
+$env:DIRECT_URL = $env:DATABASE_URL
+```
+
+Bash:
+
+```bash
+export DATABASE_URL=postgresql://unievent:unievent@localhost:5432/unievent_test
+export DIRECT_URL=$DATABASE_URL
+```
+
+```bash
+npm run db:migrate
+npm run db:seed
+npm run test:e2e --workspace @unievent/api
+```
+
+The API integration tests leave data behind, so recreate `unievent_test` before running the Playwright system tests. Also stop `npm run dev`, because the system tests start their own servers on the same ports. In the same terminal:
+
+```bash
+docker compose exec db dropdb -U unievent unievent_test
+docker compose exec db createdb -U unievent unievent_test
+npm run db:migrate
+npx playwright install chromium
+npm run build --workspace @unievent/api
+npm run test:system
+```
+
+The system tests load their own seed data.
+
+Open a new terminal before returning to normal development, so the commands use `unievent_dev` again.
+
+[GitHub Actions](.github/workflows/ci.yml) runs migrations, seed, lint, type checks, builds, unit tests, API integration tests and the test case check on every pull request. The Playwright system tests are run locally.
+
+## Using the live demo
+
+Teaching staff receive the demo accounts privately. Open <https://unievent-t07.vercel.app/login> and use the demo account form. University users can choose Microsoft sign-in instead.
+
+Use a separate browser profile for each role, then follow one event through the system:
+
+1. **Organiser:** create an event proposal and submit it.
+2. **Approver:** open the review queue and approve the proposal.
+3. **Organiser:** add ticket types before their sales start, then publish the event.
+4. **Attendee:** open the event, reserve a ticket, and find its QR code in My Tickets.
+5. **Checker:** open the scanner, choose the event and scan the QR code. A second check-in of the same ticket is rejected.
+6. **Organiser:** open the event dashboard and export the attendee list as CSV.
+
+An Administrator can restore the demo data. This starts a new demo run for everyone, so earlier tickets and links stop working and other users need to reload. Accounts and passwords stay the same.
+
+Paid demo tickets use the SePay sandbox and need the team's payment relay to be running. Free tickets always work.
+
+More detail (Vietnamese): [demo accounts and reset](docs/guides/demo-accounts.md), [demo handoff](docs/guides/demo-handoff.md).
+
+## Deployment
+
+The web app is deployed on Vercel, the API on Render, and the database and authentication on Supabase. Vercel needs `API_ORIGIN` set to the Render origin. On Render, start the API from the repository root so that pending migrations run first:
+
+```bash
+npm run start:prod --workspace @unievent/api
+```
+
+Operator guides (Vietnamese): [sign-in setup](docs/guides/e1-auth-setup.md), [database role and row-level security](docs/guides/pa5-defects-23-24.md).
+
+## Team
+
+| Member | GitHub | Main role | Features |
+| --- | --- | --- | --- |
+| Lê Nguyễn Quốc Học | `KoKoNutKing` | Team lead, developer | F01, F08, shared setup |
+| Thái Quang Huy | `ThaiQuangHuy2906` | Business analyst, developer | F02, F03 |
+| Trần Vũ Anh Kiệt | `kite2207` | Architect, developer | F04, F05, F07 scanner |
+| Nguyễn Văn Minh | `AIVIETNAM-AIO-Heart208` | Tester, developer | F06, F07 device testing |
 
 ## Ways of working
 
-- Every change to `main` goes through a pull request with at least one review.
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`).
-- Tasks are GitHub issues on the GitHub Project [**Team Management**](https://github.com/orgs/UniEvent-T07/projects/1); new and newly assigned tasks are posted automatically to the Discord channel `#task-updates` (see [`docs/devops/task-notifications.md`](docs/devops/task-notifications.md)).
-- Team guides (Vietnamese): [Discord](docs/guides/discord.md) · [GitHub Project](docs/guides/github-project.md).
-- Diễn tập PA5: [6 tài khoản demo và cách khôi phục](docs/guides/demo-accounts.md) · [Bàn giao video và trạng thái E1](docs/guides/demo-handoff.md).
-- Team communication: Discord server **UniEvent - T07**.
-- Weekly status reports: every Sunday 22:00 (GMT+7) in `/docs/management/weekly/`.
+- Every change to `main` goes through a pull request with a review and passing CI.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
+- Tasks are GitHub issues on the [Team Management](https://github.com/orgs/UniEvent-T07/projects/1) board. New and newly assigned tasks are posted to Discord ([details](docs/devops/task-notifications.md)).
+- Team guides (Vietnamese): [Discord](docs/guides/discord.md), [GitHub Project](docs/guides/github-project.md).
+- Weekly status reports are in [docs/management/weekly](docs/management/weekly/README.md).
