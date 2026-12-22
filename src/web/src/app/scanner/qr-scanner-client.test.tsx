@@ -412,6 +412,27 @@ describe("QrScannerClient (SC-F07-01)", () => {
     expect(screen.queryByTestId("scan-result-banner")).toBeNull();
   });
 
+  it.each(["NotFoundError", "NotReadableError"])("TC-F07-11: unavailable camera %s shows text recovery and sends no scan", async errorName => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({
+      serverNow: "2026-12-15T09:50:00.000Z", events: [sampleEvent],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const cameraError = new Error("Camera unavailable");
+    cameraError.name = errorName;
+    const getUserMedia = vi.fn().mockRejectedValue(cameraError);
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    render(<QrScannerClient />);
+    await screen.findByText(/Published Paid Event/);
+    fireEvent.click(screen.getByRole("button", { name: "Mở camera" }));
+    const errorBox = await screen.findByTestId("camera-error");
+    expect(errorBox.textContent?.trim().length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("scan-result-banner")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Mở camera" }));
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("TC-F07-12, TC-F07-13 & TC-F07-14: logs network error in full unclipped evidenceLog, reconciles read-only, and exports >15 runs via JSON download", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       Response.json({

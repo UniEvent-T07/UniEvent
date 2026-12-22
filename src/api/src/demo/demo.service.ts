@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -94,7 +95,7 @@ export class DemoService {
         },
       });
       if (!local || local.status !== 'ACTIVE' || !local.emailVerifiedAt)
-        throw new ForbiddenException();
+        throw new UnauthorizedException();
       user.roles = local.roleAssignments;
       user.demoRun = run.id;
       if (resourceRequest) {

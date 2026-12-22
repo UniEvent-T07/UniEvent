@@ -254,6 +254,34 @@ describe('F01 account lifecycle', () => {
     await login().expect(204);
   });
 
+  it('TC-F01-06: generic failures create no session for wrong password and unknown account; throttle expires at 900s', async () => {
+    const user = await demo();
+    const knownEmail = email;
+    const bodies: unknown[] = [];
+    for (const candidate of [knownEmail, randomUUID() + '@demo.example']) {
+      email = candidate;
+      for (let i = 0; i < 5; i++) {
+        const result = await login('wrong-password').expect(401);
+        expect(result.headers['set-cookie']).toBeUndefined();
+        bodies.push(result.body);
+      }
+      const limited = await login().expect(429);
+      expect(limited.headers['set-cookie']).toBeUndefined();
+      at(899_999);
+      await login().expect(429);
+      at(900_000);
+      // Unknown accounts still fail after the throttle window; known accounts sign in.
+      await login().expect(candidate === knownEmail ? 204 : 401);
+      await db.loginAttempt.deleteMany({
+        where: { key: createHash('sha256').update(email).digest('hex') },
+      });
+      at(0);
+    }
+    email = knownEmail;
+    expect(bodies.every(body => JSON.stringify(body) === JSON.stringify(bodies[0]))).toBe(true);
+    expect(await db.session.count({ where: { userId: user.id } })).toBe(1);
+  });
+
   it('rejects a lock between password verification and session creation', async () => {
     const user = await demo();
     const sessions = app.get(SessionService);

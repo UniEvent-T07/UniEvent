@@ -679,6 +679,27 @@ describe('F04 Ticket Type Configuration (e2e — TC-F04-01 to TC-F04-09)', () =>
     }
   });
 
+  it('TC-F04-05: editing pre-lock ticket price preserves all stored Reservation price snapshots', async () => {
+    const type = await prisma.ticketType.findUniqueOrThrow({ where: { id: 'tt_locked' } });
+    const before = await prisma.reservation.findMany({
+      where: { ticketTypeId: type.id }, select: { id: true, priceVnd: true }, orderBy: { id: 'asc' },
+    });
+    expect(before.length).toBeGreaterThan(0);
+    clock.fixedNow = new Date(type.salesStart.getTime() - 1);
+    const cookie = await signIn('usr_organiser_club_a');
+    try {
+      await client().patch(`/api/organiser/events/${type.eventId}/ticket-types/${type.id}`)
+        .set('Cookie', cookie).set('Origin', WEB_ORIGIN)
+        .send({ priceVnd: type.priceVnd + 1000 }).expect(200);
+      expect((await prisma.ticketType.findUniqueOrThrow({ where: { id: type.id } })).priceVnd).toBe(type.priceVnd + 1000);
+      expect(await prisma.reservation.findMany({
+        where: { ticketTypeId: type.id }, select: { id: true, priceVnd: true }, orderBy: { id: 'asc' },
+      })).toEqual(before);
+    } finally {
+      await prisma.ticketType.update({ where: { id: type.id }, data: { priceVnd: type.priceVnd } });
+    }
+  });
+
   it('DB constraints: PostgreSQL rejects negative price, zero quantity, zero limit and reversed sales window', async () => {
     const event = await createIsolatedEvent({ capacity: 10 });
     const start = new Date(Date.now() + 24 * 3_600_000);
