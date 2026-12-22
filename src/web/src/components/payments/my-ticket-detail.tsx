@@ -1,8 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ApiError, formatDateTimeGmt7, formatVnd } from "../../lib/events-api";
+import { useEffect, useRef, useState } from "react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
+import {
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Mail,
+  MapPin,
+  Ticket,
+} from "lucide-react";
+import {
+  AlertBanner,
+  CopyFieldRow,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  formatTicketTypePriceLabel,
+} from "../ui";
+import { ApiError, formatDateTimeGmt7 } from "../../lib/events-api";
 import {
   ATTENDANCE_LABELS,
   fetchMyTicketDetail,
@@ -19,6 +37,15 @@ type State =
   | { status: "ready"; ticket: MyTicketDetail };
 
 export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
+  return <OwnedMyTicketDetail key={ticketId} ticketId={ticketId} />;
+}
+
+function OwnedMyTicketDetail({ ticketId }: { ticketId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
 
@@ -28,12 +55,14 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
     async function run() {
       try {
         const ticket = await fetchMyTicketDetail(ticketId, controller.signal);
+        if (controller.signal.aborted) return;
         setState({ status: "ready", ticket });
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -62,11 +91,7 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
   }
 
   return (
-    <section className="stack" data-screen="SC-F06-01">
-      <Link className="back-link" href="/my-tickets">
-        ← Vé của tôi
-      </Link>
-
+    <section className="ue-event-detail-shell" data-screen="SC-F06-01">
       {state.status === "loading" && (
         <div className="panel">
           <p role="status">Đang tải thông tin vé…</p>
@@ -74,10 +99,11 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
       )}
 
       {state.status === "unauthenticated" && (
-        <div className="panel stack">
-          <p className="feedback error" role="alert">
+        <div className="stack">
+          <PageHeader backHref="/my-tickets" backLabel="Vé của tôi" title="Chi tiết vé" />
+          <AlertBanner kind="error">
             Bạn cần đăng nhập để xem chi tiết vé.
-          </p>
+          </AlertBanner>
           <div>
             <Link
               className="button"
@@ -90,100 +116,163 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
       )}
 
       {state.status === "forbidden" && (
-        <div className="panel stack">
-          <p className="feedback error" role="alert">
-            Bạn không có quyền xem vé này. Chỉ chủ sở hữu vé mới có thể truy cập.
-          </p>
-          <Link href="/my-tickets">Quay lại Vé của tôi</Link>
+        <div className="stack">
+          <PageHeader backHref="/my-tickets" backLabel="Vé của tôi" title="Chi tiết vé" />
+          <AlertBanner kind="error">
+            Bạn không có quyền xem vé này. Chỉ chủ sở hữu vé mới có thể truy
+            cập.
+          </AlertBanner>
+          <div>
+            <Link className="button secondary" href="/my-tickets">
+              Quay lại Vé của tôi
+            </Link>
+          </div>
         </div>
       )}
 
       {state.status === "not_found" && (
-        <div className="panel stack">
-          <p className="feedback error" role="alert">
-            Không tìm thấy vé đã phát hoặc đơn chưa hoàn tất phát vé.
-          </p>
-          <Link href="/my-tickets">Quay lại Vé của tôi</Link>
+        <div className="stack">
+          <PageHeader backHref="/my-tickets" backLabel="Vé của tôi" title="Chi tiết vé" />
+          <EmptyState
+            title="Không tìm thấy vé đã phát"
+            description="Không tìm thấy vé đã phát hoặc đơn chưa hoàn tất phát vé."
+            action={
+              <Link className="button" href="/my-tickets">
+                Quay lại Vé của tôi
+              </Link>
+            }
+          />
         </div>
       )}
 
       {state.status === "error" && (
-        <div className="panel stack">
-          <p className="feedback error" role="alert">
-            {state.message}
-          </p>
-          <div>
-            <button type="button" onClick={handleRetry}>
-              Thử lại
-            </button>
-          </div>
+        <div className="stack">
+          <PageHeader backHref="/my-tickets" backLabel="Vé của tôi" title="Chi tiết vé" />
+          <ErrorState
+            title="Không thể tải chi tiết vé"
+            message={state.message}
+            onRetry={handleRetry}
+          />
         </div>
       )}
 
       {state.status === "ready" && (
-        <div className="stack">
-          <div className="list-heading">
-            <div>
-              <p className="scope-label">Vé đã phát</p>
-              <h1>{state.ticket.event.title}</h1>
-            </div>
-            <span className="badge success">Đã phát vé</span>
-          </div>
+        <>
+          <PageHeader
+            backHref="/my-tickets"
+            backLabel="Vé của tôi"
+            eyebrow="Vé đã phát"
+            title={state.ticket.event.title}
+            actions={
+              <span className="ue-status-badge ue-status-published">
+                <CheckCircle2 size={14} aria-hidden="true" />
+                Đã phát vé
+              </span>
+            }
+          />
 
           {state.ticket.event.clubStatus !== "ACTIVE" && (
-            <div className="feedback info" role="status">
-              Tổ chức {state.ticket.event.clubName} hiện không còn hoạt động, nhưng vé đã phát của bạn vẫn được giữ nguyên để tra cứu.
-            </div>
+            <AlertBanner kind="info">
+              Tổ chức {state.ticket.event.clubName} hiện không còn hoạt động,
+              nhưng vé đã phát của bạn vẫn được giữ nguyên để tra cứu.
+            </AlertBanner>
           )}
 
-          <div className="panel payment-qr">
-            <TicketQr
-              value={state.ticket.qrToken}
-              alt={`Mã QR vé ${state.ticket.id} cho sự kiện ${state.ticket.event.title}`}
-            />
-            <div className="stack">
-              <dl className="facts">
-                <div>
-                  <dt>Mã vé</dt>
-                  <dd>
-                    <code>{state.ticket.id}</code>
+          <article className="ue-pass-detail-card">
+            <div className="ue-pass-qr-col">
+              <div className="ue-qr-frame">
+                <TicketQr
+                  value={state.ticket.qrToken}
+                  alt={`Mã QR vé ${state.ticket.id} cho sự kiện ${state.ticket.event.title}`}
+                />
+              </div>
+              <div style={{ width: "100%" }}>
+                <CopyFieldRow
+                  label="Mã vé"
+                  value={state.ticket.id}
+                  copyText={state.ticket.id}
+                  mono
+                  ariaLabel="Sao chép mã vé"
+                />
+              </div>
+              <p className="muted-meta">
+                Xuất trình mã QR này cho người soát vé tại cổng. Mã QR chỉ chứa
+                thông tin vé đã ký số, không chứa dữ liệu cá nhân.
+              </p>
+            </div>
+
+            <div className="ue-pass-info-col">
+              <h2>Thông tin vé điện tử</h2>
+              <dl className="ue-info-list">
+                <div className="ue-info-item">
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Ticket size={18} />
+                    </span>
+                    <span>Loại vé &amp; Giá vé đã chốt</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {formatTicketTypePriceLabel(
+                      state.ticket.ticketType.name,
+                      state.ticket.priceVnd,
+                    )}
                   </dd>
                 </div>
-                <div>
-                  <dt>Loại vé</dt>
-                  <dd>{state.ticket.ticketType.name}</dd>
-                </div>
-                <div>
-                  <dt>Giá vé đã chốt</dt>
-                  <dd>{formatVnd(state.ticket.priceVnd)}</dd>
-                </div>
-                <div>
-                  <dt>Thời gian sự kiện (GMT+7)</dt>
-                  <dd>
+                <div className="ue-info-item">
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Calendar size={18} />
+                    </span>
+                    <span>Thời gian sự kiện (GMT+7)</span>
+                  </dt>
+                  <dd className="ue-info-value">
                     {formatDateTimeGmt7(state.ticket.event.eventStart)} –{" "}
                     {formatDateTimeGmt7(state.ticket.event.eventEnd)}
                   </dd>
                 </div>
-                <div>
-                  <dt>Địa điểm</dt>
-                  <dd>{state.ticket.event.location}</dd>
+                <div className="ue-info-item">
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <MapPin size={18} />
+                    </span>
+                    <span>Địa điểm</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {state.ticket.event.location}
+                  </dd>
                 </div>
-                <div>
-                  <dt>CLB tổ chức</dt>
-                  <dd>{state.ticket.event.clubName}</dd>
+                <div className="ue-info-item">
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Building2 size={18} />
+                    </span>
+                    <span>CLB tổ chức</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {state.ticket.event.clubName}
+                  </dd>
                 </div>
-                <div>
-                  <dt>Thời điểm phát hành (GMT+7)</dt>
-                  <dd>{formatDateTimeGmt7(state.ticket.issuedAt)}</dd>
-                </div>
-                <div>
-                  <dt>Trạng thái tham dự</dt>
-                  <dd>{ATTENDANCE_LABELS[state.ticket.attendanceState]}</dd>
+                <div className="ue-info-item">
+                  <dt className="ue-info-term">
+                    <span className="ue-info-icon" aria-hidden="true">
+                      <Clock size={18} />
+                    </span>
+                    <span>Phát hành &amp; Tham dự (GMT+7)</span>
+                  </dt>
+                  <dd className="ue-info-value">
+                    {formatDateTimeGmt7(state.ticket.issuedAt)} ·{" "}
+                    {ATTENDANCE_LABELS[state.ticket.attendanceState]}
+                  </dd>
                 </div>
                 {state.ticket.latestEmailDispatch && (
-                  <div>
-                    <dt>Trạng thái gửi email</dt>
-                    <dd>
+                  <div className="ue-info-item">
+                    <dt className="ue-info-term">
+                      <span className="ue-info-icon" aria-hidden="true">
+                        <Mail size={18} />
+                      </span>
+                      <span>Trạng thái gửi email</span>
+                    </dt>
+                    <dd className="ue-info-value">
                       {state.ticket.latestEmailDispatch.status === "ACCEPTED"
                         ? "Đã khởi tạo gửi email"
                         : "Gửi email thất bại (vé vẫn hợp lệ trong Vé của tôi)"}
@@ -191,12 +280,9 @@ export default function MyTicketDetailView({ ticketId }: { ticketId: string }) {
                   </div>
                 )}
               </dl>
-              <p>
-                Xuất trình mã QR này cho người soát vé tại cổng. Mã QR chỉ chứa thông tin vé đã ký số, không chứa dữ liệu cá nhân.
-              </p>
             </div>
-          </div>
-        </div>
+          </article>
+        </>
       )}
     </section>
   );

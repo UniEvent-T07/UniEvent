@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Mail, Receipt, RefreshCw } from "lucide-react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   ApiError,
   formatDateTimeGmt7,
@@ -111,6 +113,26 @@ export default function PaymentExceptionDetailView({
 }: {
   exceptionId: string;
 }) {
+  return (
+    <OwnedPaymentExceptionDetail
+      key={exceptionId}
+      exceptionId={exceptionId}
+    />
+  );
+}
+
+function OwnedPaymentExceptionDetail({
+  exceptionId,
+}: {
+  exceptionId: string;
+}) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -158,6 +180,7 @@ export default function PaymentExceptionDetailView({
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -186,7 +209,7 @@ export default function PaymentExceptionDetailView({
   }
 
   async function executeConfirmAction() {
-    if (!confirmAction || busy) return;
+    if (!confirmAction || busy || !canMutate) return;
     setBusy(true);
     setFeedback(null);
     try {
@@ -211,6 +234,12 @@ export default function PaymentExceptionDetailView({
       setReloadCount((n) => n + 1);
     } catch (error) {
       setConfirmAction(null);
+      if (error instanceof ApiError && error.status === 401) {
+        setShowRefundForm(false);
+        setState({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
+        return;
+      }
       setFeedback({
         kind: "error",
         message:
@@ -225,7 +254,7 @@ export default function PaymentExceptionDetailView({
 
   async function handleRefundSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !canMutate) return;
     setBusy(true);
     setFeedback(null);
     setFieldErrors({});
@@ -268,6 +297,12 @@ export default function PaymentExceptionDetailView({
       setReloadCount((n) => n + 1);
     } catch (error) {
       if (error instanceof ApiError) {
+        if (error.status === 401) {
+          setShowRefundForm(false);
+          setState({ status: "unauthenticated" });
+          reportUnauthorizedRef.current?.();
+          return;
+        }
         setFieldErrors(error.fieldErrors);
         setFeedback({ kind: "error", message: error.message });
         // Reload if policy review evidence was stored on 409
@@ -286,19 +321,20 @@ export default function PaymentExceptionDetailView({
   }
 
   return (
-    <section className="stack" data-screen="SC-F06-02">
-      <Link className="back-link" href="/payment-exceptions">
-        ← Danh sách ngoại lệ thanh toán
+    <section className="ue-workspace-section" data-screen="SC-F06-02">
+      <Link className="ue-breadcrumb-back" href="/payment-exceptions">
+        <ArrowLeft size={16} aria-hidden="true" />
+        <span>Danh sách ngoại lệ thanh toán</span>
       </Link>
 
       {state.status === "loading" && (
-        <div className="panel">
+        <div className="ue-form-section">
           <p role="status">Đang tải chi tiết ngoại lệ thanh toán…</p>
         </div>
       )}
 
       {state.status === "unauthenticated" && (
-        <div className="panel stack">
+        <div className="ue-form-section">
           <p className="feedback error" role="alert">
             Bạn cần đăng nhập bằng tài khoản Quản trị viên để xem hồ sơ này.
           </p>
@@ -314,25 +350,34 @@ export default function PaymentExceptionDetailView({
       )}
 
       {state.status === "forbidden" && (
-        <div className="panel stack">
+        <div className="ue-form-section">
           <p className="feedback error" role="alert">
-            Chỉ tài khoản Quản trị viên đang hoạt động mới có quyền truy cập hồ sơ ngoại lệ.
+            Chỉ tài khoản Quản trị viên đang hoạt động mới có quyền truy cập hồ
+            sơ ngoại lệ.
           </p>
-          <Link href="/me">Xem quyền hiện tại</Link>
+          <div>
+            <Link className="button secondary" href="/me">
+              Xem quyền hiện tại
+            </Link>
+          </div>
         </div>
       )}
 
       {state.status === "not_found" && (
-        <div className="panel stack">
+        <div className="ue-form-section">
           <p className="feedback error" role="alert">
             Không tìm thấy hồ sơ ngoại lệ thanh toán.
           </p>
-          <Link href="/payment-exceptions">Quay lại danh sách</Link>
+          <div>
+            <Link className="button secondary" href="/payment-exceptions">
+              Quay lại danh sách
+            </Link>
+          </div>
         </div>
       )}
 
       {state.status === "error" && (
-        <div className="panel stack">
+        <div className="ue-form-section">
           <p className="feedback error" role="alert">
             {state.message}
           </p>
@@ -345,22 +390,26 @@ export default function PaymentExceptionDetailView({
       )}
 
       {state.status === "ready" && (
-        <div className="stack">
-          <div className="list-heading">
-            <div>
-              <p className="scope-label">Quản trị viên · Đối soát thanh toán</p>
-              <h1 ref={headingRef} tabIndex={-1}>
-                {EXCEPTION_KIND_LABELS[state.detail.kind]}
-              </h1>
+        <div className="ue-workspace-section">
+          <header className="ue-page-header">
+            <div className="ue-page-header-row">
+              <div className="ue-page-header-copy">
+                <p className="ue-eyebrow">Quản trị viên · Đối soát thanh toán</p>
+                <h1 ref={headingRef} tabIndex={-1} className="ue-page-title">
+                  {EXCEPTION_KIND_LABELS[state.detail.kind]}
+                </h1>
+              </div>
+              <div className="ue-page-actions">
+                <span
+                  className={`badge ${
+                    state.detail.status === "RESOLVED" ? "success" : "waiting"
+                  }`}
+                >
+                  {EXCEPTION_STATUS_LABELS[state.detail.status]}
+                </span>
+              </div>
             </div>
-            <span
-              className={`badge ${
-                state.detail.status === "RESOLVED" ? "success" : "waiting"
-              }`}
-            >
-              {EXCEPTION_STATUS_LABELS[state.detail.status]}
-            </span>
-          </div>
+          </header>
 
           {feedback && (
             <div
@@ -371,8 +420,11 @@ export default function PaymentExceptionDetailView({
             </div>
           )}
 
-          <section className="panel stack">
-            <h2>Thông tin hồ sơ và bằng chứng</h2>
+          <section className="ue-form-section">
+            <div className="ue-form-section-head">
+              <h2>Thông tin hồ sơ và bằng chứng</h2>
+              <p>Đối chiếu mã biên nhận, đơn đặt vé liên kết và bằng chứng đối soát.</p>
+            </div>
             <dl className="facts settlement">
               <div>
                 <dt>Mã hồ sơ</dt>
@@ -400,7 +452,12 @@ export default function PaymentExceptionDetailView({
                   {state.detail.reservation ? (
                     <>
                       <code>{state.detail.reservation.id}</code> ·{" "}
-                      {RESERVATION_STATUS_LABELS[state.detail.reservation.status]} ·{" "}
+                      {
+                        RESERVATION_STATUS_LABELS[
+                          state.detail.reservation.status
+                        ]
+                      }{" "}
+                      ·{" "}
                       {state.detail.reservation.allocationRetained
                         ? "Đang giữ suất"
                         : "Không còn giữ suất"}
@@ -440,7 +497,7 @@ export default function PaymentExceptionDetailView({
                   <>
                     {diag.failedChecks.length > 0 && (
                       <div>
-                        <dt>Các điều kiện BR-17 không khớp</dt>
+                        <dt>Điều kiện đối soát không khớp</dt>
                         <dd>
                           <code>{diag.failedChecks.join(", ")}</code>
                         </dd>
@@ -448,17 +505,36 @@ export default function PaymentExceptionDetailView({
                     )}
                     {diag.br20 && (
                       <div>
-                        <dt>Bằng chứng mốc thời gian BR-20</dt>
+                        <dt>Bằng chứng mốc thời gian thanh toán</dt>
                         <dd>
-                          Kết luận: <code>{String(diag.br20.verdict ?? "—")}</code>
+                          Kết luận:{" "}
+                          <code>{String(diag.br20.verdict ?? "—")}</code>
                           {diag.br20.originalExpiresAt && (
-                            <> · Hạn gốc: {formatDateTimeGmt7(String(diag.br20.originalExpiresAt))}</>
+                            <>
+                              {" "}
+                              · Hạn gốc:{" "}
+                              {formatDateTimeGmt7(
+                                String(diag.br20.originalExpiresAt),
+                              )}
+                            </>
                           )}
                           {diag.br20.commitLowerBoundAt && (
-                            <> · Cận dưới: {formatDateTimeGmt7(String(diag.br20.commitLowerBoundAt))}</>
+                            <>
+                              {" "}
+                              · Cận dưới:{" "}
+                              {formatDateTimeGmt7(
+                                String(diag.br20.commitLowerBoundAt),
+                              )}
+                            </>
                           )}
                           {diag.br20.commitUpperBoundAt && (
-                            <> · Cận trên: {formatDateTimeGmt7(String(diag.br20.commitUpperBoundAt))}</>
+                            <>
+                              {" "}
+                              · Cận trên:{" "}
+                              {formatDateTimeGmt7(
+                                String(diag.br20.commitUpperBoundAt),
+                              )}
+                            </>
                           )}
                         </dd>
                       </div>
@@ -473,10 +549,14 @@ export default function PaymentExceptionDetailView({
                 <button
                   ref={retryButtonRef}
                   type="button"
-                  disabled={busy}
-                  onClick={() => setConfirmAction("retry-issuance")}
+                  disabled={busy || !canMutate}
+                  onClick={() => {
+                    if (!canMutate) return;
+                    setConfirmAction("retry-issuance");
+                  }}
                 >
-                  Thử phát lại vé
+                  <RefreshCw size={15} aria-hidden="true" />
+                  <span>Thử phát lại vé</span>
                 </button>
               )}
               {state.detail.canResendEmail && (
@@ -484,26 +564,34 @@ export default function PaymentExceptionDetailView({
                   ref={resendButtonRef}
                   type="button"
                   className="secondary"
-                  disabled={busy}
-                  onClick={() => setConfirmAction("resend-email")}
+                  disabled={busy || !canMutate}
+                  onClick={() => {
+                    if (!canMutate) return;
+                    setConfirmAction("resend-email");
+                  }}
                 >
-                  Gửi lại email vé
+                  <Mail size={15} aria-hidden="true" />
+                  <span>Gửi lại email vé</span>
                 </button>
               )}
               {state.detail.canRecordExternalRefund && (
                 <button
                   type="button"
                   className="secondary"
-                  disabled={busy}
+                  disabled={busy || !canMutate}
                   onClick={() => {
+                    if (!canMutate) return;
                     setRefundMode("refund");
                     setShowRefundForm((open) => !open);
                     setFeedback(null);
                   }}
                 >
-                  {showRefundForm && refundMode === "refund"
-                    ? "Đóng biểu mẫu hoàn tiền"
-                    : "Ghi nhận hoàn tiền ngoài hệ thống"}
+                  <Receipt size={15} aria-hidden="true" />
+                  <span>
+                    {showRefundForm && refundMode === "refund"
+                      ? "Đóng biểu mẫu hoàn tiền"
+                      : "Ghi nhận hoàn tiền ngoài hệ thống"}
+                  </span>
                 </button>
               )}
               {!state.detail.canRecordExternalRefund &&
@@ -512,16 +600,20 @@ export default function PaymentExceptionDetailView({
                   <button
                     type="button"
                     className="secondary"
-                    disabled={busy}
+                    disabled={busy || !canMutate}
                     onClick={() => {
+                      if (!canMutate) return;
                       setRefundMode("policy-review");
                       setShowRefundForm((open) => !open);
                       setFeedback(null);
                     }}
                   >
-                    {showRefundForm && refundMode === "policy-review"
-                      ? "Đóng biểu mẫu chờ chính sách"
-                      : "Lưu chứng từ hoàn ngoài chờ chính sách"}
+                    <Receipt size={15} aria-hidden="true" />
+                    <span>
+                      {showRefundForm && refundMode === "policy-review"
+                        ? "Đóng biểu mẫu chờ chính sách"
+                        : "Lưu chứng từ hoàn ngoài chờ chính sách"}
+                    </span>
                   </button>
                 )}
             </div>
@@ -532,127 +624,133 @@ export default function PaymentExceptionDetailView({
               (refundMode === "policy-review" &&
                 state.detail.hasIssuedTicket &&
                 state.detail.ticketId)) && (
-            <form className="panel stack" onSubmit={handleRefundSubmit}>
-              <h2>
-                {refundMode === "policy-review"
-                  ? "Lưu chứng từ hoàn tiền ngoài chờ chính sách (BR-19 / AC-F06-07.5)"
-                  : "Ghi nhận khoản hoàn đã thực hiện bên ngoài (BR-19)"}
-              </h2>
-              <p className="feedback info" role="status">
-                {refundMode === "policy-review"
-                  ? "Vé đã được phát hành. Chứng từ hoàn tiền ngoài sẽ được lưu ở trạng thái PENDING để xem xét chính sách, không tự hủy vé hay thay đổi quyền tham dự."
-                  : "UniEvent không tự thực hiện lệnh chuyển tiền. Chỉ ghi nhận khoản hoàn toàn phần đã thực hiện bên ngoài ngân hàng, có đủ chứng từ và bằng chứng đã báo người trả."}
-              </p>
-              <div className="form-grid">
-                <label className="stack">
-                  <span>Số tiền đã hoàn (VND)</span>
+              <form className="ue-form-section" onSubmit={handleRefundSubmit}>
+                <div className="ue-form-section-head">
+                  <h2>
+                    {refundMode === "policy-review"
+                      ? "Lưu chứng từ hoàn tiền ngoài chờ xem xét chính sách"
+                      : "Ghi nhận khoản hoàn đã thực hiện bên ngoài"}
+                  </h2>
+                </div>
+                <p className="feedback info" role="status">
+                  {refundMode === "policy-review"
+                    ? "Vé đã được phát hành. Chứng từ hoàn tiền ngoài sẽ được lưu ở trạng thái PENDING để xem xét chính sách, không tự hủy vé hay thay đổi quyền tham dự."
+                    : "UniEvent không tự thực hiện lệnh chuyển tiền. Chỉ ghi nhận khoản hoàn toàn phần đã thực hiện bên ngoài ngân hàng, có đủ chứng từ và bằng chứng đã báo người trả."}
+                </p>
+                <div className="form-grid">
+                  <label className="stack compact">
+                    <span>Số tiền đã hoàn (VND)</span>
+                    <input
+                      name="amountVnd"
+                      type="number"
+                      min={1}
+                      value={amountVnd}
+                      onChange={(e) => setAmountVnd(e.target.value)}
+                      required
+                    />
+                    {fieldErrors.amountVnd && (
+                      <small className="field-error" role="alert">
+                        {fieldErrors.amountVnd}
+                      </small>
+                    )}
+                  </label>
+                  <label className="stack compact">
+                    <span>Mã chuyển khoản hoàn tiền duy nhất</span>
+                    <input
+                      name="transferReference"
+                      value={transferReference}
+                      onChange={(e) => setTransferReference(e.target.value)}
+                      required
+                    />
+                    {fieldErrors.transferReference && (
+                      <small className="field-error" role="alert">
+                        {fieldErrors.transferReference}
+                      </small>
+                    )}
+                  </label>
+                  <label className="stack compact">
+                    <span>Thời điểm hoàn tiền (GMT+7)</span>
+                    <input
+                      name="refundedAt"
+                      type="datetime-local"
+                      step={1}
+                      value={refundedAtLocal}
+                      onChange={(e) => setRefundedAtLocal(e.target.value)}
+                      required
+                    />
+                    {fieldErrors.refundedAt && (
+                      <small className="field-error" role="alert">
+                        {fieldErrors.refundedAt}
+                      </small>
+                    )}
+                  </label>
+                  <label className="stack compact">
+                    <span>Chứng từ chuyển khoản</span>
+                    <input
+                      name="transferEvidence"
+                      value={transferEvidence}
+                      onChange={(e) => setTransferEvidence(e.target.value)}
+                      required
+                    />
+                    {fieldErrors.transferEvidence && (
+                      <small className="field-error" role="alert">
+                        {fieldErrors.transferEvidence}
+                      </small>
+                    )}
+                  </label>
+                </div>
+                <label className="stack compact">
+                  <span>Bằng chứng đã báo người thanh toán</span>
                   <input
-                    name="amountVnd"
-                    type="number"
-                    min={1}
-                    value={amountVnd}
-                    onChange={(e) => setAmountVnd(e.target.value)}
+                    name="payerNotificationEvidence"
+                    value={payerNotificationEvidence}
+                    onChange={(e) =>
+                      setPayerNotificationEvidence(e.target.value)
+                    }
                     required
                   />
-                  {fieldErrors.amountVnd && (
+                  {fieldErrors.payerNotificationEvidence && (
                     <small className="field-error" role="alert">
-                      {fieldErrors.amountVnd}
+                      {fieldErrors.payerNotificationEvidence}
                     </small>
                   )}
                 </label>
-                <label className="stack">
-                  <span>Mã chuyển khoản hoàn tiền duy nhất</span>
-                  <input
-                    name="transferReference"
-                    value={transferReference}
-                    onChange={(e) => setTransferReference(e.target.value)}
+                <label className="stack compact">
+                  <span>Lý do hoàn tiền</span>
+                  <textarea
+                    name="reason"
+                    rows={2}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
                     required
                   />
-                  {fieldErrors.transferReference && (
+                  {fieldErrors.reason && (
                     <small className="field-error" role="alert">
-                      {fieldErrors.transferReference}
+                      {fieldErrors.reason}
                     </small>
                   )}
                 </label>
-                <label className="stack">
-                  <span>Thời điểm hoàn tiền (GMT+7)</span>
-                  <input
-                    name="refundedAt"
-                    type="datetime-local"
-                    step={1}
-                    value={refundedAtLocal}
-                    onChange={(e) => setRefundedAtLocal(e.target.value)}
-                    required
-                  />
-                  {fieldErrors.refundedAt && (
-                    <small className="field-error" role="alert">
-                      {fieldErrors.refundedAt}
-                    </small>
-                  )}
-                </label>
-                <label className="stack">
-                  <span>Chứng từ chuyển khoản</span>
-                  <input
-                    name="transferEvidence"
-                    value={transferEvidence}
-                    onChange={(e) => setTransferEvidence(e.target.value)}
-                    required
-                  />
-                  {fieldErrors.transferEvidence && (
-                    <small className="field-error" role="alert">
-                      {fieldErrors.transferEvidence}
-                    </small>
-                  )}
-                </label>
-              </div>
-              <label className="stack">
-                <span>Bằng chứng đã báo người thanh toán</span>
-                <input
-                  name="payerNotificationEvidence"
-                  value={payerNotificationEvidence}
-                  onChange={(e) => setPayerNotificationEvidence(e.target.value)}
-                  required
-                />
-                {fieldErrors.payerNotificationEvidence && (
-                  <small className="field-error" role="alert">
-                    {fieldErrors.payerNotificationEvidence}
-                  </small>
-                )}
-              </label>
-              <label className="stack">
-                <span>Lý do hoàn tiền</span>
-                <textarea
-                  name="reason"
-                  rows={2}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  required
-                />
-                {fieldErrors.reason && (
-                  <small className="field-error" role="alert">
-                    {fieldErrors.reason}
-                  </small>
-                )}
-              </label>
-              <div className="actions">
-                <button type="submit" disabled={busy}>
-                  {busy ? "Đang lưu hồ sơ hoàn…" : "Lưu hồ sơ hoàn tiền"}
-                </button>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => setShowRefundForm(false)}
-                >
-                  Hủy
-                </button>
-              </div>
-            </form>
-          )}
+                <div className="actions">
+                  <button type="submit" disabled={busy || !canMutate}>
+                    {busy ? "Đang lưu hồ sơ hoàn…" : "Lưu hồ sơ hoàn tiền"}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => setShowRefundForm(false)}
+                  >
+                    Hủy
+                  </button>
+                </div>
+              </form>
+            )}
 
           {state.detail.externalRefund && (
-            <section className="panel stack">
-              <h2>Hồ sơ hoàn tiền ngoài hệ thống đã ghi nhận</h2>
+            <section className="ue-form-section">
+              <div className="ue-form-section-head">
+                <h2>Hồ sơ hoàn tiền ngoài hệ thống đã ghi nhận</h2>
+              </div>
               <dl className="facts">
                 <div>
                   <dt>Mã chuyển khoản</dt>
@@ -666,7 +764,9 @@ export default function PaymentExceptionDetailView({
                 </div>
                 <div>
                   <dt>Thời điểm hoàn (GMT+7)</dt>
-                  <dd>{formatDateTimeGmt7(state.detail.externalRefund.refundedAt)}</dd>
+                  <dd>
+                    {formatDateTimeGmt7(state.detail.externalRefund.refundedAt)}
+                  </dd>
                 </div>
                 <div>
                   <dt>Chứng từ</dt>
@@ -674,7 +774,9 @@ export default function PaymentExceptionDetailView({
                 </div>
                 <div>
                   <dt>Bằng chứng báo người trả</dt>
-                  <dd>{state.detail.externalRefund.payerNotificationEvidence}</dd>
+                  <dd>
+                    {state.detail.externalRefund.payerNotificationEvidence}
+                  </dd>
                 </div>
                 <div>
                   <dt>Lý do</dt>
@@ -684,34 +786,47 @@ export default function PaymentExceptionDetailView({
             </section>
           )}
 
-          {state.detail.policyReviews.length > 0 && (
-            <section className="panel stack">
-              <h2>Chứng từ chờ xem xét chính sách</h2>
-              {state.detail.policyReviews.map((review) => (
-                <div key={review.id} className="stack">
-                  <div className="list-heading">
-                    <strong>
-                      {review.reasonCode} · <code>{review.transferReference}</code>
-                    </strong>
+          {(state.detail.policyReviews ?? []).length > 0 && (
+            <section className="ue-form-section">
+              <div className="ue-form-section-head">
+                <h2>Chứng từ chờ xem xét chính sách</h2>
+              </div>
+              <div className="ue-exception-item-list">
+                {(state.detail.policyReviews ?? []).map((review) => (
+                  <div key={review.id} className="ue-exception-item">
+                    <div className="ue-exception-item-body">
+                      <strong>
+                        {review.reasonCode} ·{" "}
+                        <code>{review.transferReference}</code>
+                      </strong>
+                      <p>
+                        {formatVnd(review.amountVnd)} · Chứng từ:{" "}
+                        {review.transferEvidence} · Thông báo:{" "}
+                        {review.payerNotificationEvidence}
+                      </p>
+                    </div>
                     <span className="badge waiting">{review.policyStatus}</span>
                   </div>
-                  <p>
-                    {formatVnd(review.amountVnd)} · Chứng từ: {review.transferEvidence} · Thông báo:{" "}
-                    {review.payerNotificationEvidence}
-                  </p>
-                </div>
-              ))}
+                ))}
+              </div>
             </section>
           )}
 
-          {state.detail.auditEntries.length > 0 && (
-            <section className="panel stack">
-              <h2>Nhật ký thao tác liên quan</h2>
-              <ul>
-                {state.detail.auditEntries.map((entry) => (
+          {(state.detail.auditEntries ?? []).length > 0 && (
+            <section className="ue-form-section">
+              <div className="ue-form-section-head">
+                <h2>Nhật ký thao tác liên quan</h2>
+              </div>
+              <ul className="ue-audit-log-list">
+                {(state.detail.auditEntries ?? []).map((entry) => (
                   <li key={entry.id}>
-                    <strong>{entry.action}</strong> ({entry.result}) · người thực hiện{" "}
-                    <code>{entry.actorId}</code> · {formatDateTimeGmt7(entry.occurredAt)}
+                    <span>
+                      <strong>{entry.action}</strong> ({entry.result}) · người
+                      thực hiện <code>{entry.actorId}</code>
+                    </span>
+                    <span className="ue-admin-sub">
+                      {formatDateTimeGmt7(entry.occurredAt)}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -729,7 +844,7 @@ export default function PaymentExceptionDetailView({
             }
             description={
               confirmAction === "retry-issuance"
-                ? `Thực hiện TX-B cho hồ sơ ${state.detail.id}. Nếu vé đã phát, hệ thống sẽ trả lại đúng vé cũ.`
+                ? `Thử phát lại vé cho hồ sơ ${state.detail.id}. Nếu vé đã phát, hệ thống sẽ trả lại đúng vé cũ.`
                 : `Gửi lại email vé đã phát cho hồ sơ ${state.detail.id}.`
             }
             confirmLabel="Xác nhận"

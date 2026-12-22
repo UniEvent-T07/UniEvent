@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authHref, authReturnTarget } from "../../app/_unievent/auth-links";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   ApiError,
   EVENT_STATUS_LABELS,
@@ -62,6 +63,17 @@ function focusFirstInvalidField(errors: Record<string, string>) {
 
 export default function ProposalForm({ eventId }: ProposalFormProps) {
   const router = useRouter();
+  const uniEvent = useOptionalUniEvent();
+  const sessionAuthority = uniEvent?.sessionAuthority;
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  const sessionAuthorityRef = useRef(sessionAuthority);
+  const preloadedWhileUnverifiedRef = useRef(false);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+    sessionAuthorityRef.current = sessionAuthority;
+  }, [sessionAuthority, uniEvent]);
+  const sessionVerifiedForWrite =
+    !uniEvent || sessionAuthority === "verified";
   const isEdit = Boolean(eventId);
 
   const [prevEventId, setPrevEventId] = useState(eventId);
@@ -156,6 +168,9 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
             return;
           }
           const activeClubs = loadedClubs.filter((c) => c.status === "ACTIVE");
+          preloadedWhileUnverifiedRef.current =
+            sessionAuthorityRef.current !== undefined &&
+            sessionAuthorityRef.current !== "verified";
           setClubs(activeClubs);
           setClubId((prev) => prev || activeClubs[0]?.id || "");
           setSavedPoster("");
@@ -173,6 +188,7 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setLoadState({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -207,6 +223,55 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     setLoadState({ status: "loading" });
     setReloadCount((n) => n + 1);
   }
+
+  // CM-11 (Cold 500 -> B on /proposals/new): if clubs were preloaded while initial /api/auth/me
+  // failed with 500, and verification subsequently resolves to a different user whose active
+  // ORGANISER scopes do not cover the preloaded clubs, clear the previous owner's draft & reload.
+  const verifiedAuthSession =
+    uniEvent?.auth.state === "ready" && !uniEvent.auth.sample
+      ? uniEvent.auth.session
+      : null;
+  useEffect(() => {
+    if (
+      isEdit ||
+      !preloadedWhileUnverifiedRef.current ||
+      sessionAuthority !== "verified" ||
+      !verifiedAuthSession ||
+      loadState.status !== "ready"
+    ) {
+      return;
+    }
+    preloadedWhileUnverifiedRef.current = false;
+    const ownedClubIds = new Set(
+      verifiedAuthSession.roles
+        .filter((r) => r.role === "ORGANISER" && r.scopeType === "CLUB" && r.scopeId)
+        .map((r) => String(r.scopeId)),
+    );
+    const hasUnownedPreloadedClub =
+      clubs.length > 0 && clubs.some((c) => !ownedClubIds.has(c.id));
+    if (hasUnownedPreloadedClub || (clubs.length > 0 && ownedClubIds.size === 0)) {
+      queueMicrotask(() => {
+        setClubs([]);
+        setClubId("");
+        setTitle("");
+        setDescription("");
+        setEventStart("");
+        setEventEnd("");
+        setLocation("");
+        setCapacity("");
+        setSavedPoster("");
+        setSelectedPoster({ status: "idle" });
+        setPosterRemoved(false);
+        setFieldErrors({});
+        setFormError("");
+        if (posterInputRef.current) {
+          posterInputRef.current.value = "";
+        }
+        setLoadState({ status: "loading" });
+        setReloadCount((n) => n + 1);
+      });
+    }
+  }, [clubs, isEdit, loadState.status, sessionAuthority, verifiedAuthSession]);
 
   function clearSelectedPosterFile() {
     if (isSaving || isSubmittingRef.current) return;
@@ -358,6 +423,13 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
 
     setFormError("");
 
+    if (!sessionVerifiedForWrite) {
+      setFormError(
+        "Phiên đăng nhập chưa được xác minh với máy chủ. Bản nháp vẫn được giữ nguyên; vui lòng bấm Thử lại ở thanh thông báo để xác minh phiên trước khi lưu.",
+      );
+      return;
+    }
+
     const replacementDataUrl =
       selectedPoster.status === "ready" ? selectedPoster.dataUrl : null;
     const activePosterError =
@@ -442,6 +514,13 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
     } catch (error) {
       if (isStaleResponse()) return;
       if (error instanceof ApiError) {
+        if (error.status === 401) {
+          setIsSaving(false);
+          isSubmittingRef.current = false;
+          setLoadState({ status: "unauthenticated" });
+          reportUnauthorizedRef.current?.();
+          return;
+        }
         const localizedFields = localizeEventApiFieldErrors(error.fieldErrors);
         if (Object.keys(localizedFields).length > 0) {
           setFieldErrors(localizedFields);
@@ -587,262 +666,291 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
   const isReadingPoster = selectedPoster.status === "reading";
 
   return (
-    <form className="panel stack" noValidate onSubmit={handleSubmit}>
-      {!isEdit ? (
-        <div className="field-group">
-          <label htmlFor="proposal-club">Câu lạc bộ</label>
-          <select
-            id="proposal-club"
-            name="clubId"
-            value={clubId}
-            aria-invalid={Boolean(fieldErrors.clubId)}
-            aria-describedby={fieldErrors.clubId ? "err-clubId" : undefined}
-            onChange={(event) => setClubId(event.target.value)}
-          >
-            <option value="">Chọn CLB</option>
-            {clubs.map((club) => (
-              <option key={club.id} value={club.id}>
-                {club.name}
-              </option>
-            ))}
-          </select>
-          {clubs.length === 0 && (
-            <p className="error-message" role="alert">
-              Hiện bạn không có Câu lạc bộ đang hoạt động để tạo đề xuất.
-            </p>
-          )}
-          {selectedClubObj?.approvalUnit && (
-            <p className="muted-meta">
-              Tuyến duyệt cố định: {selectedClubObj.approvalUnit.name}
-            </p>
-          )}
-          {selectedClubObj &&
-            selectedClubObj.approvalUnit?.status &&
-            selectedClubObj.approvalUnit.status !== "ACTIVE" && (
+    <form className="ue-form-shell" noValidate onSubmit={handleSubmit}>
+      <section className="ue-form-section">
+        <div className="ue-form-section-head">
+          <h2>Thông tin sự kiện</h2>
+          <p>Xác định câu lạc bộ tổ chức, tên sự kiện và nội dung mô tả hiển thị công khai.</p>
+        </div>
+
+        {!isEdit ? (
+          <div className="field-group">
+            <label htmlFor="proposal-club">Câu lạc bộ</label>
+            <select
+              id="proposal-club"
+              name="clubId"
+              value={clubId}
+              aria-invalid={Boolean(fieldErrors.clubId)}
+              aria-describedby={fieldErrors.clubId ? "err-clubId" : undefined}
+              onChange={(event) => setClubId(event.target.value)}
+            >
+              <option value="">Chọn CLB</option>
+              {clubs.map((club) => (
+                <option key={club.id} value={club.id}>
+                  {club.name}
+                </option>
+              ))}
+            </select>
+            {clubs.length === 0 && (
               <p className="error-message" role="alert">
-                Đơn vị duyệt gốc của CLB này hiện đang ngưng hoạt động, không thể
-                tạo hoặc gửi đề xuất.
+                Hiện bạn không có Câu lạc bộ đang hoạt động để tạo đề xuất.
               </p>
             )}
-          {fieldErrors.clubId && (
-            <p id="err-clubId" className="error-message" role="alert">
-              {fieldErrors.clubId}
-            </p>
-          )}
-        </div>
-      ) : (
-        existing && (
-          <div className="field-group stack">
-            <p className="muted-meta">
-              CLB: <strong>{existing.club.name}</strong> · Tuyến duyệt gốc:{" "}
-              <strong>{existing.approvalUnit.name}</strong>
-            </p>
-            {latestChangesRequestedRound?.decision && (
-              <div
-                className="decision-box stack"
-                role="region"
-                aria-label="Yêu cầu chỉnh sửa từ đơn vị duyệt"
-              >
-                <p className="muted-meta">
-                  Yêu cầu chỉnh sửa vòng {latestChangesRequestedRound.roundNumber} ·{" "}
-                  {latestChangesRequestedRound.approvalUnit.name} ·{" "}
-                  {formatDateTimeGmt7(latestChangesRequestedRound.decision.decidedAt)}
+            {selectedClubObj?.approvalUnit && (
+              <p className="muted-meta">
+                Tuyến duyệt cố định: {selectedClubObj.approvalUnit.name}
+              </p>
+            )}
+            {selectedClubObj &&
+              selectedClubObj.approvalUnit?.status &&
+              selectedClubObj.approvalUnit.status !== "ACTIVE" && (
+                <p className="error-message" role="alert">
+                  Đơn vị duyệt gốc của CLB này hiện đang ngưng hoạt động, không
+                  thể tạo hoặc gửi đề xuất.
                 </p>
-                <p>{latestChangesRequestedRound.decision.reason}</p>
-              </div>
+              )}
+            {fieldErrors.clubId && (
+              <p id="err-clubId" className="error-message" role="alert">
+                {fieldErrors.clubId}
+              </p>
             )}
           </div>
-        )
-      )}
-
-      <div className="field-group">
-        <label htmlFor="proposal-title">Tiêu đề sự kiện</label>
-        <input
-          id="proposal-title"
-          name="title"
-          type="text"
-          maxLength={200}
-          value={title}
-          aria-invalid={Boolean(fieldErrors.title)}
-          aria-describedby={fieldErrors.title ? "err-title" : undefined}
-          onChange={(event) => setTitle(event.target.value)}
-        />
-        {fieldErrors.title && (
-          <p id="err-title" className="error-message" role="alert">
-            {fieldErrors.title}
-          </p>
-        )}
-      </div>
-
-      <div className="field-group">
-        <label htmlFor="proposal-description">Mô tả sự kiện</label>
-        <textarea
-          id="proposal-description"
-          name="description"
-          rows={4}
-          value={description}
-          aria-invalid={Boolean(fieldErrors.description)}
-          aria-describedby={
-            fieldErrors.description ? "err-description" : undefined
-          }
-          onChange={(event) => setDescription(event.target.value)}
-        />
-        {fieldErrors.description && (
-          <p id="err-description" className="error-message" role="alert">
-            {fieldErrors.description}
-          </p>
-        )}
-      </div>
-
-      <div className="two-col">
-        <div className="field-group">
-          <label htmlFor="proposal-start">Thời gian bắt đầu (GMT+7)</label>
-          <input
-            id="proposal-start"
-            name="eventStart"
-            type="datetime-local"
-            value={eventStart}
-            aria-invalid={Boolean(fieldErrors.eventStart)}
-            aria-describedby={
-              fieldErrors.eventStart ? "err-eventStart" : undefined
-            }
-            onChange={(event) => setEventStart(event.target.value)}
-          />
-          {fieldErrors.eventStart && (
-            <p id="err-eventStart" className="error-message" role="alert">
-              {fieldErrors.eventStart}
-            </p>
-          )}
-        </div>
-
-        <div className="field-group">
-          <label htmlFor="proposal-end">Thời gian kết thúc (GMT+7)</label>
-          <input
-            id="proposal-end"
-            name="eventEnd"
-            type="datetime-local"
-            value={eventEnd}
-            aria-invalid={Boolean(fieldErrors.eventEnd)}
-            aria-describedby={fieldErrors.eventEnd ? "err-eventEnd" : undefined}
-            onChange={(event) => setEventEnd(event.target.value)}
-          />
-          {fieldErrors.eventEnd && (
-            <p id="err-eventEnd" className="error-message" role="alert">
-              {fieldErrors.eventEnd}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="two-col">
-        <div className="field-group">
-          <label htmlFor="proposal-location">Địa điểm</label>
-          <input
-            id="proposal-location"
-            name="location"
-            type="text"
-            maxLength={300}
-            value={location}
-            aria-invalid={Boolean(fieldErrors.location)}
-            aria-describedby={fieldErrors.location ? "err-location" : undefined}
-            onChange={(event) => setLocation(event.target.value)}
-          />
-          {fieldErrors.location && (
-            <p id="err-location" className="error-message" role="alert">
-              {fieldErrors.location}
-            </p>
-          )}
-        </div>
-
-        <div className="field-group">
-          <label htmlFor="proposal-capacity">Sức chứa</label>
-          <input
-            id="proposal-capacity"
-            name="capacity"
-            type="number"
-            min={1}
-            step={1}
-            value={capacity}
-            aria-invalid={Boolean(fieldErrors.capacity)}
-            aria-describedby={fieldErrors.capacity ? "err-capacity" : undefined}
-            onChange={(event) => setCapacity(event.target.value)}
-          />
-          {fieldErrors.capacity && (
-            <p id="err-capacity" className="error-message" role="alert">
-              {fieldErrors.capacity}
-            </p>
-          )}
-        </div>
-      </div>
-
-      <div className="field-group">
-        <label htmlFor="proposal-poster">
-          Poster (PNG hoặc JPEG, tối đa 5 MiB)
-        </label>
-        <input
-          ref={posterInputRef}
-          id="proposal-poster"
-          name="poster"
-          type="file"
-          accept="image/png,image/jpeg"
-          disabled={isSaving}
-          aria-invalid={Boolean(fieldErrors.poster)}
-          aria-describedby={fieldErrors.poster ? "err-poster" : undefined}
-          onChange={(event) => void handlePosterChange(event.target.files)}
-        />
-        {selectedPoster.status === "reading" && (
-          <p role="status">Đang đọc tệp ảnh poster…</p>
-        )}
-        {selectedPoster.status !== "idle" && (
-          <div>
-            <button
-              type="button"
-              className="button-secondary"
-              disabled={isSaving}
-              onClick={clearSelectedPosterFile}
-            >
-              Bỏ tệp poster đã chọn
-            </button>
-          </div>
-        )}
-        {(() => {
-          const previewSrc =
-            selectedPoster.status === "ready"
-              ? selectedPoster.dataUrl
-              : !posterRemoved
-                ? savedPoster
-                : "";
-          if (!previewSrc) return null;
-          return (
-            <div className="stack">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={previewSrc}
-                alt="Xem trước poster"
-                className="poster-preview"
-              />
-              {isEdit && (
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={isSaving}
-                  onClick={() => {
-                    clearSelectedPosterFile();
-                    setPosterRemoved(true);
-                  }}
+        ) : (
+          existing && (
+            <div className="field-group stack">
+              <p className="muted-meta">
+                CLB: <strong>{existing.club.name}</strong> · Tuyến duyệt gốc:{" "}
+                <strong>{existing.approvalUnit.name}</strong>
+              </p>
+              {latestChangesRequestedRound?.decision && (
+                <div
+                  className="ue-alert ue-alert-warning"
+                  role="region"
+                  aria-label="Yêu cầu chỉnh sửa từ đơn vị duyệt"
                 >
-                  Gỡ poster hiện tại
-                </button>
+                  <div className="ue-alert-body stack compact">
+                    <strong>
+                      Yêu cầu chỉnh sửa vòng {latestChangesRequestedRound.roundNumber} ·{" "}
+                      {latestChangesRequestedRound.approvalUnit.name} ·{" "}
+                      {formatDateTimeGmt7(latestChangesRequestedRound.decision.decidedAt)}
+                    </strong>
+                    <p>{latestChangesRequestedRound.decision.reason}</p>
+                  </div>
+                </div>
               )}
             </div>
-          );
-        })()}
-        {fieldErrors.poster && (
-          <p id="err-poster" className="error-message" role="alert">
-            {fieldErrors.poster}
-          </p>
+          )
         )}
-      </div>
+
+        <div className="field-group">
+          <label htmlFor="proposal-title">Tiêu đề sự kiện</label>
+          <input
+            id="proposal-title"
+            name="title"
+            type="text"
+            maxLength={200}
+            value={title}
+            aria-invalid={Boolean(fieldErrors.title)}
+            aria-describedby={fieldErrors.title ? "err-title" : undefined}
+            onChange={(event) => setTitle(event.target.value)}
+          />
+          {fieldErrors.title && (
+            <p id="err-title" className="error-message" role="alert">
+              {fieldErrors.title}
+            </p>
+          )}
+        </div>
+
+        <div className="field-group">
+          <label htmlFor="proposal-description">Mô tả sự kiện</label>
+          <textarea
+            id="proposal-description"
+            name="description"
+            rows={4}
+            value={description}
+            aria-invalid={Boolean(fieldErrors.description)}
+            aria-describedby={
+              fieldErrors.description ? "err-description" : undefined
+            }
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          {fieldErrors.description && (
+            <p id="err-description" className="error-message" role="alert">
+              {fieldErrors.description}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className="ue-form-section">
+        <div className="ue-form-section-head">
+          <h2>Thời gian, địa điểm và sức chứa</h2>
+          <p>Mọi mốc thời gian sử dụng múi giờ Việt Nam (GMT+7).</p>
+        </div>
+
+        <div className="two-col">
+          <div className="field-group">
+            <label htmlFor="proposal-start">Thời gian bắt đầu (GMT+7)</label>
+            <input
+              id="proposal-start"
+              name="eventStart"
+              type="datetime-local"
+              value={eventStart}
+              aria-invalid={Boolean(fieldErrors.eventStart)}
+              aria-describedby={
+                fieldErrors.eventStart ? "err-eventStart" : undefined
+              }
+              onChange={(event) => setEventStart(event.target.value)}
+            />
+            {fieldErrors.eventStart && (
+              <p id="err-eventStart" className="error-message" role="alert">
+                {fieldErrors.eventStart}
+              </p>
+            )}
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="proposal-end">Thời gian kết thúc (GMT+7)</label>
+            <input
+              id="proposal-end"
+              name="eventEnd"
+              type="datetime-local"
+              value={eventEnd}
+              aria-invalid={Boolean(fieldErrors.eventEnd)}
+              aria-describedby={
+                fieldErrors.eventEnd ? "err-eventEnd" : undefined
+              }
+              onChange={(event) => setEventEnd(event.target.value)}
+            />
+            {fieldErrors.eventEnd && (
+              <p id="err-eventEnd" className="error-message" role="alert">
+                {fieldErrors.eventEnd}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="two-col">
+          <div className="field-group">
+            <label htmlFor="proposal-location">Địa điểm</label>
+            <input
+              id="proposal-location"
+              name="location"
+              type="text"
+              maxLength={300}
+              value={location}
+              aria-invalid={Boolean(fieldErrors.location)}
+              aria-describedby={
+                fieldErrors.location ? "err-location" : undefined
+              }
+              onChange={(event) => setLocation(event.target.value)}
+            />
+            {fieldErrors.location && (
+              <p id="err-location" className="error-message" role="alert">
+                {fieldErrors.location}
+              </p>
+            )}
+          </div>
+
+          <div className="field-group">
+            <label htmlFor="proposal-capacity">Sức chứa</label>
+            <input
+              id="proposal-capacity"
+              name="capacity"
+              type="number"
+              min={1}
+              step={1}
+              value={capacity}
+              aria-invalid={Boolean(fieldErrors.capacity)}
+              aria-describedby={
+                fieldErrors.capacity ? "err-capacity" : undefined
+              }
+              onChange={(event) => setCapacity(event.target.value)}
+            />
+            {fieldErrors.capacity && (
+              <p id="err-capacity" className="error-message" role="alert">
+                {fieldErrors.capacity}
+              </p>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="ue-form-section">
+        <div className="ue-form-section-head">
+          <h2>Hình ảnh sự kiện</h2>
+          <p>Ảnh bìa tỷ lệ ngang 16:9 giúp sự kiện nổi bật trên trang danh mục.</p>
+        </div>
+
+        <div className="field-group">
+          <label htmlFor="proposal-poster">
+            Poster (PNG hoặc JPEG, tối đa 5 MiB)
+          </label>
+          <input
+            ref={posterInputRef}
+            id="proposal-poster"
+            name="poster"
+            type="file"
+            accept="image/png,image/jpeg"
+            disabled={isSaving}
+            aria-invalid={Boolean(fieldErrors.poster)}
+            aria-describedby={fieldErrors.poster ? "err-poster" : undefined}
+            onChange={(event) => void handlePosterChange(event.target.files)}
+          />
+          {selectedPoster.status === "reading" && (
+            <p role="status">Đang đọc tệp ảnh poster…</p>
+          )}
+          {selectedPoster.status !== "idle" && (
+            <div>
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={isSaving}
+                onClick={clearSelectedPosterFile}
+              >
+                Bỏ tệp poster đã chọn
+              </button>
+            </div>
+          )}
+          {(() => {
+            const previewSrc =
+              selectedPoster.status === "ready"
+                ? selectedPoster.dataUrl
+                : !posterRemoved
+                  ? savedPoster
+                  : "";
+            if (!previewSrc) return null;
+            return (
+              <div className="stack compact">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewSrc}
+                  alt="Xem trước poster"
+                  className="poster-preview"
+                />
+                {isEdit && (
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={isSaving}
+                    onClick={() => {
+                      clearSelectedPosterFile();
+                      setPosterRemoved(true);
+                    }}
+                  >
+                    Gỡ poster hiện tại
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+          {fieldErrors.poster && (
+            <p id="err-poster" className="error-message" role="alert">
+              {fieldErrors.poster}
+            </p>
+          )}
+        </div>
+      </section>
 
       {formError && (
         <p className="error-message" role="alert">
@@ -850,22 +958,36 @@ export default function ProposalForm({ eventId }: ProposalFormProps) {
         </p>
       )}
 
-      <div className="button-row">
-        <button type="submit" disabled={isSaving || isReadingPoster}>
-          {isSaving
-            ? "Đang lưu…"
-            : isEdit
-              ? "Lưu thay đổi"
-              : "Lưu bản nháp"}
-        </button>
-        <button
-          type="button"
-          className="button-secondary"
-          disabled={isSaving}
-          onClick={handleCancel}
-        >
-          Hủy bỏ
-        </button>
+      <div className="ue-action-bar">
+        <div className="ue-action-bar-copy">
+          <strong>{isEdit ? "Cập nhật đề xuất" : "Lưu bản nháp"}</strong>
+          <span>
+            {isEdit
+              ? "Thay đổi sẽ được lưu ngay vào đề xuất hiện tại."
+              : "Bạn có thể tiếp tục chỉnh sửa và cấu hình vé trước khi gửi duyệt."}
+          </span>
+        </div>
+        <div className="button-row">
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={isSaving}
+            onClick={handleCancel}
+          >
+            Hủy bỏ
+          </button>
+          <button
+            type="submit"
+            disabled={isSaving || isReadingPoster}
+            aria-disabled={!sessionVerifiedForWrite || undefined}
+          >
+            {isSaving
+              ? "Đang lưu…"
+              : isEdit
+                ? "Lưu thay đổi"
+                : "Lưu bản nháp"}
+          </button>
+        </div>
       </div>
     </form>
   );

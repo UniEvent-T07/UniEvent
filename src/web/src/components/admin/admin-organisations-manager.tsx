@@ -5,6 +5,7 @@ import AdministratorNav from "./administrator-nav";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import {
   createAdministratorOrganisation,
   deactivateAdministratorOrganisation,
@@ -25,6 +26,13 @@ type ViewState =
   | { status: "ready"; data: AdministratorOrganisationsResponse };
 
 export default function AdministratorOrganisationsManager() {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
   const [createCode, setCreateCode] = useState("");
@@ -60,6 +68,7 @@ export default function AdministratorOrganisationsManager() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -95,6 +104,7 @@ export default function AdministratorOrganisationsManager() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       setView({
@@ -106,7 +116,7 @@ export default function AdministratorOrganisationsManager() {
 
   async function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isMutating) return;
+    if (isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -128,6 +138,7 @@ export default function AdministratorOrganisationsManager() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (error instanceof ApiError && error.status === 403) {
@@ -146,7 +157,7 @@ export default function AdministratorOrganisationsManager() {
 
   async function handleRenameSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!renamingOrg || isMutating) return;
+    if (!renamingOrg || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -163,6 +174,7 @@ export default function AdministratorOrganisationsManager() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (error instanceof ApiError && error.status === 403) {
@@ -180,7 +192,7 @@ export default function AdministratorOrganisationsManager() {
   }
 
   async function handleConfirmDeactivate() {
-    if (!pendingDeactivate || isMutating) return;
+    if (!pendingDeactivate || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -195,6 +207,7 @@ export default function AdministratorOrganisationsManager() {
       setPendingDeactivate(null);
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (error instanceof ApiError && error.status === 403) {
@@ -213,7 +226,7 @@ export default function AdministratorOrganisationsManager() {
 
   if (view.status === "loading") {
     return (
-      <div className="panel">
+      <div className="ue-form-section">
         <p role="status">Đang tải danh sách tổ chức…</p>
       </div>
     );
@@ -221,29 +234,37 @@ export default function AdministratorOrganisationsManager() {
 
   if (view.status === "unauthenticated") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để quản lý tổ chức.
         </p>
-        <Link href="/login?next=/admin/organisations">Đăng nhập</Link>
+        <div>
+          <Link className="button" href="/login?next=/admin/organisations">
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "forbidden") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn không có quyền quản trị để mở trang quản lý tổ chức.
         </p>
-        <Link href="/me">Về trang Tài khoản</Link>
+        <div>
+          <Link className="button secondary" href="/me">
+            Về trang Tài khoản
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "error") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           {view.message}
         </p>
@@ -257,21 +278,54 @@ export default function AdministratorOrganisationsManager() {
   }
 
   const { organisations, activeApprovalUnits } = view.data;
+  const activeCount = organisations.filter((o) => o.status === "ACTIVE").length;
 
   return (
     <>
-      <section className="stack" data-screen="SC-F01-05">
+      <section className="ue-workspace-section" data-screen="SC-F01-05">
         <AdministratorNav current="organisations" />
 
-        <h1 ref={headingRef} tabIndex={-1}>
-          Quản lý tổ chức
-        </h1>
+        <header className="ue-page-header">
+          <div className="ue-page-header-row">
+            <div className="ue-page-header-copy">
+              <p className="ue-eyebrow">Quản trị viên · Tổ chức</p>
+              <h1 ref={headingRef} tabIndex={-1} className="ue-page-title">
+                Quản lý tổ chức
+              </h1>
+              <p className="ue-page-subtitle">
+                Tạo mới, đổi tên hoặc vô hiệu hóa câu lạc bộ và đơn vị duyệt. Mã, loại và tuyến duyệt được giữ cố định sau khi tạo.
+              </p>
+            </div>
+          </div>
+        </header>
 
-        <form className="panel stack" onSubmit={handleCreateSubmit}>
-          <h2>Tạo tổ chức mới</h2>
-          <p className="muted-meta">
-            Mã, loại và tuyến duyệt của tổ chức được giữ cố định sau khi tạo.
-          </p>
+        <div
+          className="ue-summary-strip ue-summary-strip-3"
+          aria-label="Tổng quan tổ chức"
+        >
+          <div className="ue-summary-tile">
+            <span className="ue-summary-label">Tổng tổ chức</span>
+            <strong className="ue-summary-value">{organisations.length}</strong>
+          </div>
+          <div className="ue-summary-tile">
+            <span className="ue-summary-label">Đang hoạt động</span>
+            <strong className="ue-summary-value">{activeCount}</strong>
+          </div>
+          <div className="ue-summary-tile">
+            <span className="ue-summary-label">Đơn vị duyệt hoạt động</span>
+            <strong className="ue-summary-value">
+              {activeApprovalUnits.length}
+            </strong>
+          </div>
+        </div>
+
+        <form className="ue-form-section" onSubmit={handleCreateSubmit}>
+          <div className="ue-form-section-head">
+            <h2>Tạo tổ chức mới</h2>
+            <p>
+              Mã, loại và tuyến duyệt của tổ chức được giữ cố định sau khi tạo.
+            </p>
+          </div>
 
           <div className="form-grid">
             <div className="stack compact">
@@ -356,6 +410,7 @@ export default function AdministratorOrganisationsManager() {
             <button
               type="submit"
               disabled={
+                !canMutate ||
                 isMutating ||
                 !createCode.trim() ||
                 !createName.trim() ||
@@ -368,15 +423,17 @@ export default function AdministratorOrganisationsManager() {
         </form>
 
         {renamingOrg && (
-          <form className="panel stack" onSubmit={handleRenameSubmit}>
-            <h2>Đổi tên tổ chức</h2>
-            <p className="muted-meta">
-              Mã <code>{renamingOrg.code}</code> ·{" "}
-              {renamingOrg.type === "CLUB"
-                ? `CLB · Tuyến duyệt: ${renamingOrg.approvalUnit?.name ?? renamingOrg.approvalUnitId ?? "—"}`
-                : "Đơn vị duyệt"}{" "}
-              (mã, loại và tuyến duyệt giữ nguyên).
-            </p>
+          <form className="ue-form-section" onSubmit={handleRenameSubmit}>
+            <div className="ue-form-section-head">
+              <h2>Đổi tên tổ chức</h2>
+              <p>
+                Mã <code>{renamingOrg.code}</code> ·{" "}
+                {renamingOrg.type === "CLUB"
+                  ? `CLB · Tuyến duyệt: ${renamingOrg.approvalUnit?.name ?? renamingOrg.approvalUnitId ?? "—"}`
+                  : "Đơn vị duyệt"}{" "}
+                (mã, loại và tuyến duyệt giữ nguyên).
+              </p>
+            </div>
             <div className="stack compact">
               <label htmlFor="org-rename-name">Tên tổ chức mới</label>
               <input
@@ -394,7 +451,7 @@ export default function AdministratorOrganisationsManager() {
             <div className="actions">
               <button
                 type="submit"
-                disabled={isMutating || !renameValue.trim()}
+                disabled={!canMutate || isMutating || !renameValue.trim()}
               >
                 Lưu tên mới
               </button>
@@ -430,42 +487,64 @@ export default function AdministratorOrganisationsManager() {
         )}
 
         <section
-          className="panel stack"
+          className="stack compact"
           aria-labelledby="admin-organisations-list-heading"
         >
-          <h2 id="admin-organisations-list-heading">Danh sách tổ chức</h2>
+          <h2 id="admin-organisations-list-heading" className="ue-subhead-title">
+            Danh sách tổ chức
+          </h2>
           {organisations.length === 0 ? (
-            <p>Chưa có tổ chức nào trong hệ thống.</p>
+            <div className="ue-form-section">
+              <p>Chưa có tổ chức nào trong hệ thống.</p>
+            </div>
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
+            <div className="ue-table-card">
+              <table className="ue-admin-table">
                 <thead>
                   <tr>
-                    <th>Tổ chức</th>
-                    <th>Loại và tuyến duyệt</th>
-                    <th>Trạng thái</th>
-                    <th>Điều kiện vô hiệu hóa (BR-10)</th>
-                    <th>Thao tác</th>
+                    <th scope="col">Tổ chức</th>
+                    <th scope="col">Loại và tuyến duyệt</th>
+                    <th scope="col">Điều kiện vô hiệu hóa</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col" className="ue-admin-actions-cell">
+                      Thao tác
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {organisations.map((org) => {
                     const hasBlockers = org.deactivationBlockers.length > 0;
                     return (
-                      <tr key={org.id}>
-                        <td>
-                          <strong>{org.name}</strong>
-                          <br />
-                          <span className="muted-meta">
-                            <code>{org.code}</code>
-                          </span>
+                      <tr key={org.id} className="ue-admin-row">
+                        <td className="ue-admin-cell-main">
+                          <div className="ue-admin-primary-cell">
+                            <strong>{org.name}</strong>
+                            <small>
+                              <code>{org.code}</code>
+                            </small>
+                          </div>
                         </td>
-                        <td>
+                        <td className="ue-admin-cell-meta" data-label="Loại">
                           {org.type === "CLUB"
                             ? `CLB · ${org.approvalUnit?.name ?? org.approvalUnitId ?? "—"}`
                             : "Đơn vị duyệt"}
                         </td>
-                        <td>
+                        <td className="ue-admin-cell-meta" data-label="Ràng buộc">
+                          {org.status === "DISABLED" ? (
+                            <span className="ue-admin-sub">Đã vô hiệu hóa</span>
+                          ) : hasBlockers ? (
+                            <ul className="ue-admin-blocker-list">
+                              {org.deactivationBlockers.map((blocker) => (
+                                <li key={blocker.code}>{blocker.message}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <span className="ue-admin-sub">
+                              Không có ràng buộc chặn
+                            </span>
+                          )}
+                        </td>
+                        <td className="ue-admin-cell-badge">
                           <span
                             className={
                               org.status === "ACTIVE"
@@ -478,29 +557,15 @@ export default function AdministratorOrganisationsManager() {
                               : "Đã vô hiệu hóa"}
                           </span>
                         </td>
-                        <td>
-                          {org.status === "DISABLED" ? (
-                            <span className="muted-meta">Đã vô hiệu hóa</span>
-                          ) : hasBlockers ? (
-                            <ul className="stack compact">
-                              {org.deactivationBlockers.map((blocker) => (
-                                <li key={blocker.code}>{blocker.message}</li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <span className="muted-meta">
-                              Không có ràng buộc chặn
-                            </span>
-                          )}
-                        </td>
-                        <td>
-                          <div className="actions">
+                        <td className="ue-admin-actions-cell">
+                          <div className="ue-admin-actions-wrap">
                             <button
                               type="button"
                               className="secondary"
-                              disabled={isMutating}
+                              disabled={isMutating || !canMutate}
                               aria-label={`Đổi tên ${org.name}`}
                               onClick={() => {
+                                if (!canMutate) return;
                                 setActionError("");
                                 setRenamingOrg(org);
                                 setRenameValue(org.name);
@@ -512,9 +577,10 @@ export default function AdministratorOrganisationsManager() {
                               <button
                                 type="button"
                                 className="secondary"
-                                disabled={isMutating || hasBlockers}
+                                disabled={isMutating || hasBlockers || !canMutate}
                                 aria-label={`Vô hiệu hóa ${org.name}`}
                                 onClick={(event) => {
+                                  if (!canMutate) return;
                                   deactivateButtonRef.current =
                                     event.currentTarget;
                                   setActionError("");

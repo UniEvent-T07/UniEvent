@@ -1,26 +1,29 @@
 import Link from "next/link";
+import { Building2, ScrollText, ShieldCheck, Users } from "lucide-react";
 
-const sections = {
-  roles: "Cấp quyền",
-  organisations: "Tổ chức",
-  accounts: "Quản lý tài khoản",
-  audit: "Nhật ký thao tác",
-};
+const sections = [
+  { key: "roles", label: "Cấp quyền", Icon: ShieldCheck },
+  { key: "organisations", label: "Tổ chức", Icon: Building2 },
+  { key: "accounts", label: "Quản lý tài khoản", Icon: Users },
+  { key: "audit", label: "Nhật ký thao tác", Icon: ScrollText },
+] as const;
 
 export default function AdministratorNav({
   current,
 }: {
-  current: keyof typeof sections;
+  current: (typeof sections)[number]["key"];
 }) {
   return (
-    <nav aria-label="Khu vực quản trị" className="tabs">
-      {Object.entries(sections).map(([path, label]) => (
+    <nav aria-label="Khu vực quản trị" className="ue-admin-tabs">
+      {sections.map(({ key, label, Icon }) => (
         <Link
-          key={path}
-          href={`/admin/${path}`}
-          aria-current={path === current ? "page" : undefined}
+          key={key}
+          href={`/admin/${key}`}
+          className="ue-admin-tab"
+          aria-current={key === current ? "page" : undefined}
         >
-          {label}
+          <Icon size={15} aria-hidden="true" />
+          <span>{label}</span>
         </Link>
       ))}
     </nav>

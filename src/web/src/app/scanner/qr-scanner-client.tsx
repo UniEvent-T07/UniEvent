@@ -3,7 +3,21 @@
 import jsQR from "jsqr";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Camera,
+  CameraOff,
+  CheckCircle2,
+  Copy,
+  Download,
+  QrCode,
+  RefreshCw,
+  ScanLine,
+  XCircle,
+} from "lucide-react";
+import { PageHeader } from "../../components/ui";
 import { authHref } from "../_unievent/auth-links";
+import { useOptionalUniEvent } from "../_unievent/shell";
 import {
   AttendanceApiError,
   attendanceStateLabels,
@@ -232,6 +246,13 @@ export default function QrScannerClient({
 }: {
   initialEventId?: string;
 }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [loader, setLoader] = useState<LoaderState>({ status: "loading" });
   const [reloadNonce, setReloadNonce] = useState<number>(0);
   const [directEventForbidden, setDirectEventForbidden] = useState<string | null>(
@@ -259,8 +280,15 @@ export default function QrScannerClient({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const decodeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const submittingRef = useRef<boolean>(false);
+  const cameraActiveRef = useRef<boolean>(false);
+  const cameraEpochRef = useRef<number>(0);
 
   const isBusy = detecting || submitting;
+
+  useEffect(() => {
+    cameraActiveRef.current = cameraActive;
+    cameraEpochRef.current += 1;
+  }, [cameraActive]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -270,6 +298,9 @@ export default function QrScannerClient({
         controller.signal,
       );
       if (controller.signal.aborted) return;
+      if (outcome.loader.status === "unauthenticated") {
+        reportUnauthorizedRef.current?.();
+      }
       setLoader(outcome.loader);
       setDirectEventForbidden(outcome.directEventForbidden);
       setSelectedEventId(outcome.selectedEventId);
@@ -349,7 +380,13 @@ export default function QrScannerClient({
   const performScan = useCallback(
     async (rawQrPayload: string) => {
       const qrPayload = rawQrPayload.trim();
-      if (!selectedEventId || !qrPayload || submittingRef.current || pendingReconcile) {
+      if (
+        !canMutate ||
+        !selectedEventId ||
+        !qrPayload ||
+        submittingRef.current ||
+        pendingReconcile
+      ) {
         return;
       }
 
@@ -358,6 +395,8 @@ export default function QrScannerClient({
       const t0Iso = new Date().toISOString();
       submittingRef.current = true;
       setSubmitting(true);
+      setDirectEventForbidden(null);
+      setLatestScan(null);
       setAuthorityError(null);
       setAuthorityRequiresSignIn(false);
       setReconcileResult(null);
@@ -446,6 +485,11 @@ export default function QrScannerClient({
         if (error instanceof AttendanceApiError) {
           if (error.status === 401 || error.status === 403) {
             setLatestScan(null);
+            if (error.status === 401) {
+              setCameraActive(false);
+              setReconcileResult(null);
+              reportUnauthorizedRef.current?.();
+            }
             setAuthorityRequiresSignIn(error.status === 401);
             setAuthorityError(
               error.status === 403
@@ -515,11 +559,25 @@ export default function QrScannerClient({
         setSubmitting(false);
       }
     },
-    [operation, pendingReconcile, refreshSelectedEventSummary, selectedEventId],
+    [
+      canMutate,
+      operation,
+      pendingReconcile,
+      refreshSelectedEventSummary,
+      selectedEventId,
+    ],
   );
 
   async function handleReadCameraFrame() {
-    if (detecting || submittingRef.current || pendingReconcile) return;
+    if (
+      !canMutate ||
+      !cameraActiveRef.current ||
+      detecting ||
+      submittingRef.current ||
+      pendingReconcile
+    ) {
+      return;
+    }
     if (!videoRef.current) {
       setCameraError(
         "Chưa sẵn sàng đọc khung hình từ camera. Vui lòng thử lại hoặc nhập mã QR bên dưới.",
@@ -527,25 +585,35 @@ export default function QrScannerClient({
       return;
     }
 
+    const decodeEpoch = cameraEpochRef.current;
     setDetecting(true);
     setCameraError(null);
     let detectedValue: string | null = null;
     try {
       detectedValue = await decodeQrFromVideo(videoRef.current, decodeCanvasRef);
+      if (!cameraActiveRef.current || cameraEpochRef.current !== decodeEpoch) {
+        return;
+      }
       if (!detectedValue) {
         setCameraError(
           "Chưa nhận diện được mã QR trong khung hình. Đưa mã vào giữa khung và thử lại.",
         );
       }
     } catch {
-      setCameraError(
-        "Không đọc được khung hình từ camera. Thử lại hoặc nhập mã QR bên dưới.",
-      );
+      if (cameraActiveRef.current && cameraEpochRef.current === decodeEpoch) {
+        setCameraError(
+          "Không đọc được khung hình từ camera. Thử lại hoặc nhập mã QR bên dưới.",
+        );
+      }
     } finally {
       setDetecting(false);
     }
 
-    if (detectedValue) {
+    if (
+      detectedValue &&
+      cameraActiveRef.current &&
+      cameraEpochRef.current === decodeEpoch
+    ) {
       await performScan(detectedValue);
     }
   }
@@ -566,6 +634,8 @@ export default function QrScannerClient({
     } catch (error) {
       if (error instanceof AttendanceApiError) {
         if (error.status === 401) {
+          setCameraActive(false);
+          reportUnauthorizedRef.current?.();
           setAuthorityRequiresSignIn(true);
           setAuthorityError(
             "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại bằng tài khoản Người soát vé rồi đối soát lại.",
@@ -694,28 +764,31 @@ export default function QrScannerClient({
   const visibleRecentScans = evidenceLog.slice(0, MAX_VISIBLE_RECENT_SCANS);
 
   return (
-    <section className="stack" data-screen="SC-F07-01">
-      <div>
-        <p className="scope-label">Người soát vé (F07)</p>
-        <h1>Soát vé QR</h1>
-      </div>
+    <section className="ue-scanner-shell" data-screen="SC-F07-01">
+      <PageHeader
+        eyebrow="Người soát vé"
+        title="Soát vé QR"
+        description="Quét check-in hoặc check-out trực tiếp bằng camera trình duyệt hoặc nhập mã vé đã ký."
+      />
 
       {directEventForbidden && (
         <div
-          className="feedback error"
+          className="ue-alert ue-alert-error"
           role="alert"
           data-testid="unassigned-event-alert"
         >
-          <p>{directEventForbidden}</p>
-          {assignedEvents.length > 0 && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setDirectEventForbidden(null)}
-            >
-              Chuyển sang sự kiện được giao
-            </button>
-          )}
+          <div className="ue-alert-body stack compact">
+            <p>{directEventForbidden}</p>
+            {assignedEvents.length > 0 && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setDirectEventForbidden(null)}
+              >
+                Chuyển sang sự kiện được giao
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -723,13 +796,14 @@ export default function QrScannerClient({
         <div className="panel empty-state">
           <h2>Chưa có sự kiện được giao</h2>
           <p>
-            Bạn chưa được gán vai trò Người soát vé cho sự kiện nào đang hoạt động.
+            Bạn chưa được gán vai trò Người soát vé cho sự kiện nào đang hoạt
+            động.
           </p>
         </div>
       ) : (
-        <div className="panel stack scanner-panel">
+        <div className="ue-scanner-panel">
           <div className="form-grid">
-            <div className="stack compact">
+            <div className="field-group">
               <label htmlFor="f07-scanner-event">Sự kiện được giao</label>
               <select
                 id="f07-scanner-event"
@@ -751,7 +825,7 @@ export default function QrScannerClient({
               </select>
             </div>
 
-            <div className="stack compact">
+            <div className="field-group">
               <label htmlFor="f07-scanner-operation">Thao tác quét</label>
               <select
                 id="f07-scanner-operation"
@@ -769,53 +843,58 @@ export default function QrScannerClient({
           </div>
 
           {activeEvent && (
-            <div className="metric-grid" aria-label="Thống kê điểm danh sự kiện">
-              <div className="metric">
-                <small>Vé đã phát hành</small>
+            <div
+              className="ue-scanner-stats"
+              aria-label="Thống kê điểm danh sự kiện"
+            >
+              <div className="metric ue-scanner-stat">
+                <span>Vé đã phát hành</span>
                 <strong>{activeEvent.counts.issuedTickets}</strong>
               </div>
-              <div className="metric">
-                <small>Đã check-in</small>
+              <div className="metric ue-scanner-stat is-emerald">
+                <span>Đã check-in</span>
                 <strong>{activeEvent.counts.checkedInTickets}</strong>
               </div>
-              <div className="metric">
-                <small>Đã check-out</small>
+              <div className="metric ue-scanner-stat is-teal">
+                <span>Đã check-out</span>
                 <strong>{activeEvent.counts.checkedOutTickets}</strong>
               </div>
             </div>
           )}
 
-          <div className="scanner-preview">
-            <video
-              ref={videoRef}
-              hidden={!cameraActive}
-              autoPlay
-              muted
-              playsInline
-              aria-label="Khung hình camera quét mã QR"
-            />
-            <div className="scanner-frame" aria-hidden="true" />
-            {!cameraActive && <p>Camera đang tắt</p>}
-          </div>
-
-          <div className="actions">
+          <div className="ue-scanner-actions">
             <button
               type="button"
-              className="secondary"
-              disabled={isBusy || Boolean(pendingReconcile)}
+              className={cameraActive ? "secondary" : undefined}
+              disabled={
+                cameraActive
+                  ? false
+                  : !canMutate || isBusy || Boolean(pendingReconcile)
+              }
               onClick={() => {
                 setCameraError(null);
                 setCameraActive((prev) => !prev);
               }}
             >
-              {cameraActive ? "Tắt camera" : "Mở camera"}
+              {cameraActive ? (
+                <>
+                  <CameraOff size={16} aria-hidden="true" />
+                  Tắt camera
+                </>
+              ) : (
+                <>
+                  <Camera size={16} aria-hidden="true" />
+                  Mở camera
+                </>
+              )}
             </button>
             {cameraActive && (
               <button
                 type="button"
-                disabled={isBusy || Boolean(pendingReconcile)}
+                disabled={!canMutate || isBusy || Boolean(pendingReconcile)}
                 onClick={() => void handleReadCameraFrame()}
               >
+                <ScanLine size={16} aria-hidden="true" />
                 {detecting
                   ? "Đang đọc QR…"
                   : submitting
@@ -825,117 +904,153 @@ export default function QrScannerClient({
             )}
           </div>
 
+          <div
+            className={`ue-scanner-viewport ${cameraActive ? "" : "is-idle"}`}
+          >
+            <video
+              ref={videoRef}
+              hidden={!cameraActive}
+              autoPlay
+              muted
+              playsInline
+              aria-label="Khung hình camera quét mã QR"
+            />
+            <div className="ue-scanner-reticle" aria-hidden="true" />
+            {!cameraActive && (
+              <span className="ue-scanner-idle-pill">
+                <CameraOff size={14} aria-hidden="true" />
+                Camera đang tắt
+              </span>
+            )}
+          </div>
+
           {cameraError && (
-            <div className="feedback error" role="alert" data-testid="camera-error">
-              <p>{cameraError}</p>
+            <div
+              className="ue-alert ue-alert-error"
+              role="alert"
+              data-testid="camera-error"
+            >
+              <div className="ue-alert-body">
+                <p>{cameraError}</p>
+              </div>
             </div>
           )}
 
           {authorityError && (
             <div
-              className="feedback error stack"
+              className="ue-alert ue-alert-error"
               role="alert"
               data-testid="authority-error"
             >
-              <p>{authorityError}</p>
-              {authorityRequiresSignIn && (
-                <p>
-                  <Link
-                    href={authHref(
-                      "/login",
-                      selectedEventId
-                        ? `/scanner?eventId=${encodeURIComponent(selectedEventId)}`
-                        : "/scanner",
-                    )}
-                  >
-                    Đi tới trang đăng nhập
-                  </Link>
-                </p>
-              )}
+              <div className="ue-alert-body stack compact">
+                <p>{authorityError}</p>
+                {authorityRequiresSignIn && (
+                  <p>
+                    <Link
+                      href={authHref(
+                        "/login",
+                        selectedEventId
+                          ? `/scanner?eventId=${encodeURIComponent(selectedEventId)}`
+                          : "/scanner",
+                      )}
+                    >
+                      Đi tới trang đăng nhập
+                    </Link>
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
           {pendingReconcile && (
             <div
-              className="feedback error stack"
+              className="ue-alert ue-alert-error"
               role="alert"
               data-testid="reconcile-banner"
             >
-              <p>{pendingReconcile.errorMessage}</p>
-              <p>
-                Để tránh quét trùng khi mạng gián đoạn, vui lòng kiểm tra trạng
-                thái lưu trên máy chủ trước khi quét tiếp (Mã lượt quét:{" "}
-                <code>{pendingReconcile.scanId}</code>).
-              </p>
-              <div className="actions">
-                <button
-                  type="button"
-                  disabled={reconciling}
-                  onClick={() => void handleReconcilePending()}
-                >
-                  {reconciling
-                    ? "Đang kiểm tra trạng thái…"
-                    : "Kiểm tra trạng thái từ máy chủ"}
-                </button>
+              <div className="ue-alert-body stack">
+                <p>
+                  <strong>{pendingReconcile.errorMessage}</strong>
+                </p>
+                <p>
+                  Để tránh quét trùng khi mạng gián đoạn, vui lòng kiểm tra
+                  trạng thái lưu trên máy chủ trước khi quét tiếp (Mã lượt quét:{" "}
+                  <code>{pendingReconcile.scanId}</code>).
+                </p>
+                <div className="actions">
+                  <button
+                    type="button"
+                    disabled={reconciling}
+                    onClick={() => void handleReconcilePending()}
+                  >
+                    <RefreshCw size={15} aria-hidden="true" />
+                    {reconciling
+                      ? "Đang kiểm tra trạng thái…"
+                      : "Kiểm tra trạng thái từ máy chủ"}
+                  </button>
+                </div>
               </div>
             </div>
           )}
 
           {reconcileResult && (
             <div
-              className="feedback stack"
+              className="ue-alert ue-alert-info"
               role="status"
               data-testid="reconcile-result"
             >
-              <strong>Kết quả đối soát từ máy chủ (chỉ đọc)</strong>
-              {!reconcileResult.validSignature || !reconcileResult.belongsToEvent ? (
-                <p>
-                  Vé không hợp lệ hoặc không thuộc sự kiện này. Bạn có thể tiếp
-                  tục quét mã khác.
-                </p>
-              ) : (
-                <>
+              <div className="ue-alert-body stack compact">
+                <strong>Kết quả đối soát từ máy chủ (chỉ đọc)</strong>
+                {!reconcileResult.validSignature ||
+                !reconcileResult.belongsToEvent ? (
                   <p>
-                    Vé <code>{reconcileResult.ticketId}</code> · Trạng thái hiện
-                    hành:{" "}
-                    <strong>
-                      {reconcileResult.state
-                        ? attendanceStateLabels[reconcileResult.state]
-                        : "Không xác định"}
-                    </strong>
+                    Vé không hợp lệ hoặc không thuộc sự kiện này. Bạn có thể
+                    tiếp tục quét mã khác.
                   </p>
-                  {reconcileResult.checkedInAt && (
+                ) : (
+                  <>
                     <p>
-                      Check-in:{" "}
-                      <time dateTime={reconcileResult.checkedInAt}>
-                        {formatVietnamTimestamp(reconcileResult.checkedInAt)}{" "}
-                        (GMT+7)
-                      </time>
+                      Vé <code>{reconcileResult.ticketId}</code> · Trạng thái
+                      hiện hành:{" "}
+                      <strong>
+                        {reconcileResult.state
+                          ? attendanceStateLabels[reconcileResult.state]
+                          : "Không xác định"}
+                      </strong>
                     </p>
-                  )}
-                  {reconcileResult.checkedOutAt && (
-                    <p>
-                      Check-out:{" "}
-                      <time dateTime={reconcileResult.checkedOutAt}>
-                        {formatVietnamTimestamp(reconcileResult.checkedOutAt)}{" "}
-                        (GMT+7)
-                      </time>
-                    </p>
-                  )}
-                </>
-              )}
+                    {reconcileResult.checkedInAt && (
+                      <p>
+                        Check-in:{" "}
+                        <time dateTime={reconcileResult.checkedInAt}>
+                          {formatVietnamTimestamp(reconcileResult.checkedInAt)}{" "}
+                          (GMT+7)
+                        </time>
+                      </p>
+                    )}
+                    {reconcileResult.checkedOutAt && (
+                      <p>
+                        Check-out:{" "}
+                        <time dateTime={reconcileResult.checkedOutAt}>
+                          {formatVietnamTimestamp(reconcileResult.checkedOutAt)}{" "}
+                          (GMT+7)
+                        </time>
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           )}
 
           {latestScan && (
             <div
-              className={
+              className={`ue-scan-result ${
                 latestScan.result.outcome === "VALID"
-                  ? "feedback success stack"
+                  ? "is-valid"
                   : latestScan.result.outcome === "INVALID"
-                    ? "feedback error stack"
-                    : "feedback stack"
-              }
+                    ? "is-invalid"
+                    : "is-used"
+              }`}
               role="status"
               data-testid="scan-result-banner"
               data-operation={latestScan.result.operation}
@@ -956,76 +1071,94 @@ export default function QrScannerClient({
                   : ""
               }
             >
-              <strong>
-                {outcomeLabels[latestScan.result.outcome]} ·{" "}
-                {operationLabels[latestScan.result.operation]}
-              </strong>
-              <p>{scanReasonMessages[latestScan.result.reason]}</p>
-              {latestScan.result.recordedAt && (
-                <p>
-                  Thời điểm ghi nhận:{" "}
-                  <time dateTime={latestScan.result.recordedAt}>
-                    {formatVietnamTimestamp(latestScan.result.recordedAt)} (GMT+7)
-                  </time>
-                </p>
-              )}
-              <small data-testid="scan-correlation-meta">
-                Mã quét: <code>{latestScan.result.scanId}</code> · Trace:{" "}
-                <code>{latestScan.result.serverTraceId}</code>
-                {latestScan.result.ticketId && (
-                  <>
-                    {" "}
-                    · Vé: <code>{latestScan.result.ticketId}</code>
-                  </>
+              <span className="ue-scan-result-icon" aria-hidden="true">
+                {latestScan.result.outcome === "VALID" ? (
+                  <CheckCircle2 size={24} />
+                ) : latestScan.result.outcome === "INVALID" ? (
+                  <XCircle size={24} />
+                ) : (
+                  <AlertTriangle size={24} />
                 )}
-                {latestScan.elapsedMsRaw !== null &&
-                  latestScan.t1Ms !== null && (
+              </span>
+              <div className="ue-scan-result-body">
+                <strong>
+                  {outcomeLabels[latestScan.result.outcome]} ·{" "}
+                  {operationLabels[latestScan.result.operation]}
+                </strong>
+                <p>{scanReasonMessages[latestScan.result.reason]}</p>
+                {latestScan.result.recordedAt && (
+                  <p>
+                    Thời điểm ghi nhận:{" "}
+                    <time dateTime={latestScan.result.recordedAt}>
+                      {formatVietnamTimestamp(latestScan.result.recordedAt)}{" "}
+                      (GMT+7)
+                    </time>
+                  </p>
+                )}
+                <small data-testid="scan-correlation-meta">
+                  Mã quét: <code>{latestScan.result.scanId}</code> · Trace:{" "}
+                  <code>{latestScan.result.serverTraceId}</code>
+                  {latestScan.result.ticketId && (
                     <>
                       {" "}
-                      · Độ trễ hiển thị:{" "}
-                      <strong>{latestScan.elapsedMsRaw.toFixed(2)} ms</strong>{" "}
-                      (t0=<code>{latestScan.t0Ms.toFixed(2)}</code>, t1=
-                      <code>{latestScan.t1Ms.toFixed(2)}</code>)
+                      · Vé: <code>{latestScan.result.ticketId}</code>
                     </>
                   )}
-              </small>
+                  {latestScan.elapsedMsRaw !== null &&
+                    latestScan.t1Ms !== null && (
+                      <>
+                        {" "}
+                        · Độ trễ hiển thị:{" "}
+                        <strong>{latestScan.elapsedMsRaw.toFixed(2)} ms</strong>{" "}
+                        (t0=<code>{latestScan.t0Ms.toFixed(2)}</code>, t1=
+                        <code>{latestScan.t1Ms.toFixed(2)}</code>)
+                      </>
+                    )}
+                </small>
+              </div>
             </div>
           )}
 
           <form
-            className="stack"
+            className="ue-scanner-manual-row"
             onSubmit={(event) => {
               event.preventDefault();
               void performScan(manualQr);
             }}
           >
-            <label htmlFor="f07-manual-qr">
-              Nhập mã QR vé đã ký (dự phòng khi không dùng camera)
-            </label>
-            <input
-              id="f07-manual-qr"
-              type="text"
-              value={manualQr}
-              disabled={isBusy || Boolean(pendingReconcile)}
-              onChange={(e) => setManualQr(e.target.value)}
-              placeholder="UE1.<ticketId>.<eventId>.<signature>"
-              autoComplete="off"
-              required
-            />
-            <div className="actions">
-              <button
-                type="submit"
-                disabled={isBusy || Boolean(pendingReconcile) || !manualQr.trim()}
-              >
-                {submitting ? "Đang xác thực…" : "Xác thực mã QR"}
-              </button>
+            <div className="field-group">
+              <label htmlFor="f07-manual-qr">
+                Nhập mã QR vé đã ký (dự phòng khi không dùng camera)
+              </label>
+              <input
+                id="f07-manual-qr"
+                type="text"
+                value={manualQr}
+                disabled={!canMutate || isBusy || Boolean(pendingReconcile)}
+                onChange={(e) => setManualQr(e.target.value)}
+                placeholder="UE1.<ticketId>.<eventId>.<signature>"
+                autoComplete="off"
+                required
+              />
             </div>
+            <button
+              type="submit"
+              disabled={
+                !canMutate ||
+                isBusy ||
+                Boolean(pendingReconcile) ||
+                !manualQr.trim()
+              }
+            >
+              <QrCode size={16} aria-hidden="true" />
+              {submitting ? "Đang xác thực…" : "Xác thực mã QR"}
+            </button>
           </form>
 
           {evidenceLog.length > 0 && (
             <div className="stack">
-              <div className="list-heading">
-                <h2>
+              <div className="ue-subhead-row">
+                <h2 className="ue-subhead-title">
                   Lịch sử quét gần đây ({visibleRecentScans.length}/
                   {evidenceLog.length} lượt đã ghi)
                 </h2>
@@ -1035,6 +1168,7 @@ export default function QrScannerClient({
                     className="secondary"
                     onClick={() => void handleCopyEvidenceJson()}
                   >
+                    <Copy size={14} aria-hidden="true" />
                     Sao chép bằng chứng JSON (NFR-01)
                   </button>
                   <button
@@ -1042,6 +1176,7 @@ export default function QrScannerClient({
                     className="secondary"
                     onClick={handleDownloadEvidenceJson}
                   >
+                    <Download size={14} aria-hidden="true" />
                     Tải file JSON (NFR-01)
                   </button>
                 </div>
@@ -1051,14 +1186,19 @@ export default function QrScannerClient({
                   {exportStatus}
                 </small>
               )}
-              <div className="table-wrap">
+              <div
+                className="table-wrap"
+                tabIndex={0}
+                role="group"
+                aria-label="Bảng lịch sử quét gần đây"
+              >
                 <table className="data-table">
                   <thead>
                     <tr>
                       <th>Mã quét / Trace</th>
                       <th>Thao tác</th>
                       <th>Kết quả</th>
-                      <th>Thời điểm (+07:00)</th>
+                      <th>Thời điểm (GMT+7)</th>
                       <th>t0 / t1 / Độ trễ (ms)</th>
                     </tr>
                   </thead>
@@ -1069,7 +1209,9 @@ export default function QrScannerClient({
                           <code>{entry.scanId}</code>
                           <br />
                           <small>
-                            <code>{entry.serverTraceId ?? entry.networkOutcome}</code>
+                            <code>
+                              {entry.serverTraceId ?? entry.networkOutcome}
+                            </code>
                           </small>
                         </td>
                         <td>{operationLabels[entry.operation]}</td>
@@ -1081,7 +1223,7 @@ export default function QrScannerClient({
                                   ? "badge success"
                                   : entry.outcome === "INVALID"
                                     ? "badge error"
-                                    : "badge neutral"
+                                    : "badge waiting"
                               }
                             >
                               {outcomeLabels[entry.outcome]}
@@ -1100,7 +1242,8 @@ export default function QrScannerClient({
                             : "—"}
                         </td>
                         <td>
-                          {entry.elapsedMsRaw !== null && entry.t1Ms !== null ? (
+                          {entry.elapsedMsRaw !== null &&
+                          entry.t1Ms !== null ? (
                             <>
                               <strong>{entry.elapsedMsRaw.toFixed(2)} ms</strong>
                               <br />

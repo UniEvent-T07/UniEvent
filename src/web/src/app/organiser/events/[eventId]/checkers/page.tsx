@@ -1,4 +1,5 @@
 import EventCheckersManager from "@/components/roles/event-checkers-manager";
+import { ManagementPageShell } from "../../../../_unievent/shell";
 
 export default async function OrganiserEventCheckersPage({
   params,
@@ -7,5 +8,9 @@ export default async function OrganiserEventCheckersPage({
 }) {
   const { eventId } = await params;
 
-  return <EventCheckersManager eventId={eventId} />;
+  return (
+    <ManagementPageShell>
+      <EventCheckersManager eventId={eventId} />
+    </ManagementPageShell>
+  );
 }

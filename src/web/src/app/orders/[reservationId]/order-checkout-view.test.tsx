@@ -282,10 +282,11 @@ it("LIVE mode hides non-EMVCo QrPreview and guides attendee to the SePay gateway
   ).toBeNull();
 });
 
-it("anchors countdown to real wall-clock deadline across tab focus and auto-refreshes once at 00:00", async () => {
+it("anchors countdown to elapsed deadline across tab focus and auto-refreshes once at 00:00", async () => {
   const baseNow = new Date("2026-12-14T10:14:50.000Z").getTime();
   let currentNow = baseNow;
   const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => currentNow);
+  const elapsedSpy = vi.spyOn(performance, "now").mockImplementation(() => currentNow - baseNow);
 
   const fetchMock = vi
     .fn()
@@ -317,4 +318,5 @@ it("anchors countdown to real wall-clock deadline across tab focus and auto-refr
   expect(await screen.findByText("Đã hết hạn giữ chỗ")).toBeTruthy();
   expect(fetchMock).toHaveBeenCalledTimes(2);
   nowSpy.mockRestore();
+  elapsedSpy.mockRestore();
 });

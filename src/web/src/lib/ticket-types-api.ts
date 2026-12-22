@@ -232,6 +232,7 @@ export const salesStateLabels: Record<TicketSalesState, string> = {
 export const eventStatusLabels: Record<string, string> = {
   DRAFT: "Bản nháp",
   SUBMITTED: "Chờ duyệt",
+  CHANGES_REQUESTED: "Cần chỉnh sửa",
   APPROVED: "Đã duyệt",
   REJECTED: "Bị từ chối",
   PUBLISHED: "Đã công bố",

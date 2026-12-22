@@ -1,5 +1,6 @@
-import Link from "next/link";
 import ProposalForm from "@/components/proposals/proposal-form";
+import { PageHeader } from "@/components/ui";
+import { ManagementPageShell } from "../../../_unievent/shell";
 
 export default async function EditProposalPage({
   params,
@@ -8,10 +9,17 @@ export default async function EditProposalPage({
 }) {
   const { eventId } = await params;
   return (
-    <div className="stack">
-      <Link className="back-link" href={`/proposals/${eventId}`}>← Chi tiết đề xuất</Link>
-      <h1>Chỉnh sửa đề xuất</h1>
-      <ProposalForm eventId={eventId} />
-    </div>
+    <ManagementPageShell>
+      <div className="ue-workspace-section">
+        <PageHeader
+          backHref={`/proposals/${eventId}`}
+          backLabel="Chi tiết đề xuất"
+          eyebrow="Người tổ chức"
+          title="Chỉnh sửa đề xuất"
+          description="Cập nhật nội dung đề xuất trước khi gửi hoặc gửi lại đơn vị duyệt."
+        />
+        <ProposalForm eventId={eventId} />
+      </div>
+    </ManagementPageShell>
   );
 }

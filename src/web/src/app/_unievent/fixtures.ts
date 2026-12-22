@@ -85,17 +85,21 @@ export function createFixtures(now = Date.now()): Fixtures {
     accounts, organisations, sales: createSalesFixtures(now),
     events: [
       event("evt_published_paid", "Ngày hội Công nghệ", "Published", {
+        poster: "/fixtures/poster-tech-festival.jpg",
         tickets: [ticket("tt_locked", 50000, -24, 48), ticket("tt_locked_future", 50000, 24, 48)],
         checkerIds: ["usr_checker_evt"],
       }),
       event("evt_published_free", "Xưởng sáng tạo sinh viên", "Published", {
+        poster: "/fixtures/poster-innovation-workshop.jpg",
         tickets: [ticket("tt_free_open", 0, -24, 48)],
         checkerIds: ["usr_checker_other_evt"], location: "Không gian sáng tạo, cơ sở Linh Trung",
       }),
       event("evt_published_presale", "Gặp gỡ cộng đồng thiết kế", "Published", {
+        poster: "/fixtures/poster-design-meetup.jpg",
         tickets: [ticket("tt_presale", 50000, 24, 48)], location: "Hội trường I",
       }),
       event("evt_published_sales_closed", "Ngày hội dữ liệu mở", "Published", {
+        poster: "/fixtures/poster-open-data.jpg",
         tickets: [ticket("tt_sales_closed", 50000, -48, -24)], location: "Phòng thực hành",
       }),
       event("evt_draft", "Giao lưu lập trình", "Draft"),
@@ -110,17 +114,30 @@ export function createFixtures(now = Date.now()): Fixtures {
 }
 
 export const eventLabels: Record<EventStatus, string> = {
-  Draft: "Nháp", Submitted: "Chờ duyệt", "Changes Requested": "Yêu cầu sửa",
+  Draft: "Bản nháp", Submitted: "Chờ duyệt", "Changes Requested": "Cần chỉnh sửa",
   Approved: "Đã duyệt", Rejected: "Từ chối", Published: "Đã công bố",
 };
 
 const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
+  timeZone: "Asia/Ho_Chi_Minh",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
 });
 const timestampFormatter = new Intl.DateTimeFormat("vi-VN", {
-  dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Ho_Chi_Minh",
+  timeZone: "Asia/Ho_Chi_Minh",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
 });
-const moneyFormatter = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+const numberFormatter = new Intl.NumberFormat("vi-VN");
 
 export function formatDate(value: string) {
   return dateFormatter.format(new Date(value));
@@ -129,7 +146,7 @@ export function formatTimestamp(value: string) {
   return timestampFormatter.format(new Date(value));
 }
 export function formatMoney(value: number) {
-  return value ? moneyFormatter.format(value) : "Miễn phí";
+  return value ? `${numberFormatter.format(value)} VND` : "Miễn phí";
 }
 export function localDate(value: string) {
   return new Date(Date.parse(value) + 7 * 3600000).toISOString().slice(0, 16);
@@ -138,7 +155,7 @@ export function readDate(value: string) {
   return new Date(value + "+07:00").toISOString();
 }
 export function hasRole(session: Session, role: RoleAssignment["role"], scope?: string) {
-  return session.roles.some((grant) => grant.role === role && (scope === undefined || grant.scopeId === scope));
+  return Array.isArray(session?.roles) && session.roles.some((grant) => grant && grant.role === role && (scope === undefined || grant.scopeId === scope));
 }
 export function editable(event: Event) {
   return event.status === "Draft" || event.status === "Changes Requested";

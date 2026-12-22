@@ -1,3 +1,4 @@
+import { ApiRouteGuard } from "@/app/_unievent/shell";
 import OrderCheckoutView from "./order-checkout-view";
 
 export default async function OrderCheckoutPage({
@@ -12,12 +13,13 @@ export default async function OrderCheckoutPage({
   const returnHint = query.return ?? query.status ?? null;
 
   return (
-    <>
-      <h1>Thanh toán &amp; trạng thái đơn giữ vé</h1>
-      <OrderCheckoutView
-        reservationId={reservationId}
-        returnHint={returnHint}
-      />
-    </>
+    <ApiRouteGuard requireSession>
+      <div className="stack">
+        <OrderCheckoutView
+          reservationId={reservationId}
+          returnHint={returnHint}
+        />
+      </div>
+    </ApiRouteGuard>
   );
 }

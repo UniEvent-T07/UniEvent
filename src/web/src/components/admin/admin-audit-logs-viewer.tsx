@@ -3,13 +3,16 @@
 import AdministratorNav from "./administrator-nav";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { scopeLabels } from "../../app/role-assignment";
 import {
   fetchAdministratorAuditLogs,
   type AdministratorAuditLogsResponse,
 } from "../../lib/admin-api";
 import { ApiError, formatDateTimeGmt7 } from "../../lib/events-api";
+import { PageHeader } from "../ui";
 
 type ViewState =
   | { status: "loading" }
@@ -21,6 +24,12 @@ type ViewState =
 const DEFAULT_PAGE_SIZE = 20;
 
 export default function AdministratorAuditLogsViewer() {
+  const uniEvent = useOptionalUniEvent();
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [page, setPage] = useState(1);
   const [reloadCount, setReloadCount] = useState(0);
   const [view, setView] = useState<ViewState>({ status: "loading" });
@@ -41,6 +50,7 @@ export default function AdministratorAuditLogsViewer() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -83,7 +93,7 @@ export default function AdministratorAuditLogsViewer() {
 
   if (view.status === "loading") {
     return (
-      <div className="panel">
+      <div className="ue-form-section">
         <p role="status">Đang tải nhật ký thao tác…</p>
       </div>
     );
@@ -91,29 +101,37 @@ export default function AdministratorAuditLogsViewer() {
 
   if (view.status === "unauthenticated") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để xem nhật ký thao tác.
         </p>
-        <Link href="/login?next=/admin/audit">Đăng nhập</Link>
+        <div>
+          <Link className="button" href="/login?next=/admin/audit">
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "forbidden") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn không có quyền quản trị để xem nhật ký thao tác.
         </p>
-        <Link href="/me">Về trang Tài khoản</Link>
+        <div>
+          <Link className="button secondary" href="/me">
+            Về trang Tài khoản
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "error") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           {view.message}
         </p>
@@ -135,73 +153,77 @@ export default function AdministratorAuditLogsViewer() {
   const { data } = view;
 
   return (
-    <section className="stack" data-screen="SC-F01-08">
+    <section className="ue-workspace-section" data-screen="SC-F01-08">
       <AdministratorNav current="audit" />
 
-      <h1>Nhật ký thao tác</h1>
+      <PageHeader
+        eyebrow="Quản trị viên · Kiểm toán"
+        title="Nhật ký thao tác"
+        description={`Tổng cộng ${data.total} bản ghi bất biến (mới nhất trước). Nhật ký chỉ đọc, không thể sửa hoặc xóa.`}
+        actions={
+          <button type="button" className="secondary" onClick={handleRetry}>
+            <RefreshCw size={15} aria-hidden="true" />
+            <span>Tải lại</span>
+          </button>
+        }
+      />
 
       <section
-        className="panel stack"
+        className="stack compact"
         aria-labelledby="admin-audit-table-heading"
       >
-        <div className="list-heading">
-          <div>
-            <h2 id="admin-audit-table-heading">
-              Bản ghi bất biến (mới nhất trước)
-            </h2>
-            <p className="muted-meta">
-              Tổng cộng {data.total} bản ghi. Nhật ký chỉ đọc, không thể sửa
-              hoặc xóa.
-            </p>
-          </div>
-          <button type="button" className="secondary" onClick={handleRetry}>
-            Tải lại
-          </button>
-        </div>
+        <h2 id="admin-audit-table-heading" className="sr-only">
+          Bản ghi bất biến (mới nhất trước)
+        </h2>
 
         {data.items.length === 0 ? (
-          <p>Chưa có bản ghi nhật ký nào.</p>
+          <div className="ue-form-section">
+            <p>Chưa có bản ghi nhật ký nào.</p>
+          </div>
         ) : (
-          <div className="table-wrap">
-            <table className="data-table">
+          <div className="ue-table-card">
+            <table className="ue-admin-table">
               <thead>
                 <tr>
-                  <th>Thời điểm (GMT+7)</th>
-                  <th>Người thực hiện</th>
-                  <th>Thao tác</th>
-                  <th>Đích / Phạm vi</th>
-                  <th>Kết quả</th>
+                  <th scope="col">Thao tác &amp; Đích</th>
+                  <th scope="col">Người thực hiện</th>
+                  <th scope="col">Thời điểm (GMT+7)</th>
+                  <th scope="col">Kết quả</th>
                 </tr>
               </thead>
               <tbody>
                 {data.items.map((entry) => (
-                  <tr key={entry.id}>
-                    <td>{formatDateTimeGmt7(entry.occurredAt)}</td>
-                    <td>
-                      <strong>{entry.actor.displayName}</strong>
-                      <br />
-                      <span className="muted-meta">
-                        <code>{entry.actor.code}</code>
+                  <tr key={entry.id} className="ue-admin-row">
+                    <td className="ue-admin-cell-main">
+                      <div className="ue-admin-primary-cell">
+                        <strong>
+                          <code>{entry.action}</code>
+                        </strong>
+                        <small>
+                          {entry.targetType}: <code>{entry.targetId}</code>
+                          {entry.scopeType && entry.scopeId && (
+                            <>
+                              {" · "}
+                              {scopeLabels[entry.scopeType]}:{" "}
+                              <code>{entry.scopeId}</code>
+                            </>
+                          )}
+                        </small>
+                      </div>
+                    </td>
+                    <td
+                      className="ue-admin-cell-meta"
+                      data-label="Người thực hiện"
+                    >
+                      <strong>{entry.actor.displayName}</strong>{" "}
+                      <span className="ue-admin-sub">
+                        (<code>{entry.actor.code}</code>)
                       </span>
                     </td>
-                    <td>
-                      <code>{entry.action}</code>
+                    <td className="ue-admin-cell-meta" data-label="Thời điểm">
+                      {formatDateTimeGmt7(entry.occurredAt)}
                     </td>
-                    <td>
-                      <span>
-                        {entry.targetType}: <code>{entry.targetId}</code>
-                      </span>
-                      {entry.scopeType && entry.scopeId && (
-                        <>
-                          <br />
-                          <span className="muted-meta">
-                            {scopeLabels[entry.scopeType]}:{" "}
-                            <code>{entry.scopeId}</code>
-                          </span>
-                        </>
-                      )}
-                    </td>
-                    <td>
+                    <td className="ue-admin-cell-badge">
                       <span className="badge success">{entry.result}</span>
                     </td>
                   </tr>
@@ -212,7 +234,7 @@ export default function AdministratorAuditLogsViewer() {
         )}
 
         <div
-          className="actions"
+          className="ue-pagination"
           role="navigation"
           aria-label="Phân trang nhật ký"
         >
@@ -222,9 +244,10 @@ export default function AdministratorAuditLogsViewer() {
             disabled={!data.hasPreviousPage}
             onClick={() => handleGoToPage(data.page - 1)}
           >
-            Trang trước
+            <ChevronLeft size={16} aria-hidden="true" />
+            <span>Trang trước</span>
           </button>
-          <span>
+          <span className="ue-pagination-status">
             Trang {data.page} / {data.totalPages}
           </span>
           <button
@@ -233,7 +256,8 @@ export default function AdministratorAuditLogsViewer() {
             disabled={!data.hasNextPage}
             onClick={() => handleGoToPage(data.page + 1)}
           >
-            Trang sau
+            <span>Trang sau</span>
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
       </section>

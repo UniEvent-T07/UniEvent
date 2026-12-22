@@ -1,3 +1,4 @@
+import { ApiRouteGuard } from "@/app/_unievent/shell";
 import PublicTicketTypes from "./public-ticket-types";
 
 export default async function PublicEventTicketsPage({
@@ -8,9 +9,8 @@ export default async function PublicEventTicketsPage({
   const { eventId } = await params;
 
   return (
-    <>
-      <h1>Vé sự kiện</h1>
+    <ApiRouteGuard>
       <PublicTicketTypes eventId={eventId} />
-    </>
+    </ApiRouteGuard>
   );
 }

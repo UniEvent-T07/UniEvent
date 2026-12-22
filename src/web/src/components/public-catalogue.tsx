@@ -1,7 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
+import {
+  EventCatalogueView,
+  EventStatusBadge,
+  getTicketWindowLabel,
+  useSalesWindowNow,
+  type CatalogueEventCardData,
+} from "./ui";
 import {
   EVENT_STATUS_LABELS,
   fetchApiJson,
@@ -18,15 +24,18 @@ type State =
 
 export function StatusBadge({ status }: { status: EventStatus }) {
   return (
-    <span className={`status-badge status-${status.toLowerCase()}`}>
-      {EVENT_STATUS_LABELS[status]}
-    </span>
+    <EventStatusBadge status={status} label={EVENT_STATUS_LABELS[status]} />
   );
 }
 
 export default function PublicCatalogue() {
   const [state, setState] = useState<State>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
+  const allTicketWindows =
+    state.status === "ready"
+      ? state.events.flatMap((event) => event.ticketTypes)
+      : [];
+  const now = useSalesWindowNow(allTicketWindows);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,63 +65,36 @@ export default function PublicCatalogue() {
     setReloadCount((n) => n + 1);
   }
 
-  if (state.status === "loading") {
-    return (
-      <div className="panel">
-        <p role="status">Đang tải danh sách sự kiện…</p>
-      </div>
-    );
-  }
-
-  if (state.status === "error") {
-    return (
-      <div className="panel stack">
-        <p className="error-message" role="alert">
-          {state.message}
-        </p>
-        <button type="button" onClick={handleRetry}>
-          Thử lại
-        </button>
-      </div>
-    );
-  }
-
-  if (state.events.length === 0) {
-    return (
-      <div className="panel empty-state">
-        <h2>Chưa có sự kiện công khai</h2>
-        <p>Các sự kiện đã công bố sẽ xuất hiện tại đây.</p>
-      </div>
-    );
-  }
+  const cards: CatalogueEventCardData[] =
+    state.status === "ready"
+      ? state.events.map((event) => {
+          const prices = event.ticketTypes.map((tt) => tt.priceVnd);
+          const minPrice = prices.length > 0 ? Math.min(...prices) : null;
+          const hasFreeTickets = prices.some((price) => price === 0);
+          const hasPaidTickets = prices.some((price) => price > 0);
+          return {
+            id: event.id,
+            title: event.title,
+            poster: event.poster,
+            dateLabel: `${formatDateTimeGmt7(event.eventStart)} (GMT+7)`,
+            location: event.location,
+            clubName: event.club.name,
+            minPrice,
+            priceLabel: formatEventPriceRange(prices),
+            isFree: hasFreeTickets && !hasPaidTickets,
+            hasFreeTickets,
+            hasPaidTickets,
+            ticketStateLabel: getTicketWindowLabel(event.ticketTypes, now),
+          };
+        })
+      : [];
 
   return (
-    <ul className="event-grid">
-      {state.events.map((event) => {
-        const prices = event.ticketTypes.map((tt) => tt.priceVnd);
-        return (
-          <li key={event.id} className="panel event-card">
-            <div className="event-card-media">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={event.poster}
-                alt={`Poster ${event.title}`}
-                className="poster-thumb"
-              />
-            </div>
-            <div className="stack">
-              <p className="muted-meta">{event.club.name}</p>
-              <h2>
-                <Link href={`/events/${event.id}`}>{event.title}</Link>
-              </h2>
-              <p className="muted-meta">
-                {formatDateTimeGmt7(event.eventStart)} (GMT+7) · {event.location}
-              </p>
-              <p className="event-price-tag">{formatEventPriceRange(prices)}</p>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <EventCatalogueView
+      events={cards}
+      loading={state.status === "loading"}
+      error={state.status === "error" ? state.message : undefined}
+      onRetry={handleRetry}
+    />
   );
 }

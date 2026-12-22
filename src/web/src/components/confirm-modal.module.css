@@ -2,7 +2,7 @@
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--foreground);
+  color: var(--ue-text, #0f172a);
   width: min(30rem, calc(100vw - 2rem));
   max-width: calc(100vw - 2rem);
   margin: auto;
@@ -11,12 +11,15 @@
 }
 
 .dialog::backdrop {
-  background: rgb(15 35 34 / 52%);
+  background: rgba(15, 23, 42, 0.52);
   backdrop-filter: blur(4px);
 }
 
 .surface {
-  box-shadow: 0 24px 48px -12px rgb(15 35 34 / 28%), 0 4px 12px rgb(15 35 34 / 10%);
+  border-radius: 1rem;
+  border: 1px solid var(--ue-border, #e2e8f0);
+  background: var(--ue-surface, #ffffff);
+  box-shadow: 0 20px 44px -12px rgba(15, 23, 42, 0.28);
 }
 
 @keyframes modal-enter {

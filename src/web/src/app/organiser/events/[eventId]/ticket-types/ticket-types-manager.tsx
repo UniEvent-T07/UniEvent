@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ExternalLink, Lock, Pencil, Plus, Unlock } from "lucide-react";
+import { EventStatusBadge, PageHeader, type NormalizedEventStatus } from "../../../../../components/ui";
 import { authHref, authReturnTarget } from "../../../../_unievent/auth-links";
+import { useOptionalUniEvent } from "../../../../_unievent/shell";
 import {
   TicketTypeApiError,
   createOrganiserTicketType,
@@ -82,6 +85,13 @@ async function fetchManagerViewState(
 }
 
 export default function TicketTypesManager({ eventId }: { eventId: string }) {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<FormState>(() => createEmptyForm());
@@ -93,6 +103,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
   async function loadData(signal?: AbortSignal) {
     const nextView = await fetchManagerViewState(eventId, signal);
     if (nextView) {
+      if (nextView.status === "unauthorized") {
+        reportUnauthorizedRef.current?.();
+      }
       setView(nextView);
     }
   }
@@ -103,6 +116,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
     async function load() {
       const nextView = await fetchManagerViewState(eventId, controller.signal);
       if (nextView) {
+        if (nextView.status === "unauthorized") {
+          reportUnauthorizedRef.current?.();
+        }
         setView(nextView);
       }
     }
@@ -143,7 +159,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !canMutate) return;
 
     const nextFieldErrors: Record<string, string> = {};
     const trimmedName = form.name.trim();
@@ -211,6 +227,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
       await loadData();
     } catch (error) {
       if (error instanceof TicketTypeApiError) {
+        if (error.status === 401) {
+          setShowForm(false);
+          setView({ status: "unauthorized" });
+          reportUnauthorizedRef.current?.();
+          return;
+        }
         setSubmitError(translateTicketTypeError(error));
         if (error.fieldErrors) {
           const translated: Record<string, string> = {};
@@ -299,35 +321,38 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
       : 0;
 
   return (
-    <div className="ticket-stack">
-      <section className="panel ticket-summary">
-        <div className="ticket-header-row">
-          <div>
-            <h2>{data.event.title}</h2>
-            <p>
-              CLB: <strong>{data.event.club.name}</strong> · Địa điểm:{" "}
-              <strong>{data.event.location}</strong> · Trạng thái:{" "}
-              <span className="status-badge">{translateEventStatus(data.event.status)}</span>
-            </p>
-            <p>
-              Bắt đầu sự kiện (+07:00):{" "}
-              <strong>{formatVietnamDateTime(data.event.eventStart)}</strong>
-            </p>
+    <div className="ue-workspace-section">
+      <PageHeader
+        backHref={`/proposals/${encodeURIComponent(data.event.id)}`}
+        backLabel="Quay lại đề xuất"
+        eyebrow={`Cấu hình loại vé · ${data.event.club.name}`}
+        title={data.event.title}
+        description={`${data.event.location} · Bắt đầu (GMT+7): ${formatVietnamDateTime(data.event.eventStart)}`}
+        actions={
+          <div className="ue-header-btn-group">
+            <EventStatusBadge
+              status={data.event.status as NormalizedEventStatus}
+              label={translateEventStatus(data.event.status)}
+            />
+            {data.event.status === "PUBLISHED" && (
+              <Link
+                className="button secondary"
+                href={`/events/${encodeURIComponent(data.event.id)}/tickets`}
+              >
+                <ExternalLink size={15} aria-hidden="true" />
+                Xem trang vé công khai
+              </Link>
+            )}
           </div>
-          <Link href={`/proposals/${encodeURIComponent(data.event.id)}`}>
-            Quay lại đề xuất
-          </Link>
-          {data.event.status === "PUBLISHED" && (
-            <Link href={`/events/${encodeURIComponent(data.event.id)}/tickets`}>
-              Xem trang vé công khai
-            </Link>
-          )}
-        </div>
+        }
+      />
 
+      <section className="ue-capacity-panel">
         <div className="capacity-block" aria-label="Phân bổ sức chứa sự kiện">
           <div className="capacity-labels">
             <span>
-              Đã phân bổ: <strong>{data.allocatedQuantity}</strong> / {data.event.capacity} vé
+              Đã phân bổ: <strong>{data.allocatedQuantity}</strong> /{" "}
+              {data.event.capacity} vé
             </span>
             <span>
               Còn lại: <strong>{data.remainingCapacity}</strong> vé
@@ -340,28 +365,44 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
             aria-valuemin={0}
             aria-valuemax={data.event.capacity}
           >
-            <div className="capacity-fill" style={{ width: `${capacityPercent}%` }} />
+            <div
+              className="capacity-fill"
+              style={{ width: `${capacityPercent}%` }}
+            />
           </div>
         </div>
 
         {data.configurationLocked ? (
           <div className="lock-banner lock-banner-locked" role="status">
-            <strong>Đã khóa cấu hình vé (BR-12):</strong> Mốc mở bán sớm nhất của sự kiện (
-            {data.earliestSalesStart ? formatVietnamDateTime(data.earliestSalesStart) : "—"} +07:00)
-            đã đến. Không thể thêm hoặc chỉnh sửa bất kỳ loại vé nào nữa.
+            <Lock
+              size={14}
+              aria-hidden="true"
+              style={{ verticalAlign: "text-bottom", marginRight: "0.35rem" }}
+            />
+            <strong>Đã khóa cấu hình vé:</strong> Mốc mở bán sớm nhất của sự
+            kiện (
+            {data.earliestSalesStart
+              ? formatVietnamDateTime(data.earliestSalesStart)
+              : "—"}{" "}
+            GMT+7) đã đến. Không thể thêm hoặc chỉnh sửa bất kỳ loại vé nào nữa.
           </div>
         ) : (
           <div className="lock-banner lock-banner-open" role="status">
+            <Unlock
+              size={14}
+              aria-hidden="true"
+              style={{ verticalAlign: "text-bottom", marginRight: "0.35rem" }}
+            />
             <strong>Đang mở cấu hình vé:</strong>{" "}
             {data.earliestSalesStart
-              ? `Có thể thêm hoặc sửa loại vé trước mốc mở bán sớm nhất (${formatVietnamDateTime(data.earliestSalesStart)} +07:00).`
+              ? `Có thể thêm hoặc sửa loại vé trước mốc mở bán sớm nhất (${formatVietnamDateTime(data.earliestSalesStart)} GMT+7).`
               : "Chưa có loại vé nào. Hãy thêm ít nhất một loại vé có giờ mở bán trong tương lai."}
           </div>
         )}
 
         {!data.publishReadiness.ready && (
           <div className="readiness-box">
-            <strong>Điều kiện công bố (BR-12):</strong>
+            <strong>Điều kiện công bố:</strong>
             <ul>
               {data.publishReadiness.reasons.map((reason) => (
                 <li key={reason}>{translatePublishReadinessReason(reason)}</li>
@@ -378,8 +419,17 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
       )}
 
       {showForm && (
-        <section className="panel" aria-label={form.editingId ? "Sửa loại vé" : "Thêm loại vé"}>
-          <h2>{form.editingId ? "Chỉnh sửa loại vé" : "Thêm loại vé mới"}</h2>
+        <section
+          className="ue-form-section"
+          aria-label={form.editingId ? "Sửa loại vé" : "Thêm loại vé"}
+        >
+          <div className="ue-form-section-head">
+            <h2>{form.editingId ? "Chỉnh sửa loại vé" : "Thêm loại vé mới"}</h2>
+            <p>
+              Thiết lập tên vé, mức giá VND, số lượng, giới hạn mỗi tài khoản và
+              khung giờ mở bán (GMT+7).
+            </p>
+          </div>
           <form className="ticket-form" onSubmit={handleSubmit} noValidate>
             <div className="form-field">
               <label htmlFor="tt-name">Tên loại vé</label>
@@ -403,7 +453,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
 
             <div className="form-grid">
               <div className="form-field">
-                <label htmlFor="tt-price">Giá vé (VND — 0 cho vé miễn phí)</label>
+                <label htmlFor="tt-price">
+                  Giá vé (VND — 0 cho vé miễn phí)
+                </label>
                 <input
                   id="tt-price"
                   name="priceVnd"
@@ -471,7 +523,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
 
             <div className="form-grid">
               <div className="form-field">
-                <label htmlFor="tt-sales-start">Giờ mở bán (+07:00)</label>
+                <label htmlFor="tt-sales-start">Giờ mở bán (GMT+7)</label>
                 <input
                   id="tt-sales-start"
                   name="salesStart"
@@ -491,7 +543,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
               </div>
 
               <div className="form-field">
-                <label htmlFor="tt-sales-end">Giờ đóng bán (+07:00, không sau giờ bắt đầu sự kiện)</label>
+                <label htmlFor="tt-sales-end">
+                  Giờ đóng bán (GMT+7, không sau giờ bắt đầu sự kiện)
+                </label>
                 <input
                   id="tt-sales-end"
                   name="salesEnd"
@@ -518,8 +572,12 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
             )}
 
             <div className="form-actions">
-              <button type="submit" disabled={isSubmitting}>
-                {isSubmitting ? "Đang lưu…" : form.editingId ? "Lưu thay đổi" : "Lưu loại vé"}
+              <button type="submit" disabled={isSubmitting || !canMutate}>
+                {isSubmitting
+                  ? "Đang lưu…"
+                  : form.editingId
+                    ? "Lưu thay đổi"
+                    : "Lưu loại vé"}
               </button>
               <button
                 type="button"
@@ -534,14 +592,20 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
         </section>
       )}
 
-      <section className="panel">
-        <div className="ticket-header-row">
-          <h2>Danh sách loại vé ({data.ticketTypes.length})</h2>
+      <section className="panel stack">
+        <div className="ue-subhead-row">
+          <h2 className="ue-subhead-title">
+            Danh sách loại vé ({data.ticketTypes.length})
+          </h2>
           <button
             type="button"
-            disabled={data.configurationLocked}
-            onClick={() => openCreateForm(data)}
+            disabled={data.configurationLocked || !canMutate}
+            onClick={() => {
+              if (!canMutate) return;
+              openCreateForm(data);
+            }}
           >
+            <Plus size={16} aria-hidden="true" />
             Thêm loại vé
           </button>
         </div>
@@ -560,7 +624,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                   <th scope="col">Giá (VND)</th>
                   <th scope="col">Số lượng / Còn lại</th>
                   <th scope="col">Giới hạn / TK</th>
-                  <th scope="col">Thời gian bán (+07:00)</th>
+                  <th scope="col">Thời gian bán (GMT+7)</th>
                   <th scope="col">Trạng thái</th>
                   <th scope="col">Thao tác</th>
                 </tr>
@@ -578,8 +642,9 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                     </td>
                     <td>
                       <span className="cell-label" aria-hidden="true">Số lượng / Còn lại</span>
-                      {item.quantity} (còn {item.availableCount} · giữ {item.heldCount} · chờ phát{" "}
-                      {item.confirmedUnissuedCount} · đã phát {item.issuedCount})
+                      {item.quantity} (còn {item.availableCount} · giữ{" "}
+                      {item.heldCount} · chờ phát {item.confirmedUnissuedCount} ·
+                      đã phát {item.issuedCount})
                     </td>
                     <td>
                       <span className="cell-label" aria-hidden="true">Giới hạn / TK</span>
@@ -592,16 +657,22 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                     </td>
                     <td>
                       <span className="cell-label" aria-hidden="true">Trạng thái</span>
-                      <span className="status-badge">{salesStateLabels[item.salesState]}</span>
+                      <span className="status-badge">
+                        {salesStateLabels[item.salesState]}
+                      </span>
                     </td>
                     <td>
                       <span className="cell-label" aria-hidden="true">Thao tác</span>
                       <button
                         type="button"
                         className="button-secondary"
-                        disabled={data.configurationLocked}
-                        onClick={() => openEditForm(item)}
+                        disabled={data.configurationLocked || !canMutate}
+                        onClick={() => {
+                          if (!canMutate) return;
+                          openEditForm(item);
+                        }}
                       >
+                        <Pencil size={14} aria-hidden="true" />
                         Sửa
                       </button>
                     </td>

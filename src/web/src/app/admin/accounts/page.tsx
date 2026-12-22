@@ -1,5 +1,10 @@
+import { ManagementPageShell } from "@/app/_unievent/shell";
 import AdministratorAccountsManager from "@/components/admin/admin-accounts-manager";
 
 export default function AdministratorAccountsPage() {
-  return <AdministratorAccountsManager />;
+  return (
+    <ManagementPageShell>
+      <AdministratorAccountsManager />
+    </ManagementPageShell>
+  );
 }

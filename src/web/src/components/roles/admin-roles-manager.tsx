@@ -5,6 +5,7 @@ import AdministratorNav from "../admin/administrator-nav";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { useOptionalUniEvent } from "../../app/_unievent/shell";
 import { roleLabels } from "../../app/role-assignment";
 import { ApiError } from "../../lib/events-api";
 import {
@@ -39,6 +40,13 @@ type PendingAction =
     };
 
 export default function AdministratorRolesManager() {
+  const uniEvent = useOptionalUniEvent();
+  const canMutate = !uniEvent || uniEvent.sessionAuthority === "verified";
+  const reportUnauthorizedRef = useRef(uniEvent?.reportUnauthorized);
+  useEffect(() => {
+    reportUnauthorizedRef.current = uniEvent?.reportUnauthorized;
+  }, [uniEvent]);
+
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [selectedUserId, setSelectedUserId] = useState("");
   const [selectedRole, setSelectedRole] =
@@ -53,6 +61,7 @@ export default function AdministratorRolesManager() {
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const statusBannerRef = useRef<HTMLParagraphElement | null>(null);
   const grantButtonRef = useRef<HTMLButtonElement | null>(null);
+  const activeTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const handleCloseModal = useCallback(() => {
     setPending(null);
@@ -70,6 +79,7 @@ export default function AdministratorRolesManager() {
         if (error instanceof ApiError) {
           if (error.status === 401) {
             setView({ status: "unauthenticated" });
+            reportUnauthorizedRef.current?.();
             return;
           }
           if (error.status === 403) {
@@ -98,7 +108,7 @@ export default function AdministratorRolesManager() {
   }
 
   async function handleConfirmAction() {
-    if (!pending || isMutating) return;
+    if (!pending || isMutating || !canMutate) return;
     setIsMutating(true);
     setActionError("");
     setActionMessage("");
@@ -124,6 +134,7 @@ export default function AdministratorRolesManager() {
       setPending(null);
       if (error instanceof ApiError && error.status === 401) {
         setView({ status: "unauthenticated" });
+        reportUnauthorizedRef.current?.();
         return;
       }
       if (nextMessage || (error instanceof ApiError && error.status === 403)) {
@@ -147,7 +158,7 @@ export default function AdministratorRolesManager() {
 
   if (view.status === "loading") {
     return (
-      <div className="panel">
+      <div className="ue-form-section">
         <p role="status">Đang tải danh sách phân quyền…</p>
       </div>
     );
@@ -155,29 +166,37 @@ export default function AdministratorRolesManager() {
 
   if (view.status === "unauthenticated") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn cần đăng nhập để quản lý phân quyền.
         </p>
-        <Link href="/login?next=/admin/roles">Đăng nhập</Link>
+        <div>
+          <Link className="button" href="/login?next=/admin/roles">
+            Đăng nhập
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "forbidden") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           Bạn không có quyền quản trị để mở trang cấp quyền.
         </p>
-        <Link href="/me">Về trang Tài khoản</Link>
+        <div>
+          <Link className="button secondary" href="/me">
+            Về trang Tài khoản
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (view.status === "error") {
     return (
-      <div className="panel stack">
+      <div className="ue-form-section">
         <p className="error-message" role="alert">
           {view.message}
         </p>
@@ -219,9 +238,16 @@ export default function AdministratorRolesManager() {
 
   function handleGrantSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selectedUser || !selectedScope || userIneligible || isDuplicate) {
+    if (
+      !canMutate ||
+      !selectedUser ||
+      !selectedScope ||
+      userIneligible ||
+      isDuplicate
+    ) {
       return;
     }
+    activeTriggerRef.current = grantButtonRef.current;
     setActionError("");
     setPending({
       kind: "grant",
@@ -235,15 +261,30 @@ export default function AdministratorRolesManager() {
 
   return (
     <>
-      <section className="stack" data-screen="SC-F01-04">
+      <section className="ue-workspace-section" data-screen="SC-F01-04">
         <AdministratorNav current="roles" />
 
-        <h1 ref={headingRef} tabIndex={-1}>
-          Cấp và thu hồi quyền
-        </h1>
+        <header className="ue-page-header">
+          <div className="ue-page-header-row">
+            <div className="ue-page-header-copy">
+              <p className="ue-eyebrow">Quản trị viên · Phân quyền</p>
+              <h1 ref={headingRef} tabIndex={-1} className="ue-page-title">
+                Cấp và thu hồi quyền
+              </h1>
+              <p className="ue-page-subtitle">
+                Phân công vai trò Người tổ chức theo CLB và Người duyệt theo Đơn vị duyệt đang hoạt động.
+              </p>
+            </div>
+          </div>
+        </header>
 
-        <form className="panel stack" onSubmit={handleGrantSubmit}>
-          <h2>Cấp quyền mới</h2>
+        <form className="ue-form-section" onSubmit={handleGrantSubmit}>
+          <div className="ue-form-section-head">
+            <h2>Cấp quyền mới</h2>
+            <p>
+              Chỉ tài khoản đang hoạt động và đã xác minh email mới đủ điều kiện nhận quyền.
+            </p>
+          </div>
           <div className="stack compact">
             <label htmlFor="admin-role-user">Tài khoản</label>
             <select
@@ -330,6 +371,7 @@ export default function AdministratorRolesManager() {
               ref={grantButtonRef}
               type="submit"
               disabled={
+                !canMutate ||
                 !selectedUser ||
                 !selectedScope ||
                 userIneligible ||
@@ -359,15 +401,20 @@ export default function AdministratorRolesManager() {
         )}
 
         <section
-          className="panel stack"
+          className="stack compact"
           aria-labelledby="active-role-assignments-heading"
         >
-          <div className="list-heading">
-            <h2 id="active-role-assignments-heading">
+          <div className="ue-subhead-row">
+            <h2
+              id="active-role-assignments-heading"
+              className="ue-subhead-title"
+            >
               Quyền Người tổ chức và Người duyệt hiện hành
             </h2>
-            <div className="stack compact">
-              <label htmlFor="admin-role-filter-user">Lọc theo tài khoản</label>
+            <div className="ue-select-field">
+              <label htmlFor="admin-role-filter-user" className="ue-field-label">
+                Lọc theo tài khoản
+              </label>
               <select
                 id="admin-role-filter-user"
                 value={filterUserId}
@@ -384,46 +431,61 @@ export default function AdministratorRolesManager() {
           </div>
 
           {visibleAssignments.length === 0 ? (
-            <p>
-              Chưa có quyền Người tổ chức hoặc Người duyệt nào đang hiệu lực.
-            </p>
+            <div className="ue-form-section">
+              <p>
+                Chưa có quyền Người tổ chức hoặc Người duyệt nào đang hiệu lực.
+              </p>
+            </div>
           ) : (
-            <div className="table-wrap">
-              <table className="data-table">
+            <div className="ue-table-card">
+              <table className="ue-admin-table">
                 <thead>
                   <tr>
-                    <th>Tài khoản</th>
-                    <th>Email</th>
-                    <th>Vai trò</th>
-                    <th>Phạm vi</th>
-                    <th>Thao tác</th>
+                    <th scope="col">Tài khoản</th>
+                    <th scope="col">Vai trò</th>
+                    <th scope="col">Phạm vi</th>
+                    <th scope="col" className="ue-admin-actions-cell">
+                      Thao tác
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleAssignments.map((item) => (
-                    <tr key={item.id}>
-                      <td>{item.user.displayName}</td>
-                      <td>{item.user.email}</td>
-                      <td>{roleLabels[item.role]}</td>
-                      <td>
+                    <tr key={item.id} className="ue-admin-row">
+                      <td className="ue-admin-cell-main">
+                        <div className="ue-admin-primary-cell">
+                          <strong>{item.user.displayName}</strong>
+                          <small>{item.user.email}</small>
+                        </div>
+                      </td>
+                      <td className="ue-admin-cell-badge">
+                        <span className="badge info">
+                          {roleLabels[item.role]}
+                        </span>
+                      </td>
+                      <td className="ue-admin-cell-meta" data-label="Phạm vi">
                         {item.scopeName}
                         {item.scopeStatus === "DISABLED"
                           ? " (Đã vô hiệu hóa)"
                           : ""}
                       </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="secondary"
-                          disabled={isMutating}
-                          aria-label={`Thu hồi ${roleLabels[item.role]} ${item.scopeName} của ${item.user.displayName}`}
-                          onClick={() => {
-                            setActionError("");
-                            setPending({ kind: "revoke", assignment: item });
-                          }}
-                        >
-                          Thu hồi
-                        </button>
+                      <td className="ue-admin-actions-cell">
+                        <div className="ue-admin-actions-wrap">
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={isMutating || !canMutate}
+                            aria-label={`Thu hồi ${roleLabels[item.role]} ${item.scopeName} của ${item.user.displayName}`}
+                            onClick={(event) => {
+                              if (!canMutate) return;
+                              activeTriggerRef.current = event.currentTarget;
+                              setActionError("");
+                              setPending({ kind: "revoke", assignment: item });
+                            }}
+                          >
+                            Thu hồi
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -467,7 +529,7 @@ export default function AdministratorRolesManager() {
         isBusy={isMutating}
         onConfirm={() => void handleConfirmAction()}
         onCancel={handleCloseModal}
-        returnFocusRef={grantButtonRef}
+        returnFocusRef={activeTriggerRef}
         fallbackFocusRef={statusBannerRef}
         secondaryFallbackFocusRef={headingRef}
       />

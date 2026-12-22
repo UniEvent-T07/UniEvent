@@ -1,4 +1,5 @@
 import ReviewDetail from "@/components/reviews/review-detail";
+import { ManagementPageShell } from "../../_unievent/shell";
 
 export default async function ReviewDetailPage({
   params,
@@ -6,5 +7,9 @@ export default async function ReviewDetailPage({
   params: Promise<{ eventId: string }>;
 }) {
   const { eventId } = await params;
-  return <ReviewDetail eventId={eventId} />;
+  return (
+    <ManagementPageShell>
+      <ReviewDetail eventId={eventId} />
+    </ManagementPageShell>
+  );
 }

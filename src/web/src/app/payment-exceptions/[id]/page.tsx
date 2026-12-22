@@ -1,3 +1,4 @@
+import { ManagementPageShell } from "@/app/_unievent/shell";
 import PaymentExceptionDetailView from "@/components/payments/payment-exception-detail";
 
 export default async function PaymentExceptionDetailPage({
@@ -6,5 +7,9 @@ export default async function PaymentExceptionDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <PaymentExceptionDetailView exceptionId={id} />;
+  return (
+    <ManagementPageShell>
+      <PaymentExceptionDetailView exceptionId={id} />
+    </ManagementPageShell>
+  );
 }
