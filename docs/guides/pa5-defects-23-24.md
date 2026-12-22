@@ -1,5 +1,13 @@
 # DEF-23 và DEF-24 — triển khai bản sửa
 
+## Bổ sung khắc phục đăng nhập demo sau đổi role
+
+Script ban đầu chỉ cấp quyền trên public. SessionService.createSession còn đọc users của schema demo đang active bằng kết nối API chính và SELECT FOR SHARE. Role hạn chế bị thiếu quyền ở điểm nối này, gây lỗi đăng nhập demo sau khi chuyển DATABASE_URL.
+
+Script được bổ sung USAGE trên schema active, SELECT trên ba cột id/status/email_verified_at và UPDATE(id) để PostgreSQL cho phép khóa hàng. Policy chỉ cho đọc các danh tính demo đã provision. Policy UPDATE có WITH CHECK(false), không cho sửa hàng. Giới hạn audit giữ nguyên. DemoService.reset cấp cùng quyền trong transaction tạo schema mới, không dựa vào tên role từ request.
+
+Hotfix quyền đã áp dụng cho schema đang chạy, không reset và không ghi dữ liệu nghiệp vụ. Một câu truy vấn chẩn đoán SELECT FOR SHARE dưới đúng kết nối unievent_api với WHERE false đã hết lỗi quyền, không chọn hàng hoặc tạo phiên. Đây chưa phải xác nhận đăng nhập UI thành công. Log Render hiện trả 503 nên chưa lấy được stack trace. Không chạy suite test hoặc reset để kiểm bản sửa tương lai trong phiên này.
+
 ## Phạm vi
 
 Học phụ trách migration, tài khoản DB và triển khai. Minh rà điểm nối My Tickets của F06. Kiệt rà thao tác ghi audit và demo. PR này chưa thay trạng thái hai defect thành Fixed trên E1.

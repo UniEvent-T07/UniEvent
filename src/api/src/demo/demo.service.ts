@@ -248,6 +248,37 @@ export class DemoService implements OnModuleDestroy {
           `REVOKE ALL ON ALL SEQUENCES IN SCHEMA "${schema}" FROM ${role}`,
         );
       }
+      // The primary API session issuer checks the new run's users FOR SHARE.
+      // Discover only the dedicated runtime roles configured by the operator.
+      const apiRoles = await connection.query<{ rolname: string }>(`
+        SELECT DISTINCT r.rolname FROM pg_policies p
+        CROSS JOIN LATERAL unnest(p.roles) AS pr(role_name)
+        JOIN pg_roles r ON r.rolname = pr.role_name
+        WHERE p.schemaname='public' AND p.tablename='users'
+          AND p.policyname='unievent_api_access'
+          AND r.rolcanlogin AND NOT r.rolsuper AND NOT r.rolbypassrls
+          AND NOT r.rolcreaterole AND NOT r.rolcreatedb
+          AND r.rolname NOT IN ('anon','authenticated','service_role')
+          AND NOT EXISTS (SELECT FROM pg_roles client
+            WHERE client.rolname IN ('anon','authenticated')
+              AND pg_has_role(client.oid,r.oid,'MEMBER'))
+      `);
+      for (const { rolname } of apiRoles.rows) {
+        const role = `"${rolname.replaceAll('"', '""')}"`;
+        const predicate =
+          'id IN (SELECT id FROM public.users WHERE demo_slot BETWEEN 1 AND 6)';
+        await connection.query(`GRANT USAGE ON SCHEMA "${schema}" TO ${role}`);
+        await connection.query(
+          `GRANT SELECT (id,status,email_verified_at), UPDATE (id) ON "${schema}".users TO ${role}`,
+        );
+        await connection.query(
+          `CREATE POLICY unievent_session_read ON "${schema}".users FOR SELECT TO ${role} USING (${predicate})`,
+        );
+        // PostgreSQL row locks need UPDATE privilege. Reject actual row changes.
+        await connection.query(
+          `CREATE POLICY unievent_session_lock ON "${schema}".users FOR UPDATE TO ${role} USING (${predicate}) WITH CHECK (false)`,
+        );
+      }
       await connection.query(
         'UPDATE public.demo_runs SET active=false WHERE active',
       );
