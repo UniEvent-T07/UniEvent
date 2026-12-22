@@ -616,7 +616,7 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
             <p>Cần ít nhất một loại vé hợp lệ trước khi công bố sự kiện.</p>
           </div>
         ) : (
-          <div className="table-scroll">
+          <div className="table-region">
             <table className="ticket-table">
               <thead>
                 <tr>
@@ -633,25 +633,36 @@ export default function TicketTypesManager({ eventId }: { eventId: string }) {
                 {data.ticketTypes.map((item) => (
                   <tr key={item.id}>
                     <td>
+                      <span className="cell-label" aria-hidden="true">Loại vé</span>
                       <strong>{item.name}</strong>
                     </td>
-                    <td>{formatVnd(item.priceVnd)}</td>
                     <td>
+                      <span className="cell-label" aria-hidden="true">Giá (VND)</span>
+                      {formatVnd(item.priceVnd)}
+                    </td>
+                    <td>
+                      <span className="cell-label" aria-hidden="true">Số lượng / Còn lại</span>
                       {item.quantity} (còn {item.availableCount} · giữ{" "}
                       {item.heldCount} · chờ phát {item.confirmedUnissuedCount} ·
                       đã phát {item.issuedCount})
                     </td>
-                    <td>{item.perAccountLimit}</td>
                     <td>
+                      <span className="cell-label" aria-hidden="true">Giới hạn / TK</span>
+                      {item.perAccountLimit}
+                    </td>
+                    <td>
+                      <span className="cell-label" aria-hidden="true">Thời gian bán (+07:00)</span>
                       {formatVietnamDateTime(item.salesStart)} –{" "}
                       {formatVietnamDateTime(item.salesEnd)}
                     </td>
                     <td>
+                      <span className="cell-label" aria-hidden="true">Trạng thái</span>
                       <span className="status-badge">
                         {salesStateLabels[item.salesState]}
                       </span>
                     </td>
                     <td>
+                      <span className="cell-label" aria-hidden="true">Thao tác</span>
                       <button
                         type="button"
                         className="button-secondary"

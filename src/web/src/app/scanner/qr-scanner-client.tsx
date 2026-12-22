@@ -847,15 +847,15 @@ export default function QrScannerClient({
               className="ue-scanner-stats"
               aria-label="Thống kê điểm danh sự kiện"
             >
-              <div className="ue-scanner-stat">
+              <div className="metric ue-scanner-stat">
                 <span>Vé đã phát hành</span>
                 <strong>{activeEvent.counts.issuedTickets}</strong>
               </div>
-              <div className="ue-scanner-stat is-emerald">
+              <div className="metric ue-scanner-stat is-emerald">
                 <span>Đã check-in</span>
                 <strong>{activeEvent.counts.checkedInTickets}</strong>
               </div>
-              <div className="ue-scanner-stat is-teal">
+              <div className="metric ue-scanner-stat is-teal">
                 <span>Đã check-out</span>
                 <strong>{activeEvent.counts.checkedOutTickets}</strong>
               </div>

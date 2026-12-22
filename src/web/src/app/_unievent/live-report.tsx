@@ -85,7 +85,6 @@ function useReport<T>(url: string) {
       clearTimer();
       inFlight = true;
       const started = performance.now();
-      let delay = intervalMs;
       try {
         const result = await withTimeout(signal, 4000, async (attemptSignal) => {
           const response = await fetch(url, {
@@ -104,20 +103,21 @@ function useReport<T>(url: string) {
         if (result.deniedStatus !== undefined) return deny(result.deniedStatus);
         setData(result.next);
         setFailed(false);
-        // Count response time toward the interval, but never overlap reads.
-        delay = Math.max(0, intervalMs - (performance.now() - started));
       } catch {
         if (signal.aborted) return;
         setFailed(true);
       } finally {
         inFlight = false;
       }
+      // Count unsuccessful attempts toward the same interval. A timed-out
+      // request has already consumed it, so the next read starts immediately.
+      const remaining = Math.max(0, intervalMs - (performance.now() - started));
       if (
         !signal.aborted &&
         (typeof document === "undefined" ||
           document.visibilityState !== "hidden")
       ) {
-        timer = window.setTimeout(refresh, delay);
+        timer = window.setTimeout(refresh, remaining);
       }
     }
     const handleVisibilityOrFocus = () => {

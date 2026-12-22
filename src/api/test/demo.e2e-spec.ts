@@ -85,12 +85,6 @@ describe('Shared demo runs (real PostgreSQL isolation)', () => {
         },
       });
       ids.push(user.id);
-      cookies.push(
-        'unievent_session=' +
-          (await app
-            .get(SessionService)
-            .createSession(user.id, undefined, subject)),
-      );
     }
     const result = await demo.reset(
       {
@@ -104,6 +98,13 @@ describe('Shared demo runs (real PostgreSQL isolation)', () => {
       true,
     );
     initial = remember(result.runId);
+    for (const id of ids) {
+      const user = await db.primary.user.findUniqueOrThrow({ where: { id } });
+      cookies.push(
+        'unievent_session=' +
+          (await app.get(SessionService).createSession(id, undefined, user.supabaseId!)),
+      );
+    }
   }, 60000);
 
   afterAll(async () => {
@@ -484,5 +485,35 @@ describe('Shared demo runs (real PostgreSQL isolation)', () => {
       });
     }
   }, 60000);
+
+  it('revokes public demo sessions on lock, rejects issuance while locked, and keeps old cookies invalid after unlock', async () => {
+    const sessions = app.get(SessionService);
+    const target = await db.primary.user.findUniqueOrThrow({ where: { id: ids[4] } });
+    const oldToken = await sessions.createSession(target.id, undefined, target.supabaseId!);
+    const oldCookie = `unievent_session=${oldToken}`;
+    await get('auth/me', oldCookie).expect(200);
+    const accountPath = `/api/admin/accounts/${target.id}`;
+    let locked = false;
+    try {
+      const result = await api().post(`${accountPath}/lock`)
+        .set('Origin', origin).set('Cookie', cookies[0]).expect(200);
+      locked = true;
+      expect(result.body.revokedSessions).toBeGreaterThanOrEqual(1);
+      await get('auth/me', oldCookie).expect(401);
+      await expect(sessions.createSession(target.id, undefined, target.supabaseId!))
+        .rejects.toThrow();
+      await api().post(`${accountPath}/unlock`)
+        .set('Origin', origin).set('Cookie', cookies[0]).expect(200);
+      locked = false;
+      await get('auth/me', oldCookie).expect(401);
+      const next = await sessions.createSession(target.id, undefined, target.supabaseId!);
+      await get('auth/me', `unievent_session=${next}`).expect(200);
+      expect((await db.primary.user.findUniqueOrThrow({ where: { id: target.id } })).status)
+        .toBe('ACTIVE');
+    } finally {
+      if (locked) await api().post(`${accountPath}/unlock`)
+        .set('Origin', origin).set('Cookie', cookies[0]).expect(200);
+    }
+  });
 
 });

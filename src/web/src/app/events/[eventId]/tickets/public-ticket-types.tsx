@@ -512,7 +512,7 @@ export default function PublicTicketTypes({ eventId }: { eventId: string }) {
               return (
                 <li
                   key={tt.id}
-                  className={`ue-ticket-tier-card ${isSelected ? "is-selected" : ""}`}
+                  className={`public-ticket-card ue-ticket-tier-card ${isSelected ? "is-selected" : ""}`}
                 >
                   <div className="ue-ticket-tier-head">
                     <h3 className="ue-ticket-tier-name">{tt.name}</h3>

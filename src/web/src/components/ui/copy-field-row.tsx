@@ -48,7 +48,7 @@ export function CopyFieldRow({
 }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const timerRef = useRef<number | null>(null);
-  const valueRef = useRef<HTMLSpanElement | null>(null);
+  const valueRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -81,12 +81,21 @@ export function CopyFieldRow({
       <div className="ue-copy-row">
         <div className="ue-copy-meta">
           <span className="ue-copy-label">{label}</span>
-          <span
-            ref={valueRef}
-            className={`ue-copy-value ue-selectable-code ${mono ? "mono" : ""}`}
-          >
-            {value}
-          </span>
+          {mono ? (
+            <code
+              ref={valueRef}
+              className="ue-copy-value ue-selectable-code mono"
+            >
+              {value}
+            </code>
+          ) : (
+            <span
+              ref={valueRef}
+              className="ue-copy-value ue-selectable-code"
+            >
+              {value}
+            </span>
+          )}
         </div>
         <button
           type="button"

@@ -872,6 +872,15 @@ export class AdministratorManagementService {
         data: { revokedAt: now },
       });
 
+      // Demo account state is scoped to the run; login sessions are held in public.
+      // Revoke them in this same transaction so unlock cannot revive an old cookie.
+      const demoRevoked = databaseContext.getStore()?.runId
+        ? await tx.$executeRaw`
+            UPDATE public.sessions SET revoked_at = ${now}
+            WHERE user_id = ${target.id} AND revoked_at IS NULL
+          `
+        : 0;
+
       await this.audit.record(tx, {
         actorId: actor.id,
         action: 'ACCOUNT_LOCKED',
@@ -892,7 +901,7 @@ export class AdministratorManagementService {
         isAdministrator: false,
         roles: target.roleAssignments,
         activeSessionCount: 0,
-        revokedSessions: revoked.count,
+        revokedSessions: revoked.count + demoRevoked,
       };
     });
   }

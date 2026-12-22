@@ -3525,6 +3525,12 @@ button[aria-disabled="true"] {
   overflow-wrap: anywhere;
 }
 
+code.ue-copy-value {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .ue-copy-btn {
   min-height: 44px;
   min-width: 44px;
@@ -4789,12 +4795,12 @@ dialog .actions {
   gap: var(--space-4);
 }
 
-.metric {
+.metric:not(.ue-scanner-stat) {
   display: grid;
   gap: var(--space-2);
 }
 
-.metric strong {
+.metric:not(.ue-scanner-stat) strong {
   color: var(--ue-navy);
   font-size: clamp(1.25rem, 2.5vw, 1.875rem);
   font-variant-numeric: tabular-nums;
@@ -4881,7 +4887,7 @@ dialog .actions {
   list-style: none;
 }
 
-.public-ticket-card {
+.public-ticket-card:not(.ue-ticket-tier-card) {
   display: grid;
   gap: 0.5rem;
   padding: 1rem;
@@ -5603,6 +5609,10 @@ dialog .actions {
 
   .table-region:not(.audit-table *) :is(table, tbody) {
     display: block;
+  }
+
+  .table-region .ticket-table {
+    min-width: 0;
   }
 
   .table-region:not(.audit-table *) tr {
