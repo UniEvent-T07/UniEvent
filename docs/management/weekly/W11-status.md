@@ -12,7 +12,7 @@
 | --- | --- |
 | Team | T07 – UniEvent |
 | Week | W11 (14–20 December 2026) |
-| Date of meeting | No W11 meeting record was available when this report was prepared. |
+| Date of meeting | 22 December 2026, 20:00 (follow-up after the reporting period) |
 | Current phase / PA | PA5 implementation and testing |
 | Prepared by | Lê Nguyễn Quốc Học (team lead) |
 | Overall status | **Red (late).** All eight Must-have features reached main and E1 by Sunday night. The 15 December test checkpoint was missed, and paid checkout, phone and several E1 checks were still open. |
@@ -59,7 +59,7 @@ The first three rows follow up the W10 risks. The last column gives the position
 
 ### 2.4. Meeting Minutes
 
-No attendance or minutes were recorded for a W11 meeting. The table uses pull requests and issues as evidence of work.
+The team met on 22 December at 20:00. The goal was to complete the remaining parts of the PA5 submission. Attendance was not recorded. The table uses pull requests and issues as evidence of work through 20 December.
 
 | Member | Present | Done since last meeting | Next | Blockers |
 | --- | --- | --- | --- | --- |
