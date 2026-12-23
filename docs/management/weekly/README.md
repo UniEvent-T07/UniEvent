@@ -13,6 +13,7 @@ Học tổng hợp ngày 14/12/2026. Dùng các liên kết trong bảng để �
 | [W08](final/W8-status.md) | 23–29/11 | Green | Gộp PA3 và chuẩn bị PA4. Setup v0 chuyển sang tuần 9. |
 | [W09](W9-status.md) | 30/11–06/12 | Red | Gộp thiết kế kiểm thử PA4. Hai mốc tích hợp PA5 bị trễ. |
 | [W10](W10-status.md) | 07–13/12 | Red | Gộp giao diện và F02–F04. Ưu tiên chạy trên E1 và ghi kết quả kiểm thử. |
+| [W11](W11-status.md) | 14–20/12 | Red | Cả tám tính năng Must-have đã vào `main` và chạy trên E1. Bản bổ sung lập ngày 23/12 để theo dõi rủi ro của W10. |
 
 ## Cách đọc số liệu
 
